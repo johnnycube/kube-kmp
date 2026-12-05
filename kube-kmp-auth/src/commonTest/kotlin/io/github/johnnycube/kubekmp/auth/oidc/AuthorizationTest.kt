@@ -1,6 +1,8 @@
 package io.github.johnnycube.kubekmp.auth.oidc
 
 import io.github.johnnycube.kubekmp.core.Secret
+import io.github.johnnycube.kubekmp.crypto.SecureRandomBytes
+import io.github.johnnycube.kubekmp.crypto.Sha256
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test

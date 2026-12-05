@@ -2,17 +2,9 @@ package io.github.johnnycube.kubekmp.auth.oidc
 
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.WebUrl
+import io.github.johnnycube.kubekmp.crypto.SecureRandomBytes
+import io.github.johnnycube.kubekmp.crypto.Sha256
 import kotlin.io.encoding.Base64
-
-/** Source of cryptographically secure random bytes. Implemented per platform. */
-public fun interface SecureRandomBytes {
-    public fun next(size: Int): ByteArray
-}
-
-/** SHA-256. Implemented per platform, so the library needs no crypto dependency of its own. */
-public fun interface Sha256 {
-    public fun digest(input: ByteArray): ByteArray
-}
 
 /** A PKCE pair. The [verifier] is a [Secret]: whoever holds it can redeem an intercepted code. */
 public data class PkceChallenge(val verifier: Secret, val challenge: String) {
