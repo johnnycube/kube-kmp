@@ -1,10 +1,6 @@
 # kube-kmp
 
-A Kotlin Multiplatform Kubernetes client: pure Kotlin, dynamic first, discovery driven.
-
-Status: early. The core model, transport and client contracts, discovery, the informer state
-machine, the stream codec, OIDC session logic and kubeconfig mapping exist and are tested. The
-HTTP client on Ktor is not written yet. `kube-kmp-testing` has a fake client for consumers' tests.
+A Kotlin Multiplatform Kubernetes client: pure Kotlin, dynamic first, discovery driven, built on Ktor.
 
 ```kotlin
 val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
@@ -14,6 +10,36 @@ val pod = KubeObject.parse(json)
 pod.condition("Ready")?.status                     // works for any kind, including CRDs
 ```
 
-Targets: JVM (also used by Android), iOS. Web follows.
+Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`). Web follows.
 
-License: Apache 2.0.
+## Status
+
+Version 0.1.0, the first release, made for the pock8s app as its first consumer. The API is not stable yet:
+it may change in any 0.x release, and `api/` in each module records it. Not published to a Maven repository;
+consume it as an included build.
+
+What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
+`KtorKubeClient` with discovery and informers, the exec and attach channel codec, OIDC session logic and the
+OIDC HTTP client and login flow, kubeconfig parsing and mapping, safe YAML, platform crypto, and a fake client
+for consumers' tests.
+
+What is tested, and where:
+
+- JVM: the unit and contract tests of every module, including the Ktor client against MockEngine, a local TLS
+  server and the OkHttp engine with real TLS. CI runs them on Linux on every push and pull request.
+- iOS: every module compiles for both iOS targets. CI runs the common tests on the iOS simulator on macOS, which
+  exercises the iOS crypto actuals.
+- Not run anywhere yet: the Darwin HTTP engine (compiled, never exercised against a server).
+- Live tests: `LiveConformanceTest` needs a real cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`) and
+  `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). Both are skipped unless their variables are set,
+  so CI skips them.
+
+Not there yet: the WebSocket session for exec, attach and port-forward, cloud provider logins, typed models.
+
+## Security
+
+Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).
