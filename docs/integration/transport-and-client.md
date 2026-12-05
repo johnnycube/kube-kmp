@@ -14,17 +14,17 @@ The KDoc of each type is authoritative. This page explains how the pieces fit to
 implementation has to do.
 
 Status:
-- There is no HTTP engine yet. Everything listed here is contract or pure logic, tested with hand-written fakes and
-  with `kotlinx-coroutines-test` virtual time.
-- `KtorKubeClient`, the engine factories and the WebSocket session belong to the next phase.
+- `KtorKubeClient`, `KubeClients` and the engine factories exist; see "Building a client". The OkHttp engine is
+  tested against a local TLS server, the Darwin engine compiles for iOS but has not run yet.
+- The WebSocket session of the stream module belongs to the next phase.
 
 ## Module layout
 
 | Module | Depends on | Contents |
 | --- | --- | --- |
 | `kube-kmp-core` | serialization | `KubeObject`, `ResourcePaths` and its scope types, `KubeException`, `KubeStatus`, watch and Table parsing, `KubeLimits` / `JsonLimits`, `ServerOrigin` / `WebUrl` (from the auth/config branch), `@InternalKubeKmpApi` |
-| `kube-kmp-transport` | core, coroutines | `CredentialSource` and the 401 contract, `ServerEndpoint`, `TlsTrust` / `ClientIdentity` / `TlsConfig`, `CaPinning`, timeouts, retry, limits, `EngineFactory` / `EnginePool`, header redaction. No crypto, no Ktor |
-| `kube-kmp-client` | core, transport (api) | `KubeClient`, per-verb options, request building and response decoding, discovery and its cache, informer |
+| `kube-kmp-transport` | core, coroutines; engines: Ktor, OkHttp, CIO, Darwin, crypto | `CredentialSource` and the 401 contract, `ServerEndpoint`, `TlsTrust` / `ClientIdentity` / `TlsConfig`, `CaPinning`, timeouts, retry, limits, `EngineFactory` / `EnginePool`, header redaction, `EngineErrors`. `commonMain` has no crypto and no Ktor; the engine factories in `jvmMain` / `iosMain` do |
+| `kube-kmp-client` | core, transport (api), Ktor core | `KubeClient`, `KtorKubeClient`, `KubeClients`, `KubeEngines`, per-verb options, request building and response decoding, discovery and its cache, informer |
 | `kube-kmp-stream` | core, transport (api) | Channel protocol negotiation and codec for exec, attach and port-forward |
 | `kube-kmp-testing` | client | `FakeKubeClient` for consumers' tests |
 
@@ -237,6 +237,170 @@ enum class ChannelProtocol {
 class ChannelCodec(protocol: ChannelProtocol) // encodeClose fails on V4
 ```
 
+## Building a client
+
+`KtorKubeClient` (client `commonMain`) implements `KubeClient` over Ktor. The engines live in transport: OkHttp
+on the JVM and Android, CIO for opted-in plain `http` on the JVM and Android, Darwin on iOS.
+
+### API
+
+```kotlin
+// kube-kmp-client
+class KubeEngines(tls: EnginePool<HttpClientEngine>, plainHttp: EnginePool<HttpClientEngine>? = null) {
+    suspend fun close()
+    companion object
+}
+expect fun KubeEngines.Companion.platformDefault(): KubeEngines // JVM: OkHttp + CIO; iOS: Darwin, no plain http
+
+object KubeClients {
+    suspend fun create(
+        connection: ClusterConnection,          // endpoint, TLS settings and the CredentialSource
+        engines: KubeEngines,
+        config: KubeClientConfig = KubeClientConfig(),
+        listener: HttpEventListener? = null,    // null: no request log at all
+        random: Random = Random.Default,        // retry jitter
+    ): KtorKubeClient
+}
+
+class KtorKubeClient(connection, engine: HttpClientEngine, config = KubeClientConfig(), random = Random.Default,
+    listener: HttpEventListener? = null) : KubeClient {
+    val discoveryCache: DiscoveryCache        // refresh(), resolve() with refresh-on-miss, invalidate()
+}
+
+fun interface HttpEventListener { fun onEvent(event: HttpEvent) }
+class HttpEvent(method, path /* no query */, status, failure, elapsed, requestHeaders, responseHeaders /* redacted */)
+
+// kube-kmp-transport, jvmMain (JVM and Android)
+interface JvmClientIdentity : ClientIdentity { fun keyManager(): X509KeyManager }
+class OkHttpEngineFactory : EngineFactory<HttpClientEngine>
+class PlainHttpEngineFactory : EngineFactory<HttpClientEngine>    // CIO, http only
+
+// kube-kmp-transport, iosMain
+interface DarwinClientIdentity : ClientIdentity { val identity: SecIdentityRef; val intermediates: List<SecCertificateRef> }
+class DarwinEngineFactory : EngineFactory<HttpClientEngine>
+
+// @InternalKubeKmpApi, transport commonMain
+object EngineErrors { fun classify(error: Throwable): KubeException? }
+```
+
+`ClusterConnection` already carries the `CredentialSource`, so `create` takes no separate credentials argument.
+
+### Wiring
+
+Create one `KubeEngines` per process, in the app's dependency graph, and one client per cluster. Close clients
+with their cluster; close the engines at process end.
+
+```kotlin
+val engines = KubeEngines.platformDefault()     // once per process
+
+suspend fun clientFor(cluster: StoredCluster): KubeClient {
+    val endpoint = ServerEndpoint.of(cluster.origin, cluster.basePath)           // or ServerEndpoint.parse(url)
+    val trust = TlsTrust.Pinned(cluster.caPins, base = TlsTrust.CustomCa(cluster.caPem))
+    val connection = ClusterConnection(endpoint, TlsConfig(trust, serverName = cluster.tlsServerName), source)
+    return KubeClients.create(connection, engines, KubeClientConfig(defaultFieldManager = "pock8s"))
+}
+```
+
+(a) Token (service account, bootstrap token): `StaticTokenCredentialSource(Secret(token))`. A 401 is final: the
+source returns the rejected credentials, so the client throws `Unauthenticated(REJECTED)` without a retry.
+
+(b) Client certificate: `NoCredentialSource` plus `TlsConfig(clientIdentity = identity)`. On Android and the JVM
+the identity implements `JvmClientIdentity`; over the Android Keystore that is a key manager whose
+`getPrivateKey` returns the keystore's non-exportable key and whose `getCertificateChain` returns the chain:
+
+```kotlin
+class KeystoreIdentity(private val alias: String) : JvmClientIdentity {
+    override val id: String get() = "keystore:$alias"                 // part of the engine key, not secret
+    override fun keyManager(): X509KeyManager {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val factory = KeyManagerFactory.getInstance("PKIX").apply { init(store, null) }
+        // AliasKeyManager: the app's small X509KeyManager wrapper that offers `alias` only.
+        return AliasKeyManager(factory.keyManagers.filterIsInstance<X509KeyManager>().single(), alias)
+    }
+}
+```
+
+The engine factory rejects any identity that does not implement the platform interface with
+`IllegalArgumentException`. Engines are created per identity id, so a certificate is only presented to its own
+cluster.
+
+(c) OIDC: the consumer's `CredentialSource` over its `OidcSessionManager`, written as described in "Mapping the
+OIDC session onto CredentialSource". The client calls `credentials()` before every request and
+`onUnauthorized(rejected)` at most once per request after a 401, then retries once. Check the
+`ServerBinding` when the cluster is opened; the mapping per request is only the safety net.
+
+```kotlin
+// OidcCredentialSource: the adapter described in that section (app code or the next auth phase).
+val connection = ClusterConnection(endpoint, TlsConfig(trust), OidcCredentialSource(manager, allowList, pinnedOrigin))
+val client = KubeClients.create(connection, engines)
+```
+
+(d) Opted-in plain http: only for an endpoint built with `ServerEndpoint.parse(url, allowInsecureHttp = true)`,
+the default `TlsConfig()` and `NoCredentialSource`. `KubeClients.create` routes it to `KubeEngines.plainHttp` (CIO
+on the JVM and Android) and throws `IllegalArgumentException` for any other credential source or when no plain
+pool exists. On Android this works under the strict network security config (cleartext forbidden), because CIO
+does not consult it while OkHttp keeps refusing cleartext for everything else (pock8s decision 0003). iOS has no
+plain http engine: App Transport Security decides.
+
+```kotlin
+val endpoint = ServerEndpoint.parse("http://192.0.2.20:8001", allowInsecureHttp = true)  // kubectl proxy
+val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCredentialSource), engines)
+```
+
+### What the client guarantees on top of the `KubeClient` contract
+
+- Every call: `KubeRequests` builds the request, the URL is `endpoint.url(pathAndQuery)`, `CredentialExecutor` adds
+  the token inside the attempt only, and `RetryPolicy` retries around it (never watches). Retry delays run on the
+  caller's coroutine clock.
+- Errors: 3xx is `Transport(RedirectRefused)` and nothing is followed; any other non-2xx is
+  `KubeException.Api.fromResponse` with the code of the status line and `Retry-After`; an error body larger than
+  the body limit is dropped, not fatal. Engine exceptions become `Transport` failures without the engine
+  exception as cause (`EngineErrors`): TLS and certificate failures are `Tls`, a pin mismatch is `CaChanged` with
+  the presented pins, refused or unresolvable hosts are `Unreachable`, broken streams `ConnectionLost`, Android's
+  cleartext refusal `InsecureTransportRefused`.
+- Bodies are read up to `maxBodyBytes`, counted after the engine's transparent gzip decompression.
+- Watches: no request or socket timeout, the idle timer (`Timeouts.watchIdle`) instead; lines through
+  `WatchLineFramer`; a plain cold flow, so a busy collector stops reading. Cancelling the collector cancels the
+  HTTP call and closes the stream.
+- `close()` cancels calls in flight, which then fail with `IllegalStateException`; the pooled engine stays open.
+- Logging: none. An `HttpEventListener` gets method, path without query, status or failure, time and headers after
+  `SensitiveHeaders.redact`; never bodies. Keep it out of release builds or log at INFO at most.
+
+### TLS per engine
+
+| Setting | OkHttp (JVM, Android): tested | Darwin (iOS): compiled, not run |
+| --- | --- | --- |
+| `SystemRoots` | Platform trust manager (Android: network security config, system CAs only) | `SecTrustEvaluateWithError` with system anchors |
+| `CustomCa` | Key store from the PEM bundle, trust manager for this engine only | Bundle as the only anchors of the trust object |
+| `Pinned` | Normal verification, then the CA pins of the verified chain (rebuilt from the leaf by signature, so an appended CA does not count) via `Spki.pinSha256Hex`, inside every handshake: REST, WebSocket upgrades, reconnects | Same check on the evaluated chain in the challenge handler |
+| `serverName` | SNI and hostname verification against it (OkHttp's verifier) | Verification against it; NSURLSession cannot set SNI |
+| IP hosts | IP SANs (OkHttp's verifier) | System SSL policy |
+| `InsecureAcknowledged` | Trust-all manager and verifier, the only such path | Server trust accepted without evaluation |
+| Client certificate | `JvmClientIdentity.keyManager()` | `DarwinClientIdentity.identity` in the client certificate challenge |
+| Redirects | `followRedirects` and `followSslRedirects` off | Ktor's session delegate refuses them |
+
+Each OkHttp engine has its own connection pool and a dispatcher allowing 256 concurrent calls per host, because
+every watch holds a call. `EnginePool.evict(spec)` after the user confirmed a new CA drops the old engine and its
+TLS sessions.
+
+### Tests
+
+- `kube-kmp-client` `commonTest`: `KtorKubeClientTest` and `KtorStreamingTest` on a scripted MockEngine running on
+  the test scheduler (verbs, paging, continue expiry, 401, Retry-After, redirects, limits, redaction, watch
+  framing, ERROR, idle timeout, cancellation, close, Table and fallback, discovery ETags).
+- `kube-kmp-client` `jvmTest`: `OkHttpTlsTest` against MockWebServer with `HeldCertificate`.
+- `kube-kmp-testing` `commonTest`: `KubeClientContract`, run against `FakeKubeClient` and against `KtorKubeClient`
+  over `FakeApiServer`, a MockEngine API server backed by a `FakeKubeClient`.
+- Live: `LiveConformanceTest` (`kube-kmp-client` `jvmTest`) runs when `KUBEKMP_IT_KUBECONFIG` names a kubeconfig
+  of a local throwaway cluster, and is skipped otherwise:
+
+  ```
+  KUBEKMP_IT_KUBECONFIG=/path/to/kubeconfig.yaml ./gradlew :kube-kmp-client:jvmTest --tests '*LiveConformanceTest*'
+  ```
+
+  It uses the file's current context, refuses the default kubeconfig and any server not on loopback, and cleans
+  up its `kubekmp-it-*` namespace and the `widgets.kubekmp.test` CRD.
+
 ## Core URL types and ServerEndpoint
 
 There is exactly one URL parser, `WebUrl` in core. `ServerEndpoint` is not a URL type. It is the API server as
@@ -294,6 +458,9 @@ typed reason.
   the text.
 
 ## Guidance for whoever writes the Ktor implementation
+
+This guidance was written before the implementation and is kept as its specification; "Building a client"
+describes what was built.
 
 1. **Where it lives.**
    - `KtorKubeClient` goes in `kube-kmp-client`.
