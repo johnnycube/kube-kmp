@@ -4,20 +4,105 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
+# Every job only reads the repository. Nothing here needs a secret.
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the older run. Runs on main always finish, so every commit there keeps a
+# result.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+# Actions are pinned by commit. When updating one, resolve the new release tag to its commit and keep the version
+# comment in step.
+#
+# The live tests (LiveConformanceTest in kube-kmp-client, LiveDexLoginTest in kube-kmp-auth-ktor) run only when
+# KUBEKMP_IT_KUBECONFIG or KUBEKMP_IT_DEX_ISSUER is set. This workflow sets neither, so they are skipped here: they
+# need a throwaway k3d cluster or Dex container on a developer machine.
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  jvm:
+    name: Build and JVM tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 27
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build and test
-        run: ./gradlew build --stacktrace
+          java-version: '27'
+          verify-signature: true
+
+      # Also validates gradle/wrapper/gradle-wrapper.jar against the checksums Gradle publishes. The basic cache
+      # provider is the open-source one; it writes the cache only on main.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+
+      # build runs the JVM tests, the ABI check (checkKotlinAbi), ktlint and the iOS klib compilations, which
+      # Kotlin cross-compiles on Linux. Every dependency is checked against gradle/verification-metadata.xml.
+      - name: Build
+        run: ./gradlew build --continue --stacktrace
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-linux
+          path: |
+            **/build/reports/
+            **/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  ios:
+    name: iOS simulator tests (macOS)
+    # Runs the tests, not only the compilation: Linux already compiles the iOS klibs, so a compile-only Mac job would
+    # add little. Linking and running the common tests on the simulator is the only place the iOS actuals execute,
+    # such as PlatformCrypto on CommonCrypto and SecRandomCopyBytes. The Darwin engine has no test of its own yet.
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 27
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '27'
+          verify-signature: true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+
+      - name: Test on the iOS simulator
+        run: ./gradlew iosSimulatorArm64Test compileKotlinIosArm64 --continue --stacktrace
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-ios
+          path: |
+            **/build/reports/
+            **/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
