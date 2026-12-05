@@ -25,5 +25,23 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }
+        // Ktor stays out of commonMain: the contracts are usable without an HTTP stack. Only the engine factories
+        // of each platform depend on it.
+        jvmMain.dependencies {
+            implementation(project(":kube-kmp-crypto"))
+            api(libs.ktor.client.core)
+            api(libs.ktor.client.okhttp)
+            api(libs.okhttp)
+            implementation(libs.ktor.client.cio)
+        }
+        jvmTest.dependencies {
+            implementation(libs.okhttp.mockwebserver)
+            implementation(libs.okhttp.tls)
+        }
+        iosMain.dependencies {
+            implementation(project(":kube-kmp-crypto"))
+            api(libs.ktor.client.core)
+            implementation(libs.ktor.client.darwin)
+        }
     }
 }
