@@ -1,0 +1,258 @@
+package io.github.johnnycube.kubekmp.client
+
+import io.github.johnnycube.kubekmp.core.CollectionRef
+import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
+import io.github.johnnycube.kubekmp.core.InvalidPathException
+import io.github.johnnycube.kubekmp.core.JsonLimits
+import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeJson
+import io.github.johnnycube.kubekmp.core.KubeMediaTypes
+import io.github.johnnycube.kubekmp.core.KubeObject
+import io.github.johnnycube.kubekmp.core.KubeStatus
+import io.github.johnnycube.kubekmp.core.KubeTable
+import io.github.johnnycube.kubekmp.core.ObjectRef
+import io.github.johnnycube.kubekmp.core.PathComponent
+import io.github.johnnycube.kubekmp.core.ResourcePaths
+import io.github.johnnycube.kubekmp.core.Scope
+import io.github.johnnycube.kubekmp.core.SizeLimit
+import io.github.johnnycube.kubekmp.core.TransportFailure
+import io.github.johnnycube.kubekmp.core.array
+import io.github.johnnycube.kubekmp.core.asObjectOrNull
+import io.github.johnnycube.kubekmp.core.long
+import io.github.johnnycube.kubekmp.core.obj
+import io.github.johnnycube.kubekmp.core.string
+import io.github.johnnycube.kubekmp.transport.HttpMethod
+
+/**
+ * One HTTP request, fully described without an engine. The Ktor client executes it as is: method, the path
+ * appended to the server base path, the query encoded by `ResourcePaths.withQuery`, the headers and the body.
+ */
+@InternalKubeKmpApi
+public class RequestSpec(
+    /** Method. */
+    public val method: HttpMethod,
+    /** Absolute, validated and encoded path. */
+    public val path: String,
+    /** Query parameters, not yet encoded. */
+    public val query: List<Pair<String, String>> = emptyList(),
+    /** `Accept` header. */
+    public val accept: String = KubeMediaTypes.JSON,
+    /** `Content-Type` of [body], if any. */
+    public val contentType: String? = null,
+    /** Request body, if any. */
+    public val body: String? = null,
+    /** True for watches: no request timeout, watch idle timeout and line framing instead. */
+    public val streaming: Boolean = false,
+) {
+    /** Path plus encoded query, ready for `ServerEndpoint.url`. */
+    public val pathAndQuery: String get() = ResourcePaths.withQuery(path, query)
+
+    override fun toString(): String = "RequestSpec($method $pathAndQuery)"
+}
+
+/** Builds the [RequestSpec] of every [KubeClient] call. Pure, so the HTTP mapping is tested without a server. */
+@InternalKubeKmpApi
+public object KubeRequests {
+    /** GET of one object. */
+    public fun get(target: ObjectRef, options: GetOptions): RequestSpec =
+        RequestSpec(HttpMethod.GET, ResourcePaths.item(target), options.toQuery())
+
+    /** GET of one page. */
+    public fun list(target: CollectionRef, options: ListOptions): RequestSpec =
+        RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery())
+
+    /** GET of one page as a Table. */
+    public fun listTable(target: CollectionRef, options: ListOptions, table: TableOptions): RequestSpec =
+        RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery() + table.toQuery(), accept = KubeMediaTypes.TABLE)
+
+    /** A watch. */
+    public fun watch(target: CollectionRef, options: WatchOptions): RequestSpec =
+        RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery(), streaming = true)
+
+    /** A Table watch. */
+    public fun watchTable(target: CollectionRef, options: WatchOptions, table: TableOptions): RequestSpec = RequestSpec(
+        HttpMethod.GET,
+        ResourcePaths.collection(target),
+        options.toQuery() + table.toQuery(),
+        accept = KubeMediaTypes.TABLE,
+        streaming = true,
+    )
+
+    /** POST of a new object. */
+    public fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions, defaultFieldManager: String? = null): RequestSpec {
+        requireSingleScope(target, "create")
+        return RequestSpec(
+            HttpMethod.POST,
+            ResourcePaths.collection(target),
+            withManager(options.write, defaultFieldManager).toQuery(),
+            contentType = KubeMediaTypes.JSON,
+            body = obj.raw.toString(),
+        )
+    }
+
+    /** PUT of a whole object. */
+    public fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions, defaultFieldManager: String? = null): RequestSpec =
+        RequestSpec(
+            HttpMethod.PUT,
+            ResourcePaths.item(target),
+            withManager(options.write, defaultFieldManager).toQuery(),
+            contentType = KubeMediaTypes.JSON,
+            body = obj.raw.toString(),
+        )
+
+    /** PATCH. For [Patch.Apply] the field manager and `force` come from the patch. */
+    public fun patch(target: ObjectRef, patch: Patch, options: PatchOptions, defaultFieldManager: String? = null): RequestSpec {
+        val query = when (patch) {
+            is Patch.Apply -> {
+                val other = options.write.fieldManager
+                require(other == null || other == patch.fieldManager) { "Patch.Apply and PatchOptions name different field managers" }
+                val force = if (patch.force) listOf("force" to "true") else emptyList()
+                options.write.copy(fieldManager = patch.fieldManager).toQuery() + force
+            }
+            else -> withManager(options.write, defaultFieldManager).toQuery()
+        }
+        return RequestSpec(HttpMethod.PATCH, ResourcePaths.item(target), query, contentType = patch.contentType, body = patch.body)
+    }
+
+    /** DELETE of one object, options in the body. */
+    public fun delete(target: ObjectRef, options: DeleteOptions): RequestSpec = RequestSpec(
+        HttpMethod.DELETE,
+        ResourcePaths.item(target),
+        contentType = KubeMediaTypes.JSON,
+        body = options.toBody().toString(),
+    )
+
+    /** DELETE of a collection, selectors in the query, options in the body. */
+    public fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): RequestSpec {
+        requireSingleScope(target, "delete a collection")
+        return RequestSpec(
+            HttpMethod.DELETE,
+            ResourcePaths.collection(target),
+            list.toQuery(),
+            contentType = KubeMediaTypes.JSON,
+            body = options.toBody().toString(),
+        )
+    }
+
+    /** GET `/version`. */
+    public fun serverVersion(): RequestSpec = RequestSpec(HttpMethod.GET, "/version")
+
+    /** A raw GET. */
+    public fun raw(request: RawGet): RequestSpec = RequestSpec(HttpMethod.GET, request.path, request.query, accept = request.accept)
+
+    private fun withManager(write: WriteOptions, defaultFieldManager: String?): WriteOptions =
+        if (write.fieldManager == null && defaultFieldManager != null) write.copy(fieldManager = defaultFieldManager) else write
+
+    private fun requireSingleScope(target: CollectionRef, what: String) {
+        if (target.scope == Scope.AllNamespaces) {
+            throw InvalidPathException(PathComponent.NAMESPACE, "cannot $what across all namespaces", "AllNamespaces")
+        }
+    }
+}
+
+/** Decodes the bodies of successful answers. Never throws on missing object fields; throws [KubeException.Decode] for wrong shapes. */
+@InternalKubeKmpApi
+public object KubeResponses {
+    /** One object. */
+    public fun obj(body: String, limits: JsonLimits): KubeObject {
+        val parsed = KubeJson.parseObject(body, limits, what = "object")
+        return KubeObject(parsed.element, parsed.truncated)
+    }
+
+    /** One page of a list. */
+    public fun list(body: String, limits: JsonLimits): KubeList {
+        val parsed = KubeJson.parseObject(body, limits, what = "list")
+        val items = parsed.element.array("items") ?: throw KubeException.Decode("Expected a list with items")
+        val metadata = parsed.element.obj("metadata")
+        return KubeList(
+            items = items.mapNotNull { it.asObjectOrNull()?.let { item -> KubeObject(item, parsed.truncated) } },
+            resourceVersion = metadata?.string("resourceVersion")?.takeIf { it.isNotEmpty() },
+            continueToken = metadata?.string("continue")?.takeIf { it.isNotEmpty() },
+            remainingItemCount = metadata?.long("remainingItemCount"),
+        )
+    }
+
+    /** The answer to a Table request: a Table, or a plain list turned into a synthesized table. */
+    public fun table(body: String, limits: JsonLimits): KubeTable {
+        val parsed = KubeJson.parseObject(body, limits, what = "table")
+        return KubeTable.fromTableOrList(parsed.element, parsed.truncated)
+    }
+
+    /** The answer to a delete: a `Status` means gone, an object means deletion is pending. */
+    public fun delete(httpStatus: Int, body: String, limits: JsonLimits): DeleteResult {
+        val parsed = KubeJson.parseObject(body, limits, what = "delete answer")
+        return if (KubeStatus.isStatus(parsed.element)) {
+            DeleteResult.Deleted(KubeStatus.fromJson(parsed.element, fallbackCode = httpStatus).copy(code = httpStatus))
+        } else {
+            DeleteResult.Pending(KubeObject(parsed.element, parsed.truncated))
+        }
+    }
+
+    /** The answer of `/version`. */
+    public fun serverVersion(body: String): ServerVersion {
+        val json = KubeJson.parseObject(body, JsonLimits(maxDepth = 8, maxElements = 1_000), what = "version").element
+        return ServerVersion(
+            major = json.string("major") ?: throw KubeException.Decode("version without major"),
+            minor = json.string("minor") ?: throw KubeException.Decode("version without minor"),
+            gitVersion = json.string("gitVersion") ?: "",
+            platform = json.string("platform"),
+        )
+    }
+}
+
+/**
+ * Splits the bytes of a watch response into lines, bounded by [maxLineBytes]. Pure: the engine pushes
+ * whatever chunks it reads; a line longer than the limit fails with [TransportFailure.ResponseTooLarge]
+ * before it is buffered completely.
+ */
+@InternalKubeKmpApi
+public class WatchLineFramer(private val maxLineBytes: Int) {
+    private var buffer = ByteArray(INITIAL)
+    private var size = 0
+
+    init {
+        require(maxLineBytes > 0) { "maxLineBytes must be positive" }
+    }
+
+    /** Adds [length] bytes of [chunk] from [offset] and returns the lines completed by them, blank lines dropped. */
+    public fun push(chunk: ByteArray, offset: Int = 0, length: Int = chunk.size - offset): List<String> {
+        val lines = ArrayList<String>()
+        for (index in offset until offset + length) {
+            val byte = chunk[index]
+            if (byte == NEWLINE) {
+                emit(lines)
+            } else {
+                if (size >= maxLineBytes) {
+                    throw KubeException.Transport(
+                        TransportFailure.ResponseTooLarge(SizeLimit.WATCH_LINE, maxLineBytes.toLong()),
+                        "A watch line exceeds $maxLineBytes bytes",
+                    )
+                }
+                if (size == buffer.size) buffer = buffer.copyOf(minOf(buffer.size * 2, maxLineBytes))
+                buffer[size++] = byte
+            }
+        }
+        return lines
+    }
+
+    /** The end of the stream: returns a last line without newline, if any. */
+    public fun finish(): String? {
+        val lines = ArrayList<String>()
+        emit(lines)
+        return lines.firstOrNull()
+    }
+
+    private fun emit(lines: MutableList<String>) {
+        var end = size
+        if (end > 0 && buffer[end - 1] == CARRIAGE_RETURN) end--
+        val line = buffer.decodeToString(0, end)
+        size = 0
+        if (line.isNotBlank()) lines += line
+    }
+
+    private companion object {
+        const val INITIAL = 4096
+        const val NEWLINE: Byte = 10
+        const val CARRIAGE_RETURN: Byte = 13
+    }
+}

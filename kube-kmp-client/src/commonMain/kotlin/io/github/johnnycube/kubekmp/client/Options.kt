@@ -1,0 +1,277 @@
+package io.github.johnnycube.kubekmp.client
+
+import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
+import io.github.johnnycube.kubekmp.core.KubeLimits
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+// One options object per verb. New server parameters become new properties with defaults, so the
+// signatures of KubeClient stay stable. Before 1.0 these are data classes; binary compatibility of their
+// generated members is not promised yet.
+
+/** How a list or watch interprets [ListOptions.resourceVersion] / [WatchOptions.resourceVersion]. */
+public enum class ResourceVersionMatch(
+    /** Query value. */
+    public val value: String,
+) {
+    /** Data at least as new as the given version. */
+    NOT_OLDER_THAN("NotOlderThan"),
+
+    /** Data at exactly the given version. List only. */
+    EXACT("Exact"),
+}
+
+/** Server-side field validation of writes. */
+public enum class FieldValidation(
+    /** Query value. */
+    public val value: String,
+) {
+    /** Drop unknown and duplicate fields silently. */
+    IGNORE("Ignore"),
+
+    /** Accept, but return warnings. The server default. */
+    WARN("Warn"),
+
+    /** Reject unknown and duplicate fields. */
+    STRICT("Strict"),
+}
+
+/** What happens to dependents when an object is deleted. */
+public enum class PropagationPolicy(
+    /** Body value. */
+    public val value: String,
+) {
+    /** Delete dependents first, then the object. */
+    FOREGROUND("Foreground"),
+
+    /** Delete the object now, dependents in the background. */
+    BACKGROUND("Background"),
+
+    /** Keep dependents. */
+    ORPHAN("Orphan"),
+}
+
+/** How much of each object a Table row carries. */
+public enum class IncludeObject(
+    /** Query value. */
+    public val value: String,
+) {
+    /** No object. Rows cannot be matched to watch events then. */
+    NONE("None"),
+
+    /** `PartialObjectMetadata`: name, namespace, uid, resource version, labels. The server default. */
+    METADATA("Metadata"),
+
+    /** The full object. Live lists use this and slim it on receipt. */
+    OBJECT("Object"),
+}
+
+/** Options of a list call. */
+public data class ListOptions(
+    /** Label selector, for example `app=api,tier!=db`. */
+    val labelSelector: String? = null,
+    /** Field selector, for example `status.phase=Running`. */
+    val fieldSelector: String? = null,
+    /** Page size. Defaults to [KubeLimits.DEFAULT_PAGE_LIMIT] so a list never pulls an unbounded answer. Null asks for everything. */
+    val limit: Int? = KubeLimits.DEFAULT_PAGE_LIMIT,
+    /** Continue token of the previous page. */
+    val continueToken: String? = null,
+    /** Resource version to read at; `"0"` allows a cached answer. */
+    val resourceVersion: String? = null,
+    /** How to interpret [resourceVersion]. Requires [resourceVersion]. */
+    val resourceVersionMatch: ResourceVersionMatch? = null,
+    /** Server-side timeout of the call. */
+    val timeoutSeconds: Int? = null,
+) {
+    init {
+        require(limit == null || limit > 0) { "limit must be positive" }
+        require(resourceVersionMatch == null || resourceVersion != null) { "resourceVersionMatch needs a resourceVersion" }
+        require(!(continueToken != null && resourceVersionMatch != null)) { "a continued list keeps the version of its first page" }
+    }
+
+    /** The next page: the same options with [token] as continue token. */
+    public fun nextPage(token: String): ListOptions = copy(continueToken = token, resourceVersion = null, resourceVersionMatch = null)
+
+    /** Query parameters. Shared plumbing for the engines. */
+    @InternalKubeKmpApi
+    public fun toQuery(): List<Pair<String, String>> = buildList {
+        labelSelector?.let { add("labelSelector" to it) }
+        fieldSelector?.let { add("fieldSelector" to it) }
+        limit?.let { add("limit" to it.toString()) }
+        continueToken?.let { add("continue" to it) }
+        resourceVersion?.let { add("resourceVersion" to it) }
+        resourceVersionMatch?.let { add("resourceVersionMatch" to it.value) }
+        timeoutSeconds?.let { add("timeoutSeconds" to it.toString()) }
+    }
+}
+
+/**
+ * Options of a watch call. Separate from [ListOptions] because the two take different parameters.
+ *
+ * With [sendInitialEvents] the server first sends the current state as `ADDED` events, then a bookmark
+ * with `k8s.io/initial-events-end`; this needs [resourceVersionMatch] = [ResourceVersionMatch.NOT_OLDER_THAN]
+ * and [allowWatchBookmarks], which the constructor enforces.
+ */
+public data class WatchOptions(
+    /** Label selector. */
+    val labelSelector: String? = null,
+    /** Field selector. */
+    val fieldSelector: String? = null,
+    /** Version to start after: usually the list's resource version or the last event's. */
+    val resourceVersion: String? = null,
+    /** Only [ResourceVersionMatch.NOT_OLDER_THAN], and only together with [sendInitialEvents]. */
+    val resourceVersionMatch: ResourceVersionMatch? = null,
+    /** Stream the current state first (WatchList). Null leaves the server default. */
+    val sendInitialEvents: Boolean? = null,
+    /** Ask for periodic bookmarks. On by default: they keep the resume version fresh and the connection alive. */
+    val allowWatchBookmarks: Boolean = true,
+    /** Server-side end of the watch. */
+    val timeoutSeconds: Int? = null,
+) {
+    init {
+        require(resourceVersionMatch != ResourceVersionMatch.EXACT) { "a watch cannot use resourceVersionMatch=Exact" }
+        if (sendInitialEvents == true) {
+            require(resourceVersionMatch == ResourceVersionMatch.NOT_OLDER_THAN) {
+                "sendInitialEvents needs resourceVersionMatch=NotOlderThan"
+            }
+            require(allowWatchBookmarks) { "sendInitialEvents needs allowWatchBookmarks" }
+        }
+        require(timeoutSeconds == null || timeoutSeconds > 0) { "timeoutSeconds must be positive" }
+    }
+
+    /** Query parameters, including `watch=true`. Shared plumbing for the engines. */
+    @InternalKubeKmpApi
+    public fun toQuery(): List<Pair<String, String>> = buildList {
+        add("watch" to "true")
+        labelSelector?.let { add("labelSelector" to it) }
+        fieldSelector?.let { add("fieldSelector" to it) }
+        resourceVersion?.let { add("resourceVersion" to it) }
+        resourceVersionMatch?.let { add("resourceVersionMatch" to it.value) }
+        sendInitialEvents?.let { add("sendInitialEvents" to it.toString()) }
+        if (allowWatchBookmarks) add("allowWatchBookmarks" to "true")
+        timeoutSeconds?.let { add("timeoutSeconds" to it.toString()) }
+    }
+
+    public companion object {
+        /** Options for a WatchList start: current state as events, then the initial-events-end bookmark. */
+        public fun initialEvents(labelSelector: String? = null, fieldSelector: String? = null): WatchOptions = WatchOptions(
+            labelSelector = labelSelector,
+            fieldSelector = fieldSelector,
+            resourceVersion = "",
+            resourceVersionMatch = ResourceVersionMatch.NOT_OLDER_THAN,
+            sendInitialEvents = true,
+        )
+    }
+}
+
+/** Options of Table requests. */
+public data class TableOptions(
+    /** How much of each object the rows carry. */
+    val includeObject: IncludeObject = IncludeObject.METADATA,
+) {
+    /** Query parameters. Shared plumbing for the engines. */
+    @InternalKubeKmpApi
+    public fun toQuery(): List<Pair<String, String>> = listOf("includeObject" to includeObject.value)
+}
+
+/** Options of a get call. */
+public data class GetOptions(
+    /** Resource version to read at; `"0"` allows a cached answer. */
+    val resourceVersion: String? = null,
+) {
+    /** Query parameters. Shared plumbing for the engines. */
+    @InternalKubeKmpApi
+    public fun toQuery(): List<Pair<String, String>> = buildList { resourceVersion?.let { add("resourceVersion" to it) } }
+}
+
+/** Options shared by create, update and patch. */
+public data class WriteOptions(
+    /** Validate and admit, but do not persist. */
+    val dryRun: Boolean = false,
+    /** Name of this client in `managedFields`. Required for server-side apply. */
+    val fieldManager: String? = null,
+    /** Server-side field validation. Null leaves the server default. */
+    val fieldValidation: FieldValidation? = null,
+) {
+    init {
+        require(fieldManager == null || (fieldManager.isNotBlank() && fieldManager.length <= MAX_FIELD_MANAGER)) {
+            "fieldManager must be 1 to 128 characters"
+        }
+    }
+
+    /** Query parameters. Shared plumbing for the engines. */
+    @InternalKubeKmpApi
+    public fun toQuery(): List<Pair<String, String>> = buildList {
+        if (dryRun) add("dryRun" to "All")
+        fieldManager?.let { add("fieldManager" to it) }
+        fieldValidation?.let { add("fieldValidation" to it.value) }
+    }
+
+    private companion object {
+        const val MAX_FIELD_MANAGER = 128
+    }
+}
+
+/** Options of a create call. */
+public data class CreateOptions(
+    /** Dry run, field manager and validation. */
+    val write: WriteOptions = WriteOptions(),
+)
+
+/** Options of an update (PUT) call. The object's `metadata.resourceVersion` makes it a compare-and-swap. */
+public data class UpdateOptions(
+    /** Dry run, field manager and validation. */
+    val write: WriteOptions = WriteOptions(),
+)
+
+/** Options of a patch call. For [Patch.Apply] the field manager comes from the patch itself. */
+public data class PatchOptions(
+    /** Dry run, field manager and validation. */
+    val write: WriteOptions = WriteOptions(),
+)
+
+/** Preconditions of a delete: it fails with 409 unless the object still has this uid and resource version. */
+public data class Preconditions(
+    /** Expected uid, so a recreated object with the same name is not deleted by mistake. */
+    val uid: String? = null,
+    /** Expected resource version. */
+    val resourceVersion: String? = null,
+)
+
+/** Options of delete and delete collection. Sent as a `DeleteOptions` body. */
+public data class DeleteOptions(
+    /** Grace period in seconds; 0 deletes immediately. Null uses the object's default. */
+    val gracePeriodSeconds: Long? = null,
+    /** What happens to dependents. Null uses the resource's default. */
+    val propagationPolicy: PropagationPolicy? = null,
+    /** Preconditions. */
+    val preconditions: Preconditions? = null,
+    /** Validate, but do not delete. */
+    val dryRun: Boolean = false,
+) {
+    init {
+        require(gracePeriodSeconds == null || gracePeriodSeconds >= 0) { "gracePeriodSeconds must not be negative" }
+    }
+
+    /** The `DeleteOptions` body. Shared plumbing for the engines. */
+    @InternalKubeKmpApi
+    public fun toBody(): JsonObject = buildJsonObject {
+        put("kind", "DeleteOptions")
+        put("apiVersion", "v1")
+        gracePeriodSeconds?.let { put("gracePeriodSeconds", it) }
+        propagationPolicy?.let { put("propagationPolicy", it.value) }
+        preconditions?.let { pre ->
+            put(
+                "preconditions",
+                buildJsonObject {
+                    pre.uid?.let { put("uid", it) }
+                    pre.resourceVersion?.let { put("resourceVersion", it) }
+                },
+            )
+        }
+        if (dryRun) put("dryRun", JsonArray(listOf(JsonPrimitive("All"))))
+    }
+}
