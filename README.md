@@ -27,8 +27,8 @@ What is tested, and where:
 
 - JVM: the unit and contract tests of every module, including the Ktor client against MockEngine, a local TLS
   server and the OkHttp engine with real TLS. CI runs them on Linux on every push and pull request.
-- iOS: every module compiles for both iOS targets. CI runs the common tests on the iOS simulator on macOS, which
-  exercises the iOS crypto actuals.
+- iOS: every module compiles for both iOS targets in CI on Linux. The common tests have not run on the iOS
+  simulator yet, so the iOS crypto actuals are untested.
 - Not run anywhere yet: the Darwin HTTP engine (compiled, never exercised against a server).
 - Live tests: `LiveConformanceTest` needs a real cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`) and
   `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). Both are skipped unless their variables are set,
