@@ -6,12 +6,15 @@ import io.github.johnnycube.kubekmp.config.Kubeconfig
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
+import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.Sha256Fingerprint
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.core.WatchEvent
+import io.github.johnnycube.kubekmp.core.asObjectOrNull
+import io.github.johnnycube.kubekmp.core.long
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.CredentialSource
 import io.github.johnnycube.kubekmp.transport.EnginePool
@@ -22,9 +25,12 @@ import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,6 +47,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -53,6 +61,7 @@ private val deployments = ResourceRef(GroupVersionResource("apps", "v1", "deploy
 private val roleBindings = ResourceRef(GroupVersionResource("rbac.authorization.k8s.io", "v1", "rolebindings"), namespaced = true)
 private val crds = ResourceRef(GroupVersionResource("apiextensions.k8s.io", "v1", "customresourcedefinitions"), namespaced = false)
 private val widgets = ResourceRef(GroupVersionResource("kubekmp.test", "v1", "widgets"), namespaced = true)
+private val RFC3339_START = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}""")
 
 /**
  * Conformance smoke test against a real, throwaway cluster. Runs only when `KUBEKMP_IT_KUBECONFIG` names a
@@ -61,6 +70,9 @@ private val widgets = ResourceRef(GroupVersionResource("kubekmp.test", "v1", "wi
  * Safety: the test uses the current context of that file only, and refuses to run unless the server is on a
  * loopback address (a local k3d or kind cluster). It never reads the default kubeconfig. Everything it creates
  * lives in a namespace named `kubekmp-it-<random>` plus one CRD `widgets.kubekmp.test`, both deleted afterwards.
+ *
+ * The log tests read the sample workloads of `.k3d/samples.yaml` in the pock8s workspace (`shop/web`,
+ * `payments/api`, `payments/batch-worker`) and are skipped when they are missing.
  *
  * Run: `KUBEKMP_IT_KUBECONFIG=/path/to/kubeconfig.yaml ./gradlew :kube-kmp-client:jvmTest --tests '*LiveConformanceTest*'`
  */
@@ -230,6 +242,8 @@ class LiveConformanceTest {
         val reader = client(StaticTokenCredentialSource(Secret(token)))
         eventually { runCatching { reader.list(configMaps.inNamespace(namespace)) }.getOrNull() }
         assertTrue(assertFailsWith<KubeException.Api> { reader.list(configMaps.inNamespace("kube-system")) }.isForbidden)
+        val logs = assertFailsWith<KubeException.Api> { reader.logs(pods.obj("anything", "kube-system")).toList() }
+        assertTrue(logs.isForbidden, logs.toString())
 
         val wrong = client(StaticTokenCredentialSource(Secret("not-a-valid-token")))
         assertEquals(UnauthenticatedReason.REJECTED, assertFailsWith<KubeException.Unauthenticated> { wrong.serverVersion() }.reason)
@@ -243,6 +257,110 @@ class LiveConformanceTest {
         val mismatch = TlsConfig(TlsTrust.Pinned(setOf(wrongPin), base = cluster.trust), clientIdentity = cluster.identity)
         val failure = assertFailsWith<KubeException.Transport> { client(NoCredentialSource, mismatch).serverVersion() }.failure
         assertEquals(listOf(cluster.caPin), assertIs<TransportFailure.CaChanged>(failure).presentedSpkiSha256)
+    }
+
+    @Test
+    fun podLogsWithTailTimestampsSinceLimitAndAFollowThatIsCancelled() = runBlocking<Unit> {
+        val client = admin()
+        val web = samplePod(client, "shop", "app=web") { it.string("status", "phase") == "Running" }
+
+        val tail = client.logs(web, LogOptions(container = "nginx", tailLines = 3, timestamps = true)).toList()
+        assertTrue(tail.size in 1..3, "${tail.size} lines")
+        val stamps = tail.map { assertNotNull(it.timestamp, "every line has a timestamp") }
+        assertEquals(stamps.sorted(), stamps)
+        assertTrue(tail.none { RFC3339_START.containsMatchIn(it.text) }, "the prefix is split off")
+        val plain = client.logs(web, LogOptions(container = "nginx", tailLines = 2)).toList()
+        assertTrue(plain.size in 1..2 && plain.all { it.timestamp == null })
+
+        val recent = client.logs(web, LogOptions(container = "nginx", sinceSeconds = 30, timestamps = true)).toList()
+        val now = Clock.System.now()
+        assertTrue(recent.isNotEmpty(), "the readiness probe logs every 5 seconds")
+        assertTrue(recent.all { now - it.timestamp!! < 2.minutes }, "since 30 seconds")
+        val limited = client.logs(web, LogOptions(container = "nginx", limitBytes = 40)).toList()
+        assertTrue(limited.isNotEmpty())
+        assertTrue(limited.sumOf { it.text.encodeToByteArray().size + 1 } <= 41, "the server stops after 40 bytes")
+
+        // Follow: the tail line at once, the next probe line within seconds; cancelling ends the call promptly.
+        val received = Channel<LogLine>(Channel.UNLIMITED)
+        val follow = launch {
+            client.logs(web, LogOptions(container = "nginx", follow = true, tailLines = 1, timestamps = true)).collect { received.send(it) }
+        }
+        val first = withTimeout(15.seconds) { received.receive() }
+        val second = withTimeout(30.seconds) { received.receive() }
+        assertTrue(second.timestamp!! > first.timestamp!!)
+        val cancelled = TimeSource.Monotonic.markNow()
+        follow.cancelAndJoin()
+        assertTrue(cancelled.elapsedNow() < 2.seconds, "cancelled after ${cancelled.elapsedNow()}")
+    }
+
+    @Test
+    fun previousLogsOfACrashLoopingContainer() = runBlocking<Unit> {
+        val client = admin()
+        val restarted = { pod: KubeObject ->
+            !pod.isTerminating &&
+                pod.arrayAt("status", "containerStatuses")?.any { (it.asObjectOrNull()?.long("restartCount") ?: 0) > 0 } == true
+        }
+        samplePod(client, "payments", "app=api", restarted)
+        // The cluster is shared: a pod may be replaced between the list and the log call, and the kubelet then writes
+        // "unable to retrieve container logs" into a 200 answer. Read again from a current pod until it is consistent.
+        var last: List<String> = emptyList()
+        val previous = eventually {
+            val api = samplePod(client, "payments", "app=api", restarted)
+            val lines = client.logs(api, LogOptions(container = "api", previous = true, timestamps = true)).toList()
+            last = lines.map { it.text }
+            lines.takeIf { last == listOf("starting", "database unreachable") }
+        }
+        assertEquals(listOf("starting", "database unreachable"), last)
+        assertTrue(previous.all { it.timestamp != null })
+        assertTrue(previous[1].timestamp!! - previous[0].timestamp!! >= 2.seconds, "the script sleeps 3 seconds")
+    }
+
+    @Test
+    fun logErrorsAreTypedAndAnUnscheduledPodHasAnEmptyLog() = runBlocking<Unit> {
+        val client = admin()
+        val web = samplePod(client, "shop", "app=web") { it.string("status", "phase") == "Running" }
+        val noPrevious = assertFailsWith<KubeException.Api> { client.logs(web, LogOptions(container = "nginx", previous = true)).toList() }
+        assertEquals(LogUnavailableReason.NO_PREVIOUS_CONTAINER, noPrevious.logUnavailableReason, noPrevious.toString())
+
+        // The API server answers 204 for a pod without node, also with follow: an empty log that ends at once.
+        val batch = pods.obj("batch-worker", "payments")
+        assertEquals(emptyList(), client.logs(batch).toList())
+        assertEquals(emptyList(), withTimeout(15.seconds) { client.logs(batch, LogOptions(follow = true)).toList() })
+
+        // Held by its init container, the containers of this pod wait to start.
+        client.create(
+            pods.inNamespace(namespace),
+            obj(
+                """{"apiVersion":"v1","kind":"Pod","metadata":{"name":"held"},"spec":{"terminationGracePeriodSeconds":0,
+                "initContainers":[{"name":"gate","image":"docker.io/library/busybox:1.37","command":["sleep","3600"]}],
+                "containers":[{"name":"main","image":"docker.io/library/busybox:1.37","command":["sleep","3600"]},
+                {"name":"side","image":"docker.io/library/busybox:1.37","command":["sleep","3600"]}]}}""",
+            ),
+        )
+        val held = pods.obj("held", namespace)
+        val waiting = eventually {
+            try {
+                client.logs(held, LogOptions(container = "main")).toList()
+                null
+            } catch (e: KubeException.Api) {
+                e.takeIf { "is waiting to start" in it.status.message.orEmpty() }
+            }
+        }
+        assertEquals(LogUnavailableReason.CONTAINER_NOT_STARTED, waiting.logUnavailableReason)
+        val unnamed = assertFailsWith<KubeException.Api> { client.logs(held).toList() }
+        assertEquals(LogUnavailableReason.CONTAINER_NAME_REQUIRED, unnamed.logUnavailableReason, unnamed.toString())
+        val unknown = assertFailsWith<KubeException.Api> { client.logs(held, LogOptions(container = "nope")).toList() }
+        assertEquals(LogUnavailableReason.UNKNOWN_CONTAINER, unknown.logUnavailableReason, unknown.toString())
+        assertTrue(assertFailsWith<KubeException.Api> { client.logs(pods.obj("not-there", namespace)).toList() }.isNotFound)
+    }
+
+    /** A pod of the sample workloads matching [selector] and [predicate]; skips the test when the samples are missing. */
+    private suspend fun samplePod(client: KubeClient, namespace: String, selector: String, predicate: (KubeObject) -> Boolean): ObjectRef {
+        val items = client.list(pods.inNamespace(namespace), ListOptions(labelSelector = selector)).items
+        assumeTrue("The sample workloads are missing: apply .k3d/samples.yaml", items.isNotEmpty())
+        val pod =
+            eventually { client.list(pods.inNamespace(namespace), ListOptions(labelSelector = selector)).items.firstOrNull(predicate) }
+        return pods.of(pod)
     }
 
     private fun obj(json: String): KubeObject = KubeObject.parse(json)
