@@ -1,0 +1,117 @@
+package io.github.johnnycube.kubekmp.auth.http
+
+import io.github.johnnycube.kubekmp.auth.oidc.CallbackProblem
+import io.github.johnnycube.kubekmp.auth.oidc.CallbackResult
+import io.github.johnnycube.kubekmp.auth.oidc.EpochClock
+import io.github.johnnycube.kubekmp.auth.oidc.IdTokenClaims
+import io.github.johnnycube.kubekmp.auth.oidc.IdTokenProblem
+import io.github.johnnycube.kubekmp.auth.oidc.OidcIdentity
+import io.github.johnnycube.kubekmp.auth.oidc.OidcSessionRegistry
+import io.github.johnnycube.kubekmp.auth.oidc.PendingAuthorization
+import io.github.johnnycube.kubekmp.auth.oidc.TokenSet
+import io.github.johnnycube.kubekmp.crypto.SecureRandomBytes
+import io.github.johnnycube.kubekmp.crypto.Sha256
+
+/** Who logged in, for the consent and allow-list step that follows a successful login. */
+public class LoggedInIdentity(
+    /** The identity whose session was stored. */
+    public val identity: OidcIdentity,
+    /** `iss` of the ID token, equal to [OidcIdentity.issuer]. */
+    public val issuer: String,
+    /** `sub` of the ID token: the stable user id at the provider. */
+    public val subject: String,
+    /** `email`, sanitized for display, if the provider sent it. */
+    public val email: String?,
+    /** `preferred_username`, sanitized for display, if the provider sent it. */
+    public val preferredUsername: String?,
+) {
+    /** What to show as "logged in as": the email, else the preferred user name, else the subject. */
+    public val displayName: String get() = email ?: preferredUsername ?: subject
+
+    override fun toString(): String = "LoggedInIdentity($identity, subject=$subject)"
+}
+
+/** Outcome of [OidcLoginFlow.login]. Only [Success] stored anything. */
+public sealed interface LoginResult {
+    /** Tokens validated and stored with `storeLogin`. Ask the user about the servers next. */
+    public class Success(public val loggedIn: LoggedInIdentity) : LoginResult {
+        override fun toString(): String = "Success($loggedIn)"
+    }
+
+    /**
+     * The provider answered with an OAuth error, for example `access_denied` when the user cancelled, or
+     * `login_required` after a silent attempt with `prompt=none`. Both values are sanitized provider text.
+     */
+    public data class ProviderError(val error: String, val description: String?) : LoginResult
+
+    /** The redirect was not a valid answer to this login (state, issuer, replay, expiry). Nothing was exchanged. */
+    public data class CallbackRejected(val problem: CallbackProblem) : LoginResult
+
+    /** The token response had no usable ID token, or one that fails the checks against this login. Nothing was stored. */
+    public data class IdTokenRejected(val problem: IdTokenProblem) : LoginResult
+}
+
+/**
+ * The interactive login, RFC 8252 style: authorization code with PKCE in the system browser, redirect to a
+ * receiver the app owns.
+ *
+ * Sequence: discovery (validated, exact issuer) → receiver bound → [PendingAuthorization.create] with the
+ * receiver's redirect URI → `openBrowser(url)` (Custom Tabs on Android) → callback validated with
+ * [PendingAuthorization.validateCallback] (state, RFC 9207 `iss`, single use, TTL) → code exchange with the PKCE
+ * verifier → [PendingAuthorization.validateIdToken] (issuer, audience, nonce, expiry) → `storeLogin`.
+ *
+ * Exists so the order of these steps, which is where the security lives, is written once. Nothing is stored and
+ * no code is exchanged unless every earlier step succeeded. The pending request lives only in this call's
+ * memory, never in saved state.
+ *
+ * Failures of the protocol come back as [LoginResult]; failures of I/O are thrown: [OidcHttpException] from
+ * discovery or the exchange, [RedirectPortUnavailableException], [RedirectTimeoutException], and the
+ * [io.github.johnnycube.kubekmp.auth.oidc.TokenStore]'s exceptions. Cancelling the call closes the receiver.
+ */
+public class OidcLoginFlow(
+    private val http: KtorOidcClient,
+    private val registry: OidcSessionRegistry,
+    private val random: SecureRandomBytes,
+    private val sha256: Sha256,
+    private val clock: EpochClock,
+) {
+    /**
+     * Logs [identity] in. [receivers] opens the redirect receiver (on Android `LoopbackRedirectReceiver.factory()`),
+     * [openBrowser] shows the authorization URL to the user and returns once the browser was launched.
+     * [extraParameters] go into the authorization request, for example `prompt=login`; reserved parameters are
+     * rejected with [IllegalArgumentException].
+     */
+    public suspend fun login(
+        identity: OidcIdentity,
+        receivers: RedirectReceiverFactory,
+        openBrowser: suspend (authorizationUrl: String) -> Unit,
+        extraParameters: Map<String, String> = emptyMap(),
+    ): LoginResult {
+        val metadata = http.discover(identity)
+        val callback = receivers.open().use { receiver ->
+            val pending = PendingAuthorization.create(identity, receiver.redirectUri, random, sha256, clock.nowEpochSeconds())
+            val url = pending.authorizationUrl(metadata.authorizationEndpoint, extraParameters)
+            openBrowser(url)
+            val result = receiver.awaitCallback { uri ->
+                pending.validateCallback(uri, clock.nowEpochSeconds(), metadata.issuerParameterSupported)
+            }
+            pending to result
+        }
+        val (pending, result) = callback
+        val success = when (result) {
+            is CallbackResult.Success -> result
+            is CallbackResult.ProviderError -> return LoginResult.ProviderError(result.error, result.description)
+            is CallbackResult.Rejected -> return LoginResult.CallbackRejected(result.problem)
+        }
+        val response = http.exchangeCode(identity, metadata, success)
+        val now = clock.nowEpochSeconds()
+        val idToken = response.idToken ?: return LoginResult.IdTokenRejected(IdTokenProblem.MALFORMED)
+        pending.validateIdToken(idToken, now)?.let { return LoginResult.IdTokenRejected(it) }
+        // validateIdToken decoded it successfully, so the claims are present and checked.
+        val claims = IdTokenClaims.decode(idToken) ?: return LoginResult.IdTokenRejected(IdTokenProblem.MALFORMED)
+        registry.session(identity).storeLogin(TokenSet.fromResponse(response, now))
+        return LoginResult.Success(
+            LoggedInIdentity(identity, identity.issuer, claims.subject.orEmpty(), claims.email, claims.preferredUsername),
+        )
+    }
+}
