@@ -24,17 +24,33 @@ public object EngineErrors {
      */
     public fun classify(error: Throwable): KubeException? {
         if (error is CancellationException) return null
-        var current: Throwable? = error
-        var depth = 0
-        while (current != null && depth < MAX_CAUSES) {
-            if (current is KubeException) return current
-            current = current.cause
-            depth++
-        }
-        val failure = platformFailure(error) ?: return null
+        val related = related(error)
+        related.firstOrNull { it is KubeException }?.let { return it as KubeException }
+        val failure = platformFailure(related) ?: return null
         return KubeException.Transport(failure, "$failure (${error::class.simpleName})")
+    }
+
+    /**
+     * [error], its causes and its suppressed exceptions, breadth first. Engines that try several addresses
+     * (OkHttp: IPv6 then IPv4) throw the last failure and suppress the earlier ones, which may be the TLS
+     * failure that matters.
+     */
+    private fun related(error: Throwable): List<Throwable> {
+        val result = ArrayList<Throwable>()
+        val queue = ArrayDeque<Throwable>().apply { add(error) }
+        while (queue.isNotEmpty() && result.size < MAX_CAUSES) {
+            val next = queue.removeFirst()
+            if (result.any { it === next }) continue
+            result += next
+            next.cause?.let(queue::addLast)
+            next.suppressedExceptions.forEach(queue::addLast)
+        }
+        return result
     }
 }
 
-/** The platform part of [EngineErrors.classify]: engine exception types of this platform only. */
-internal expect fun platformFailure(error: Throwable): TransportFailure?
+/**
+ * The platform part of [EngineErrors.classify]: engine exception types of this platform only. [related] is the
+ * failure first, then its causes and suppressed exceptions.
+ */
+internal expect fun platformFailure(related: List<Throwable>): TransportFailure?

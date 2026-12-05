@@ -109,7 +109,7 @@ public class DarwinEngineFactory : EngineFactory<HttpClientEngine> {
                         val trust = challenge.protectionSpace.serverTrust
                             ?: throw KubeException.Transport(TransportFailure.Tls, "No server trust in the challenge")
                         if (tls.trust !is TlsTrust.InsecureAcknowledged) verify(trust, tls, anchors)
-                        completionHandler(NSURLSessionAuthChallengeUseCredential, NSURLCredential.credentialForTrust(trust))
+                        completionHandler(NSURLSessionAuthChallengeUseCredential.convert(), NSURLCredential.credentialForTrust(trust))
                     }
                     NSURLAuthenticationMethodClientCertificate -> if (identity != null) {
                         val credential = NSURLCredential.credentialWithIdentity(
@@ -117,11 +117,11 @@ public class DarwinEngineFactory : EngineFactory<HttpClientEngine> {
                             identity.intermediates.takeIf { it.isNotEmpty() },
                             NSURLCredentialPersistence.NSURLCredentialPersistenceNone,
                         )
-                        completionHandler(NSURLSessionAuthChallengeUseCredential, credential)
+                        completionHandler(NSURLSessionAuthChallengeUseCredential.convert(), credential)
                     } else {
-                        completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, null)
+                        completionHandler(NSURLSessionAuthChallengePerformDefaultHandling.convert(), null)
                     }
-                    else -> completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, null)
+                    else -> completionHandler(NSURLSessionAuthChallengePerformDefaultHandling.convert(), null)
                 }
             }
         }

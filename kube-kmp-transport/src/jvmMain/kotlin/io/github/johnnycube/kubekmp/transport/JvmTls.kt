@@ -55,7 +55,7 @@ internal class JvmTlsSetup private constructor(
             context.init(keyManagers, arrayOf(trustManager), null)
             val insecure = tls.trust is TlsTrust.InsecureAcknowledged
             val serverName = tls.serverName
-            val socketFactory = if (serverName == null) context.socketFactory else ServerNameSocketFactory(context.socketFactory, serverName)
+            val socketFactory = serverName?.let { ServerNameSocketFactory(context.socketFactory, it) } ?: context.socketFactory
             val verifier = when {
                 insecure -> HostnameVerifier { _, _ -> true }
                 serverName != null -> HostnameVerifier { _, session -> defaultVerifier.verify(serverName, session) }
@@ -140,12 +140,20 @@ internal class PinningTrustManager(
     }
 
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {
-        if (delegate is X509ExtendedTrustManager) delegate.checkServerTrusted(chain, authType, socket) else delegate.checkServerTrusted(chain, authType)
+        if (delegate is X509ExtendedTrustManager) {
+            delegate.checkServerTrusted(chain, authType, socket)
+        } else {
+            delegate.checkServerTrusted(chain, authType)
+        }
         checkPin(chain)
     }
 
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) {
-        if (delegate is X509ExtendedTrustManager) delegate.checkServerTrusted(chain, authType, engine) else delegate.checkServerTrusted(chain, authType)
+        if (delegate is X509ExtendedTrustManager) {
+            delegate.checkServerTrusted(chain, authType, engine)
+        } else {
+            delegate.checkServerTrusted(chain, authType)
+        }
         checkPin(chain)
     }
 

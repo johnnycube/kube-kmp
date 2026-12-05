@@ -1,0 +1,388 @@
+package io.github.johnnycube.kubekmp.client
+
+import io.github.johnnycube.kubekmp.core.CollectionRef
+import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeJson
+import io.github.johnnycube.kubekmp.core.KubeMediaTypes
+import io.github.johnnycube.kubekmp.core.KubeObject
+import io.github.johnnycube.kubekmp.core.KubeTable
+import io.github.johnnycube.kubekmp.core.ObjectRef
+import io.github.johnnycube.kubekmp.core.TableWatchDecoder
+import io.github.johnnycube.kubekmp.core.TableWatchEvent
+import io.github.johnnycube.kubekmp.core.TimeoutPhase
+import io.github.johnnycube.kubekmp.core.TransportFailure
+import io.github.johnnycube.kubekmp.core.WatchEvent
+import io.github.johnnycube.kubekmp.core.WatchEvents
+import io.github.johnnycube.kubekmp.transport.AttemptOutcome
+import io.github.johnnycube.kubekmp.transport.ClusterConnection
+import io.github.johnnycube.kubekmp.transport.CredentialExecutor
+import io.github.johnnycube.kubekmp.transport.Credentials
+import io.github.johnnycube.kubekmp.transport.EngineErrors
+import io.github.johnnycube.kubekmp.transport.HttpMethod
+import io.github.johnnycube.kubekmp.transport.RetryDecision
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareRequest
+import io.ktor.client.request.setBody
+import io.ktor.client.request.url
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.content.TextContent
+import io.ktor.http.contentLength
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
+import kotlin.time.TimeSource
+
+/**
+ * The [KubeClient] over Ktor, for one cluster. Build it with [KubeClients.create], which picks the right engine
+ * for the connection from a process-wide pool. The constructor takes an engine directly for tests and for
+ * consumers with their own engine; that engine must have been created for `connection.tls`.
+ *
+ * Every call follows the same flow (see `docs/integration/transport-and-client.md`, "Guidance"):
+ * 1. The request comes from `KubeRequests`; its URL is `endpoint.url(pathAndQuery)`, appended to the base path,
+ *    never resolved. A request to any other origin is refused before it is sent.
+ * 2. Credentials come from the [ClusterConnection]'s source through [CredentialExecutor]: the token is written
+ *    into `Authorization` only inside the attempt, never over `http`, and a 401 leads to one `onUnauthorized`
+ *    call and at most one retry.
+ * 3. Around that, `RetryPolicy` retries transient failures (connect failures and 429 for every method, other
+ *    transient failures for idempotent methods only, `Retry-After` honoured). Watches are never retried.
+ * 4. Redirects are refused (`TransportFailure.RedirectRefused`); an error answer becomes
+ *    `KubeException.Api.fromResponse` with the code from the status line; engine failures become
+ *    `KubeException.Transport` without the engine exception as cause.
+ * 5. Bodies are read with the body limit, counted after decompression, and decoded with the JSON limits.
+ *
+ * Watches ([watch], [watchTable]) run without a request timeout. Lines are framed with the watch line limit and
+ * decoded one by one into a plain cold flow, so a slow collector suspends reading from the network. When no
+ * byte arrives for `Timeouts.watchIdle` the flow fails with `Timeout(WATCH_IDLE)`.
+ *
+ * [close] cancels calls in flight (they fail with [IllegalStateException]) and releases the Ktor client; the
+ * engine belongs to the pool and stays open for other clusters with the same TLS settings.
+ *
+ * Nothing is logged. Install an [HttpEventListener] for a redacted request log.
+ */
+public class KtorKubeClient(
+    private val connection: ClusterConnection,
+    engine: HttpClientEngine,
+    private val config: KubeClientConfig = KubeClientConfig(),
+    private val random: Random = Random.Default,
+    private val listener: HttpEventListener? = null,
+) : KubeClient {
+    private val endpoint = connection.endpoint
+    private val transport = config.transport
+    private val limits = transport.limits
+    private val executor = CredentialExecutor(endpoint, connection.credentials)
+    private val lifecycle = SupervisorJob()
+
+    @Volatile
+    private var closed = false
+
+    private val http = HttpClient(engine) {
+        expectSuccess = false
+        followRedirects = false
+        install(HttpTimeout)
+    }
+
+    /**
+     * The discovery cache of this client, for callers that need `refresh`, `resolve` with refresh-on-miss, or
+     * `invalidate`. [discovery] answers from it. Documents are revalidated with their ETag.
+     */
+    public val discoveryCache: DiscoveryCache = DefaultDiscoveryCache(
+        fetcher = { path, accept, etag -> fetchDiscovery(path, accept, etag) },
+        refreshOnMissInterval = config.discoveryRefreshOnMissInterval,
+    )
+
+    override suspend fun discovery(): DiscoveryIndex = guarded { discoveryCache.index() }
+
+    override suspend fun serverVersion(): ServerVersion =
+        exchange(KubeRequests.serverVersion()) { KubeResponses.serverVersion(bodyText(it)) }
+
+    override suspend fun get(target: ObjectRef, options: GetOptions): KubeObject =
+        exchange(KubeRequests.get(target, options)) { KubeResponses.obj(bodyText(it), limits.json) }
+
+    override suspend fun list(target: CollectionRef, options: ListOptions): KubeList =
+        exchange(KubeRequests.list(target, options)) { KubeResponses.list(bodyText(it), limits.json) }
+
+    override suspend fun listTable(target: CollectionRef, options: ListOptions, table: TableOptions): KubeTable =
+        exchange(KubeRequests.listTable(target, options, table)) { KubeResponses.table(bodyText(it), limits.json) }
+
+    override fun watch(target: CollectionRef, options: WatchOptions): Flow<WatchEvent<KubeObject>> = flow {
+        val spec = KubeRequests.watch(target, options)
+        exchange(spec) { response ->
+            streamLines(response) { line ->
+                WatchEvents.eventOrThrow(WatchEvents.parseLine(line, limits.json))?.let { emitDownstream(it) }
+            }
+        }
+    }
+
+    override fun watchTable(target: CollectionRef, options: WatchOptions, table: TableOptions): Flow<TableWatchEvent> = flow {
+        val spec = KubeRequests.watchTable(target, options, table)
+        exchange(spec) { response ->
+            // One decoder per connection: it carries the columns of the first event forward.
+            val decoder = TableWatchDecoder(slim = table.includeObject == IncludeObject.OBJECT, limits = limits.json)
+            streamLines(response) { line ->
+                for (event in decoder.decode(line)) emitDownstream(event)
+            }
+        }
+    }
+
+    override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
+        exchange(KubeRequests.create(target, obj, options, config.defaultFieldManager)) { KubeResponses.obj(bodyText(it), limits.json) }
+
+    override suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions): KubeObject =
+        exchange(KubeRequests.update(target, obj, options, config.defaultFieldManager)) { KubeResponses.obj(bodyText(it), limits.json) }
+
+    override suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions): KubeObject =
+        exchange(KubeRequests.patch(target, patch, options, config.defaultFieldManager)) { KubeResponses.obj(bodyText(it), limits.json) }
+
+    override suspend fun delete(target: ObjectRef, options: DeleteOptions): DeleteResult =
+        exchange(KubeRequests.delete(target, options)) { KubeResponses.delete(it.status.value, bodyText(it), limits.json) }
+
+    override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions) {
+        exchange(KubeRequests.deleteCollection(target, list, options)) { bodyBytes(it) }
+    }
+
+    override suspend fun getRaw(request: RawGet): RawResponse =
+        exchange(KubeRequests.raw(request)) { RawResponse(it.status.value, it.headers[HttpHeaders.ContentType], bodyBytes(it)) }
+
+    override fun close() {
+        closed = true
+        lifecycle.cancel()
+        http.close()
+    }
+
+    override fun toString(): String = "KtorKubeClient($endpoint)"
+
+    private suspend fun fetchDiscovery(path: String, accept: String, etag: String?): DiscoveryFetch {
+        val spec = RequestSpec(HttpMethod.GET, path, accept = accept)
+        val headers = etag?.let { listOf(HttpHeaders.IfNoneMatch to it) }.orEmpty()
+        return exchange(spec, headers, allowNotModified = etag != null) { response ->
+            if (response.status.value == NOT_MODIFIED) {
+                DiscoveryFetch.NotModified
+            } else {
+                val document = KubeJson.parseObject(bodyText(response), limits.json, what = "discovery").element
+                DiscoveryFetch.Fetched(document, response.headers[HttpHeaders.ETag])
+            }
+        }
+    }
+
+    /**
+     * One call: lifecycle guard, retry loop, credential executor, one HTTP attempt. [handle] runs for a 2xx
+     * answer (or 304 when [allowNotModified]) while the response is open, so streaming bodies are read inside it.
+     */
+    private suspend fun <R> exchange(
+        spec: RequestSpec,
+        headers: List<Pair<String, String>> = emptyList(),
+        allowNotModified: Boolean = false,
+        handle: suspend (HttpResponse) -> R,
+    ): R = guarded {
+        var attempt = 1
+        var result: Result<R>? = null
+        while (result == null) {
+            try {
+                result = Result.success(executor.execute { credentials -> attempt(spec, credentials, headers, allowNotModified, handle) })
+            } catch (e: KubeException) {
+                val decision = if (spec.streaming) RetryDecision.GiveUp else transport.retry.decide(attempt, spec.method, e, random)
+                when (decision) {
+                    is RetryDecision.Retry -> {
+                        delay(decision.delay)
+                        attempt++
+                    }
+                    RetryDecision.GiveUp -> result = Result.failure(e)
+                }
+            }
+        }
+        result.getOrThrow()
+    }
+
+    private suspend fun <R> attempt(
+        spec: RequestSpec,
+        credentials: Credentials,
+        headers: List<Pair<String, String>>,
+        allowNotModified: Boolean,
+        handle: suspend (HttpResponse) -> R,
+    ): AttemptOutcome<R> {
+        val url = endpoint.url(spec.pathAndQuery)
+        check(url.startsWith(endpoint.toString() + "/")) { "A request left the endpoint" }
+        val started = TimeSource.Monotonic.markNow()
+        var sentHeaders: List<Pair<String, String>> = emptyList()
+        try {
+            val statement = http.prepareRequest {
+                build(spec, url, credentials, headers)
+                sentHeaders = this.headers.entries().flatMap { (name, values) -> values.map { name to it } }
+            }
+            return statement.execute { response ->
+                report(spec, response.status.value, null, started, sentHeaders, response)
+                val status = response.status.value
+                when {
+                    status == UNAUTHORIZED -> AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(status, errorBody(response)))
+                    status == NOT_MODIFIED && allowNotModified -> AttemptOutcome.Done(handle(response))
+                    status in REDIRECTS -> throw KubeException.Transport(TransportFailure.RedirectRefused, "The server sent a redirect")
+                    status !in SUCCESS -> {
+                        throw KubeException.Api.fromResponse(status, errorBody(response), response.headers[HttpHeaders.RetryAfter])
+                    }
+                    else -> AttemptOutcome.Done(handle(response))
+                }
+            }
+        } catch (e: DownstreamFailure) {
+            throw e.original
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: KubeException) {
+            throw e
+        } catch (e: Throwable) {
+            val mapped = engineFailure(e)
+            if (mapped is KubeException.Transport && sentHeaders.isNotEmpty()) {
+                report(spec, null, mapped.failure, started, sentHeaders, null)
+            }
+            throw mapped
+        }
+    }
+
+    private fun HttpRequestBuilder.build(spec: RequestSpec, url: String, credentials: Credentials, extra: List<Pair<String, String>>) {
+        method = io.ktor.http.HttpMethod.parse(spec.method.name)
+        url(url)
+        header(HttpHeaders.Accept, spec.accept)
+        header(HttpHeaders.UserAgent, transport.userAgent)
+        if (!transport.gzip) header(HttpHeaders.AcceptEncoding, "identity")
+        if (credentials is Credentials.Bearer) header(HttpHeaders.Authorization, "Bearer ${credentials.token.reveal()}")
+        for ((name, value) in extra) header(name, value)
+        val body = spec.body
+        if (body != null) setBody(TextContent(body, ContentType.parse(spec.contentType ?: KubeMediaTypes.JSON)))
+        val timeouts = transport.timeouts
+        timeout {
+            connectTimeoutMillis = timeouts.connect.inWholeMilliseconds
+            if (spec.streaming) {
+                // The watch idle timer replaces both; a watch lives as long as the server keeps it open.
+                socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+            } else {
+                socketTimeoutMillis = timeouts.read.inWholeMilliseconds
+                requestTimeoutMillis = timeouts.request.inWholeMilliseconds
+            }
+        }
+    }
+
+    /** Reads a watch body line by line, failing with `Timeout(WATCH_IDLE)` after `watchIdle` without bytes. */
+    private suspend fun streamLines(response: HttpResponse, onLine: suspend (String) -> Unit) {
+        val channel: ByteReadChannel = response.bodyAsChannel()
+        val framer = WatchLineFramer(limits.maxWatchLineBytes)
+        val buffer = ByteArray(WATCH_CHUNK)
+        while (true) {
+            val read = withTimeoutOrNull(transport.timeouts.watchIdle) { channel.readAvailable(buffer) }
+                ?: throw KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE), "The watch was silent too long")
+            if (read < 0) break
+            for (line in framer.push(buffer, 0, read)) onLine(line)
+        }
+        channel.closedCause?.let { throw it }
+        framer.finish()?.let { onLine(it) }
+    }
+
+    /** Emits to the collector; its exceptions pass through the engine error mapping untouched. */
+    private suspend fun <T> FlowCollector<T>.emitDownstream(value: T) {
+        try {
+            emit(value)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            throw DownstreamFailure(e)
+        }
+    }
+
+    private suspend fun bodyBytes(response: HttpResponse): ByteArray =
+        BoundedBody.read(response.bodyAsChannel(), limits.maxBodyBytes, response.contentLength())
+
+    private suspend fun bodyText(response: HttpResponse): String = bodyBytes(response).decodeToString()
+
+    /** The error body for the `Status` it may hold; dropped, never fatal, when it is larger than the body limit. */
+    private suspend fun errorBody(response: HttpResponse): String? =
+        BoundedBody.readOrNull(response.bodyAsChannel(), limits.maxBodyBytes, response.contentLength())?.decodeToString()
+
+    private fun engineFailure(error: Throwable): Throwable = when (error) {
+        is HttpRequestTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.REQUEST))
+        is ConnectTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.CONNECT))
+        is SocketTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.READ))
+        else -> EngineErrors.classify(error) ?: error
+    }
+
+    private fun report(
+        spec: RequestSpec,
+        status: Int?,
+        failure: TransportFailure?,
+        started: TimeSource.Monotonic.ValueTimeMark,
+        sent: List<Pair<String, String>>,
+        response: HttpResponse?,
+    ) {
+        val target = listener ?: return
+        val received = response?.headers?.entries()?.flatMap { (name, values) -> values.map { name to it } }.orEmpty()
+        target.onEvent(
+            HttpEvent(
+                method = spec.method,
+                path = spec.path,
+                status = status,
+                failure = failure?.toString(),
+                elapsed = started.elapsedNow(),
+                requestHeaders = HttpEvent.redacted(sent),
+                responseHeaders = HttpEvent.redacted(received),
+            ),
+        )
+    }
+
+    /**
+     * Runs [block] so that [close] cancels it. A call cut short by [close] fails with [IllegalStateException];
+     * cancellation of the caller propagates unchanged.
+     */
+    private suspend fun <R> guarded(block: suspend CoroutineScope.() -> R): R {
+        check(!closed) { "The client is closed" }
+        try {
+            return coroutineScope {
+                val scopeJob: Job = coroutineContext.job
+                val registration = lifecycle.invokeOnCompletion { scopeJob.cancel("The client was closed") }
+                try {
+                    block()
+                } finally {
+                    registration.dispose()
+                }
+            }
+        } catch (e: CancellationException) {
+            if (closed && currentCoroutineContext().isActive) throw IllegalStateException("The client was closed during the call")
+            throw e
+        }
+    }
+
+    /** Wraps an exception of the flow collector so it is not mistaken for an engine failure. */
+    private class DownstreamFailure(val original: Throwable) : RuntimeException()
+
+    private companion object {
+        const val UNAUTHORIZED = 401
+        const val NOT_MODIFIED = 304
+        const val WATCH_CHUNK = 16 * 1024
+        val REDIRECTS = 300..399
+        val SUCCESS = 200..299
+    }
+}

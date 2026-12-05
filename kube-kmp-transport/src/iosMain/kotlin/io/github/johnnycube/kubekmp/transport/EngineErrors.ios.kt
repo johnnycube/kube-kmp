@@ -5,8 +5,6 @@ import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.ktor.client.engine.darwin.DarwinHttpRequestException
 import platform.Foundation.NSURLErrorDomain
 
-private const val MAX_CAUSES = 16
-
 // NSURLError codes, from NSURLError.h.
 private const val TIMED_OUT = -1001L
 private const val CANNOT_FIND_HOST = -1003L
@@ -26,9 +24,8 @@ private const val TLS_HIGHEST = -1200L
  * follow `NSURLError.h`. Pin mismatches never get here, because the challenge handler of
  * [DarwinEngineFactory] throws the `KubeException` itself and Ktor rethrows it.
  */
-internal actual fun platformFailure(error: Throwable): TransportFailure? {
-    val darwin = generateSequence(error) { it.cause }.take(MAX_CAUSES).filterIsInstance<DarwinHttpRequestException>().firstOrNull()
-        ?: return null
+internal actual fun platformFailure(related: List<Throwable>): TransportFailure? {
+    val darwin = related.filterIsInstance<DarwinHttpRequestException>().firstOrNull() ?: return null
     val nsError = darwin.origin
     if (nsError.domain != NSURLErrorDomain) return TransportFailure.ConnectionLost
     return when (val code = nsError.code) {

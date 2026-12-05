@@ -21,10 +21,17 @@ kotlin {
             api(project(":kube-kmp-core"))
             api(project(":kube-kmp-transport"))
             api(libs.kotlinx.coroutines.core)
+            api(libs.ktor.client.core)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.ktor.client.mock)
+        }
+        jvmTest.dependencies {
+            implementation(project(":kube-kmp-config"))
+            implementation(libs.okhttp.mockwebserver)
+            implementation(libs.okhttp.tls)
         }
     }
 }
