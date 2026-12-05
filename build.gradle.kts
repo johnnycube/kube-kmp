@@ -16,7 +16,6 @@ val sharesInternals = setOf(
     "kube-kmp-transport",
     "kube-kmp-client",
     "kube-kmp-stream",
-    "kube-kmp-config",
     "kube-kmp-testing",
 )
 

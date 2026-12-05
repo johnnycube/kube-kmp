@@ -2,9 +2,12 @@ package io.github.johnnycube.kubekmp.transport
 
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeLimits
+import io.github.johnnycube.kubekmp.core.ServerOrigin
 import io.github.johnnycube.kubekmp.core.Sha256Fingerprint
 import io.github.johnnycube.kubekmp.core.TimeoutPhase
 import io.github.johnnycube.kubekmp.core.TransportFailure
+import io.github.johnnycube.kubekmp.core.UrlProblem
+import io.github.johnnycube.kubekmp.core.WebUrl
 import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
@@ -80,6 +83,25 @@ class ServerEndpointTest {
         assertFailsWith<InvalidServerUrlException> { ServerEndpoint.of("http", "k8s.local", 80) }
         assertFailsWith<InvalidServerUrlException> { ServerEndpoint.of("https", "k8s.local", 443, "relative") }
         assertFailsWith<InvalidServerUrlException> { ServerEndpoint.of("https", "fd00::1", 443) }
+    }
+
+    @Test
+    fun buildsFromCoreUrlTypes() {
+        val parsed = WebUrl.parse("https://K8S.example.com:6443/k8s/clusters/c-1/")
+        val endpoint = ServerEndpoint.fromWebUrl(parsed)
+        assertEquals(ServerEndpoint.parse("https://k8s.example.com:6443/k8s/clusters/c-1"), endpoint)
+        assertEquals(parsed.origin, endpoint.origin)
+        assertEquals(endpoint, ServerEndpoint.of(ServerOrigin.of("https", "k8s.example.com", 6443), "/k8s/clusters/c-1"))
+        for (url in listOf("https://user:secret@k8s.local", "https://k8s.local/?x=1", "https://k8s.local/#frag")) {
+            val error = assertFailsWith<InvalidServerUrlException> { ServerEndpoint.fromWebUrl(WebUrl.parse(url)) }
+            assertNull(error.urlProblem)
+            assertFalse(error.message.orEmpty().contains("secret"))
+        }
+        assertFailsWith<InvalidServerUrlException> { ServerEndpoint.fromWebUrl(WebUrl.parse("http://k8s.local")) }
+        fun problemOf(url: String) = assertFailsWith<InvalidServerUrlException> { ServerEndpoint.parse(url) }.urlProblem
+        assertEquals(UrlProblem.DOT_SEGMENT, problemOf("https://k8s.local/a/../b"))
+        assertEquals(UrlProblem.MISSING_SCHEME, problemOf("k8s.local:6443"))
+        assertFailsWith<InvalidServerUrlException> { ServerEndpoint.parse("https://under_score.example") }
     }
 
     @Test

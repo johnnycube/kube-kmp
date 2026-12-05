@@ -1,29 +1,41 @@
 package io.github.johnnycube.kubekmp.transport
 
-/** Thrown when a server URL is not acceptable. The URL itself is not echoed, because it may carry userinfo. */
+import io.github.johnnycube.kubekmp.core.InvalidUrlException
+import io.github.johnnycube.kubekmp.core.ServerOrigin
+import io.github.johnnycube.kubekmp.core.UrlProblem
+import io.github.johnnycube.kubekmp.core.WebUrl
+
+/**
+ * Thrown when a server URL is not acceptable as an API server endpoint. The URL itself is not echoed, because
+ * it may carry userinfo. When core's `WebUrl` parser rejected the text, [urlProblem] says why and the
+ * [InvalidUrlException] is the cause.
+ */
 public class InvalidServerUrlException(
     /** Why the URL was rejected. */
     public val reason: String,
-) : IllegalArgumentException("Invalid server URL: $reason")
+    /** The syntax problem found by `WebUrl.parse`, or null when a transport rule rejected the URL. */
+    public val urlProblem: UrlProblem? = null,
+    cause: Throwable? = null,
+) : IllegalArgumentException("Invalid server URL: $reason", cause)
 
 /**
  * The API server of one cluster, as the transport uses it: scheme, host, port and a base path that request
  * paths are appended to.
  *
- * This is not a general URL type. Parsing and canonical origins live in core (`WebUrl`, `ServerOrigin`);
- * an endpoint is built from their parts with [of], which applies the transport rules on top. [parse] exists
- * for callers that hold a plain string and applies the same rules; it is meant to delegate to `WebUrl` once
- * both live on one branch, with a `fromWebUrl` factory next to it. The canonical form is the same as
- * `WebUrl`'s: lowercase scheme and host, IPv6 addresses in brackets, the effective port.
+ * This is not a general URL type. Parsing and canonical origins live in core: [parse] delegates the syntax to
+ * `WebUrl.parse`, [fromWebUrl] takes an already parsed `WebUrl` (for example from the kubeconfig import), and
+ * [of] takes parts such as a `ServerOrigin` plus base path. All three then apply the transport rules below.
+ * The canonical form is `WebUrl`'s: lowercase scheme and host, IPv6 addresses in brackets, the effective port;
+ * [origin] gives the matching `ServerOrigin` for allow-list checks.
  *
- * Rules (security review, findings 15 and transport requirements 10, 11 and 13):
- * - `https` only. `http` needs [parse] with `allowInsecureHttp = true`, an explicit consumer opt-in per
- *   cluster, and such an endpoint never receives credentials ([CredentialExecutor] refuses them).
- * - No userinfo, no query, no fragment, no whitespace or control characters, ASCII host names only
- *   (IDN must be punycode), port 1 to 65535.
+ * Rules (security review, findings 15 and transport requirements 10, 11 and 13), on top of `WebUrl`'s syntax:
+ * - `https` only. `http` needs `allowInsecureHttp = true`, an explicit consumer opt-in per cluster, and such
+ *   an endpoint never receives credentials ([CredentialExecutor] refuses them).
+ * - No userinfo, no query, no fragment. Host names are ASCII DNS names (IDN must be punycode, no `_`) or IP
+ *   addresses; port 1 to 65535.
  * - A base path such as `/k8s/clusters/c-1` (Rancher) is kept. Request paths are appended to it with
  *   [url], never resolved against it, so `..` or an absolute URL cannot escape it. Base path segments may
- *   only use `[A-Za-z0-9-._~]` and must not be dot segments.
+ *   only use `[A-Za-z0-9-._~]`, must not be empty and must not be dot segments.
  */
 public class ServerEndpoint private constructor(
     /** `https` or, with opt-in, `http`. */
@@ -37,6 +49,9 @@ public class ServerEndpoint private constructor(
 ) {
     /** True for `https`. Only https endpoints receive credentials. */
     public val isHttps: Boolean get() = scheme == "https"
+
+    /** The canonical origin without a CA fingerprint, for `ServerAllowList` checks after the engine pinned the CA. */
+    public val origin: ServerOrigin get() = ServerOrigin.of(scheme, host, port)
 
     /** True when [host] is an IP address. Engines verify it against IP SANs, never against DNS names. */
     public val isIpAddress: Boolean get() = host.startsWith("[") || IPV4.matches(host)
@@ -102,52 +117,35 @@ public class ServerEndpoint private constructor(
         }
 
         /**
-         * Validates and parses [url]. Throws [InvalidServerUrlException] for anything that breaks the rules
-         * in the class documentation. [allowInsecureHttp] is the explicit per-cluster opt-in for `http`.
+         * Builds an endpoint from a canonical [origin] (its CA fingerprint is ignored here; pinning is part of
+         * [TlsConfig]) and a [basePath], for example `ImportReport`'s `server.origin` and `server.basePath`.
          */
-        public fun parse(url: String, allowInsecureHttp: Boolean = false): ServerEndpoint {
-            if (url.any { it.code <= 0x20 || it.code == 0x7F }) throw InvalidServerUrlException("contains whitespace or control characters")
-            val schemeEnd = url.indexOf("://")
-            if (schemeEnd <= 0) throw InvalidServerUrlException("no scheme")
-            val scheme = checkScheme(url.substring(0, schemeEnd), allowInsecureHttp)
-            val rest = url.substring(schemeEnd + 3)
-            if ('?' in rest) throw InvalidServerUrlException("must not have a query")
-            if ('#' in rest) throw InvalidServerUrlException("must not have a fragment")
-            if ('\\' in rest) throw InvalidServerUrlException("must not contain backslashes")
-            val slash = rest.indexOf('/')
-            val authority = if (slash < 0) rest else rest.substring(0, slash)
-            val path = if (slash < 0) "" else rest.substring(slash)
-            if ('@' in authority) throw InvalidServerUrlException("must not contain userinfo")
-            val (host, port) = parseAuthority(authority, if (scheme == "https") HTTPS_PORT else HTTP_PORT)
-            return of(scheme, host, port, path, allowInsecureHttp)
+        public fun of(origin: ServerOrigin, basePath: String = "", allowInsecureHttp: Boolean = false): ServerEndpoint =
+            of(origin.scheme, origin.host, origin.port, basePath, allowInsecureHttp)
+
+        /**
+         * Builds an endpoint from a parsed [url]. Rejects user info, a query and a fragment, then applies the
+         * rules in the class documentation. Throws [InvalidServerUrlException].
+         */
+        public fun fromWebUrl(url: WebUrl, allowInsecureHttp: Boolean = false): ServerEndpoint {
+            if (url.hasUserInfo) throw InvalidServerUrlException("must not contain userinfo")
+            if (url.query != null) throw InvalidServerUrlException("must not have a query")
+            if (url.fragment != null) throw InvalidServerUrlException("must not have a fragment")
+            return of(url.scheme, url.host, url.port, url.path, allowInsecureHttp)
         }
 
-        private fun parseAuthority(authority: String, defaultPort: Int): Pair<String, Int> {
-            if (authority.isEmpty()) throw InvalidServerUrlException("no host")
-            val host: String
-            val portText: String?
-            if (authority.startsWith("[")) {
-                val close = authority.indexOf(']')
-                if (close < 0) throw InvalidServerUrlException("unclosed IPv6 address")
-                host = authority.substring(0, close + 1)
-                val after = authority.substring(close + 1)
-                portText = when {
-                    after.isEmpty() -> null
-                    after.startsWith(":") -> after.substring(1)
-                    else -> throw InvalidServerUrlException("malformed authority")
-                }
-            } else {
-                val colon = authority.lastIndexOf(':')
-                host = if (colon < 0) authority else authority.substring(0, colon)
-                portText = if (colon < 0) null else authority.substring(colon + 1)
+        /**
+         * Parses [url] with `WebUrl.parse` and applies [fromWebUrl]. Throws [InvalidServerUrlException], with
+         * [InvalidServerUrlException.urlProblem] set when the syntax was rejected. [allowInsecureHttp] is the
+         * explicit per-cluster opt-in for `http`.
+         */
+        public fun parse(url: String, allowInsecureHttp: Boolean = false): ServerEndpoint {
+            val parsed = try {
+                WebUrl.parse(url)
+            } catch (e: InvalidUrlException) {
+                throw InvalidServerUrlException(e.problem.name.lowercase().replace('_', ' '), e.problem, e)
             }
-            val port = when (portText) {
-                null -> defaultPort
-                else -> portText.takeIf { text -> text.isNotEmpty() && text.length <= 5 && text.all { it in '0'..'9' } }
-                    ?.toInt()?.takeIf { it in 1..MAX_PORT }
-                    ?: throw InvalidServerUrlException("port must be 1 to 65535")
-            }
-            return host to port
+            return fromWebUrl(parsed, allowInsecureHttp)
         }
 
         private fun validateHost(host: String) {
