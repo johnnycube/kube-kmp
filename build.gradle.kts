@@ -17,6 +17,7 @@ val sharesInternals = setOf(
     "kube-kmp-client",
     "kube-kmp-stream",
     "kube-kmp-testing",
+    "kube-kmp-auth-ktor",
 )
 
 subprojects {

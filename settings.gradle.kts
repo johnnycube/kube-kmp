@@ -19,6 +19,7 @@ include(
     ":kube-kmp-client",
     ":kube-kmp-stream",
     ":kube-kmp-auth",
+    ":kube-kmp-auth-ktor",
     ":kube-kmp-config",
     ":kube-kmp-testing",
     ":kube-kmp-crypto",
