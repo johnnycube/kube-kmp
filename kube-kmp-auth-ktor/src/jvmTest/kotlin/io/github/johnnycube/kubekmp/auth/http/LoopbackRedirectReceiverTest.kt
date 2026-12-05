@@ -1,0 +1,213 @@
+package io.github.johnnycube.kubekmp.auth.http
+
+import io.github.johnnycube.kubekmp.auth.oidc.CallbackProblem
+import io.github.johnnycube.kubekmp.auth.oidc.CallbackResult
+import io.github.johnnycube.kubekmp.auth.oidc.PendingAuthorization
+import io.github.johnnycube.kubekmp.core.Secret
+import io.github.johnnycube.kubekmp.crypto.PlatformCrypto
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.net.ConnectException
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/** The loopback receiver on real sockets: what it accepts, what it refuses, and that it always closes. */
+class LoopbackRedirectReceiverTest {
+    private val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+
+    private fun receiver() = LoopbackRedirectReceiver.bind(listOf(LoopbackPort.Ephemeral), timeout = 20.seconds)
+
+    private fun pending(receiver: LoopbackRedirectReceiver) = PendingAuthorization.create(
+        IDENTITY,
+        receiver.redirectUri,
+        PlatformCrypto.secureRandom,
+        PlatformCrypto.sha256,
+        System.currentTimeMillis() / 1000,
+    )
+
+    private fun PendingAuthorization.validator(): (String) -> CallbackResult =
+        { uri -> validateCallback(uri, System.currentTimeMillis() / 1000) }
+
+    /** Sends [request] as is and returns the whole response. */
+    private suspend fun send(port: Int, request: String): String = withContext(Dispatchers.IO) {
+        Socket(loopback, port).use { socket ->
+            socket.soTimeout = 10_000
+            socket.getOutputStream().write(request.encodeToByteArray())
+            socket.getInputStream().readBytes().decodeToString()
+        }
+    }
+
+    private suspend fun get(port: Int, target: String, host: String = "localhost:$port"): String =
+        send(port, "GET $target HTTP/1.1\r\nHost: $host\r\nUser-Agent: test\r\n\r\n")
+
+    private fun status(response: String): Int = response.substringAfter(' ').substringBefore(' ').toInt()
+
+    private fun refused(port: Int): Boolean = try {
+        Socket(loopback, port).close()
+        false
+    } catch (_: ConnectException) {
+        true
+    }
+
+    private fun kotlinx.coroutines.CoroutineScope.await(
+        receiver: LoopbackRedirectReceiver,
+        validate: (String) -> CallbackResult,
+    ): Deferred<CallbackResult> = async(Dispatchers.IO) { receiver.awaitCallback(validate) }
+
+    @Test
+    fun theRedirectUriIsKubeloginsForm() {
+        assertEquals(listOf(8000, 18000), LoopbackPort.KUBELOGIN.map { it.number })
+        receiver().use { receiver ->
+            assertEquals("http://localhost:${receiver.port}", receiver.redirectUri)
+            // PendingAuthorization accepts it as a loopback redirect.
+            pending(receiver)
+        }
+    }
+
+    @Test
+    fun itListensOnLoopbackOnly() {
+        val external = NetworkInterface.networkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .firstOrNull { it is Inet4Address }
+        receiver().use { receiver ->
+            assertFalse(refused(receiver.port))
+            if (external != null) {
+                val reached = try {
+                    Socket().use { it.connect(InetSocketAddress(external, receiver.port), 2_000) }
+                    true
+                } catch (_: java.io.IOException) {
+                    false
+                }
+                assertFalse(reached, "The listener must not be reachable on $external")
+            }
+        }
+    }
+
+    @Test
+    fun theCallbackIsValidatedAnsweredWithAStaticPageAndTheListenerCloses(): Unit = runBlocking {
+        val receiver = receiver()
+        val pending = pending(receiver)
+        val result = await(receiver, pending.validator())
+        val response = get(receiver.port, "/?code=secret-code&state=${pending.state.reveal()}")
+        val success = assertIs<CallbackResult.Success>(result.await())
+        assertEquals(Secret("secret-code"), success.code)
+        assertEquals(200, status(response))
+        assertTrue("Login complete" in response)
+        assertFalse("secret-code" in response || pending.state.reveal() in response)
+        for (header in listOf("Cache-Control: no-store", "Referrer-Policy: no-referrer", "Content-Security-Policy: default-src 'none'")) {
+            assertTrue(header in response, header)
+        }
+        assertTrue(refused(receiver.port), "A second request must find the port closed")
+    }
+
+    @Test
+    fun aForgedStateEndsTheReceiverWithoutUsingTheCode(): Unit = runBlocking {
+        val receiver = receiver()
+        val pending = pending(receiver)
+        val result = await(receiver, pending.validator())
+        val response = get(receiver.port, "/?code=stolen&state=%3Cscript%3Eforged")
+        assertEquals(CallbackResult.Rejected(CallbackProblem.STATE_MISMATCH), result.await())
+        assertEquals(400, status(response))
+        assertFalse("script" in response || "stolen" in response)
+        assertTrue(refused(receiver.port))
+    }
+
+    @Test
+    fun otherPathsMethodsAndMalformedRequestsAreRefusedAndDoNotCount(): Unit = runBlocking {
+        val receiver = receiver()
+        val pending = pending(receiver)
+        val seen = ArrayList<String>()
+        val result = await(receiver) { uri ->
+            seen += uri
+            pending.validateCallback(uri, System.currentTimeMillis() / 1000)
+        }
+        val port = receiver.port
+        assertEquals(404, status(get(port, "/favicon.ico")))
+        assertEquals(404, status(get(port, "/callback?code=x&state=${pending.state.reveal()}")))
+        assertEquals(405, status(send(port, "POST / HTTP/1.1\r\nHost: localhost:$port\r\nContent-Length: 0\r\n\r\n")))
+        assertEquals(400, status(send(port, "GET http://localhost:$port/?code=x HTTP/1.1\r\nHost: localhost:$port\r\n\r\n")))
+        // An oversized head is cut off: the client sees the 400 or, having unread bytes, a reset.
+        val oversized = try {
+            status(send(port, "GET / HTTP/1.1\r\nX-Big: ${"a".repeat(LoopbackRedirectReceiver.MAX_HEAD_BYTES)}\r\n\r\n"))
+        } catch (_: java.io.IOException) {
+            400
+        }
+        assertEquals(400, oversized)
+        assertTrue(seen.isEmpty())
+        assertEquals(200, status(get(port, "/?code=c&state=${pending.state.reveal()}")))
+        assertIs<CallbackResult.Success>(result.await())
+        assertEquals(listOf("${receiver.redirectUri}?code=c&state=${pending.state.reveal()}"), seen)
+    }
+
+    @Test
+    fun onlyALoopbackHostHeaderForThisPortIsAccepted(): Unit = runBlocking {
+        val receiver = receiver()
+        val pending = pending(receiver)
+        val result = await(receiver, pending.validator())
+        val port = receiver.port
+        val target = "/?code=c&state=${pending.state.reveal()}"
+        assertEquals(400, status(get(port, target, host = "evil.example:$port")))
+        assertEquals(400, status(get(port, target, host = "localhost:1")))
+        assertEquals(400, status(send(port, "GET $target HTTP/1.1\r\n\r\n")))
+        assertEquals(400, status(send(port, "GET $target HTTP/1.1\r\nHost: localhost:$port\r\nHost: evil.example\r\n\r\n")))
+        assertEquals(200, status(get(port, target, host = "127.0.0.1:$port")))
+        assertIs<CallbackResult.Success>(result.await())
+    }
+
+    @Test
+    fun aTakenPortFailsClosedUnlessAnotherCandidateIsFree() {
+        ServerSocket(0, 1, loopback).use { taken ->
+            val error = assertFailsWith<RedirectPortUnavailableException> {
+                LoopbackRedirectReceiver.bind(listOf(LoopbackPort.Fixed(taken.localPort)))
+            }
+            assertEquals(listOf(taken.localPort), error.ports)
+            LoopbackRedirectReceiver.bind(listOf(LoopbackPort.Fixed(taken.localPort), LoopbackPort.Ephemeral)).use { fallback ->
+                assertTrue(fallback.port != taken.localPort)
+            }
+        }
+        // A listener on all interfaces holds the loopback port too.
+        ServerSocket(0, 1).use { wildcard ->
+            assertFailsWith<RedirectPortUnavailableException> {
+                LoopbackRedirectReceiver.bind(listOf(LoopbackPort.Fixed(wildcard.localPort)))
+            }
+        }
+    }
+
+    @Test
+    fun itGivesUpAfterTheTimeoutAndReleasesThePort(): Unit = runBlocking {
+        val receiver = LoopbackRedirectReceiver.bind(listOf(LoopbackPort.Ephemeral), timeout = 300.milliseconds)
+        val error = assertFailsWith<RedirectTimeoutException> { receiver.awaitCallback { error("never called") } }
+        assertEquals(300.milliseconds, error.timeout)
+        assertTrue(refused(receiver.port))
+    }
+
+    @Test
+    fun cancellationClosesTheListenerAtOnce(): Unit = runBlocking {
+        val receiver = receiver()
+        val result = await(receiver) { error("never called") }
+        assertFalse(refused(receiver.port))
+        withTimeout(5.seconds) {
+            result.cancel()
+            result.join()
+        }
+        assertTrue(result.isCancelled)
+        assertTrue(refused(receiver.port))
+    }
+}
