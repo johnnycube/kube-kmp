@@ -1,89 +1,89 @@
 package io.github.johnnycube.kubekmp.core
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
-/** One line of a watch stream. */
-public sealed interface WatchEvent {
-    public data class Added(val obj: KubeObject) : WatchEvent
-    public data class Modified(val obj: KubeObject) : WatchEvent
-    public data class Deleted(val obj: KubeObject) : WatchEvent
-
-    /** Carries only a resource version, so a client can resume without replaying events. */
-    public data class Bookmark(val resourceVersion: String) : WatchEvent
-
-    /** The server ended the watch with an error, for example `410 Gone`. */
-    public data class Error(val status: KubeStatus) : WatchEvent
-}
-
-public object WatchEvents {
-    private val json = Json { ignoreUnknownKeys = true }
-
-    /** Parses one newline-delimited JSON frame of a watch response. */
-    public fun parseLine(line: String): WatchEvent {
-        val frame = json.parseToJsonElement(line)
-        require(frame is JsonObject) { "A watch frame must be a JSON object" }
-        val type = frame.string("type") ?: throw IllegalArgumentException("Watch frame without type")
-        val payload = frame.obj("object") ?: throw IllegalArgumentException("Watch frame without object")
-        return when (type) {
-            "ADDED" -> WatchEvent.Added(KubeObject(payload))
-            "MODIFIED" -> WatchEvent.Modified(KubeObject(payload))
-            "DELETED" -> WatchEvent.Deleted(KubeObject(payload))
-            "BOOKMARK" -> WatchEvent.Bookmark(KubeObject(payload).resourceVersion.orEmpty())
-            "ERROR" -> WatchEvent.Error(KubeStatus.fromJson(payload))
-            else -> throw IllegalArgumentException("Unknown watch event type: $type")
-        }
-    }
-}
-
 /**
- * The local copy of one resource collection, kept current by a list followed by a watch.
+ * One event of a watch. [T] is [KubeObject] for object watches and [TableRow] for Table watches.
  *
- * It is a plain data structure without concurrency of its own. The informer that owns it
- * applies events from a single coroutine and publishes [snapshot] after each change.
+ * There is no error case: an `ERROR` frame ends the watch flow with [KubeException.Api] (see
+ * [WatchEvents.parseLine]). Unknown event types are skipped.
  */
-public class ResourceStore {
-    private val objects = LinkedHashMap<String, KubeObject>()
+public sealed interface WatchEvent<out T> {
+    /** An object was created, or is part of the initial state of a watch. */
+    public data class Added<out T>(val obj: T) : WatchEvent<T>
 
-    /** The resource version to resume a watch from. */
-    public var resourceVersion: String? = null
-        private set
+    /** An object changed. */
+    public data class Modified<out T>(val obj: T) : WatchEvent<T>
 
-    public val size: Int get() = objects.size
+    /** An object was deleted. [obj] is its last state. */
+    public data class Deleted<out T>(val obj: T) : WatchEvent<T>
 
-    /** Replaces the whole content with the result of a list call. */
-    public fun replace(items: List<KubeObject>, listResourceVersion: String?) {
-        objects.clear()
-        for (item in items) objects[item.key] = item
-        resourceVersion = listResourceVersion
+    /**
+     * Carries only a resource version, so a client can resume without replaying events.
+     *
+     * [initialEventsEnd] is true for the bookmark that closes the initial events of a watch with
+     * `sendInitialEvents=true` (annotation `k8s.io/initial-events-end`). The state before it is the complete
+     * list; [resourceVersion] is the version to resume from.
+     */
+    public data class Bookmark(val resourceVersion: String, val initialEventsEnd: Boolean = false) : WatchEvent<Nothing>
+}
+
+/** What one line of a watch stream decodes to. */
+public sealed interface WatchFrame<out T> {
+    /** A usable event. */
+    public data class Event<out T>(val event: WatchEvent<T>) : WatchFrame<T>
+
+    /** The server ended the watch with an error, for example `410 Gone`. The watch flow fails with [KubeException.Api]. */
+    public data class Error(val status: KubeStatus) : WatchFrame<Nothing>
+
+    /** A frame of unknown type or without an object. Ignored, never fatal. [type] is the raw type, if any. */
+    public data class Skipped(val type: String?) : WatchFrame<Nothing>
+}
+
+/** Parses the newline-delimited JSON frames of an object watch. */
+public object WatchEvents {
+    /** Annotation on the bookmark that ends the initial events of a `sendInitialEvents` watch. */
+    public const val INITIAL_EVENTS_END_ANNOTATION: String = "k8s.io/initial-events-end"
+
+    /**
+     * Parses one frame. Unknown types and frames without an object become [WatchFrame.Skipped]. A line that is
+     * not JSON at all means the stream is broken and throws [KubeException.Decode].
+     */
+    public fun parseLine(line: String, limits: JsonLimits = JsonLimits()): WatchFrame<KubeObject> {
+        val parsed = KubeJson.parse(line, limits, what = "watch frame")
+        val frame = parsed.element as? JsonObject ?: return WatchFrame.Skipped(null)
+        val type = frame.string("type")
+        val payload = frame.obj("object") ?: return WatchFrame.Skipped(type)
+        return decode(type, payload) { KubeObject(it, parsed.truncated) }
     }
 
     /**
-     * Applies one watch event. Returns true when the visible content changed.
-     * [WatchEvent.Error] is not handled here. The informer decides whether to list again.
+     * Turns a parsed frame into an event, throwing [KubeException.Api] for `ERROR` and returning null for
+     * frames to skip. This is what the watch flow of a client does for each line.
      */
-    public fun apply(event: WatchEvent): Boolean = when (event) {
-        is WatchEvent.Added -> put(event.obj)
-        is WatchEvent.Modified -> put(event.obj)
-        is WatchEvent.Deleted -> {
-            event.obj.resourceVersion?.let { resourceVersion = it }
-            objects.remove(event.obj.key) != null
-        }
-        is WatchEvent.Bookmark -> {
-            if (event.resourceVersion.isNotEmpty()) resourceVersion = event.resourceVersion
-            false
-        }
-        is WatchEvent.Error -> false
+    public fun <T> eventOrThrow(frame: WatchFrame<T>): WatchEvent<T>? = when (frame) {
+        is WatchFrame.Event -> frame.event
+        is WatchFrame.Error -> throw KubeException.Api.fromWatchError(frame.status)
+        is WatchFrame.Skipped -> null
     }
 
-    public operator fun get(key: String): KubeObject? = objects[key]
+    internal inline fun <T> decode(
+        type: String?,
+        payload: JsonObject,
+        wrap: (JsonObject) -> T,
+    ): WatchFrame<T> = when (type) {
+        "ADDED" -> WatchFrame.Event(WatchEvent.Added(wrap(payload)))
+        "MODIFIED" -> WatchFrame.Event(WatchEvent.Modified(wrap(payload)))
+        "DELETED" -> WatchFrame.Event(WatchEvent.Deleted(wrap(payload)))
+        "BOOKMARK" -> bookmark(payload)
+        "ERROR" -> WatchFrame.Error(KubeStatus.fromJson(payload))
+        else -> WatchFrame.Skipped(type)
+    }
 
-    /** An immutable copy in insertion order. */
-    public fun snapshot(): List<KubeObject> = objects.values.toList()
-
-    private fun put(obj: KubeObject): Boolean {
-        obj.resourceVersion?.let { resourceVersion = it }
-        val previous = objects.put(obj.key, obj)
-        return previous != obj
+    internal fun bookmark(payload: JsonObject): WatchFrame<Nothing> {
+        val metadata = payload.obj("metadata")
+        val version = metadata?.string("resourceVersion")?.takeIf { it.isNotEmpty() } ?: return WatchFrame.Skipped("BOOKMARK")
+        val end = metadata.obj("annotations")?.string(INITIAL_EVENTS_END_ANNOTATION) == "true"
+        return WatchFrame.Event(WatchEvent.Bookmark(version, initialEventsEnd = end))
     }
 }

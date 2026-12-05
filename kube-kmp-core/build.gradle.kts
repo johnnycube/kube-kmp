@@ -5,6 +5,7 @@ plugins {
 }
 
 kotlin {
+    // Explicit API mode: every public declaration of a published library is a decision, not an accident.
     explicitApi()
 
     jvm {

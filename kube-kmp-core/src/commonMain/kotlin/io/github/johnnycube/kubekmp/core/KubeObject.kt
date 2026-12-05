@@ -1,58 +1,138 @@
 package io.github.johnnycube.kubekmp.core
 
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** A reference from an object to its owner, as found in `metadata.ownerReferences`. */
 public data class OwnerReference(
+    /** `apiVersion` of the owner, for example `apps/v1`. */
     val apiVersion: String,
+    /** Kind of the owner, for example `ReplicaSet`. */
     val kind: String,
+    /** Name of the owner. Owners are always in the same namespace as the object, or cluster scoped. */
     val name: String,
+    /** UID of the owner. Empty when the server sent none. */
     val uid: String,
+    /** True for the one owner that manages this object. */
     val controller: Boolean,
 )
 
 /** One entry of `status.conditions`. Every field except [type] and [status] is optional. */
 public data class Condition(
+    /** Condition type, for example `Ready`. */
     val type: String,
+    /** `True`, `False` or `Unknown`. Kept as text because CRDs do not always follow the convention. */
     val status: String,
+    /** Machine-readable reason in CamelCase. */
     val reason: String? = null,
+    /** Human-readable message. Untrusted text from the cluster. */
     val message: String? = null,
+    /** RFC 3339 time of the last status change. */
     val lastTransitionTime: String? = null,
+    /** The `metadata.generation` the condition was computed for. */
     val observedGeneration: Long? = null,
 )
 
 /**
+ * Identifies an object inside one resource collection: its namespace (null when cluster scoped) and name.
+ *
+ * Objects without a name have no key. They cannot be stored, which is what keeps them from colliding under
+ * an empty key.
+ */
+public data class ObjectKey(
+    /** Namespace, or null for cluster-scoped objects. Never empty. */
+    val namespace: String?,
+    /** Name. Never empty. */
+    val name: String,
+) {
+    init {
+        require(name.isNotEmpty()) { "name must not be empty" }
+        require(namespace == null || namespace.isNotEmpty()) { "namespace must be null or not empty" }
+    }
+
+    /** `namespace/name`, or `name` when cluster scoped, as kubectl prints it. */
+    override fun toString(): String = if (namespace == null) name else "$namespace/$name"
+}
+
+/**
  * A Kubernetes object of any kind, kept as its JSON tree.
  *
- * The client is dynamic first. It never needs a compiled model to read, list, watch or patch
- * a resource, which is what makes unknown CRDs work. Typed accessors cover the conventions
- * every object shares.
+ * The client is dynamic first. It never needs a compiled model to read, list, watch or patch a resource,
+ * which is what makes unknown CRDs work. Typed accessors cover the conventions every object shares; the
+ * dynamic accessors ([element], [string], [long], [boolean], [objectAt], [arrayAt], [stringMap],
+ * [stringList]) read any other field by path. None of them throws on a missing or mistyped field: they
+ * return null or an empty value.
+ *
+ * Derived values are computed once, on first access. The tree is immutable, so this is safe.
+ *
+ * Equality is identity. Comparing two trees structurally is expensive and, for hostile input, recursive;
+ * the library never uses it for change detection. Use [isSameVersionAs], which compares uid and
+ * resource version as the API server defines them.
  */
-public class KubeObject(public val raw: JsonObject) {
-    public val apiVersion: String? get() = raw.string("apiVersion")
-    public val kind: String? get() = raw.string("kind")
+public class KubeObject(
+    /** The JSON tree as received, after [JsonLimits] were applied. */
+    public val raw: JsonObject,
+    /** True when [JsonLimits] replaced parts of the tree by placeholders. The object is then incomplete. */
+    public val truncated: Boolean = false,
+) {
+    /** `apiVersion`, for example `apps/v1`. */
+    public val apiVersion: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { raw.string("apiVersion") }
+
+    /** `kind`, for example `Deployment`. */
+    public val kind: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { raw.string("kind") }
+
+    /** The `metadata` object. */
     public val metadata: JsonObject? get() = raw.obj("metadata")
+
+    /** The `spec` object, absent for kinds without one. */
     public val spec: JsonObject? get() = raw.obj("spec")
+
+    /** The `status` object, absent for kinds without one. */
     public val status: JsonObject? get() = raw.obj("status")
 
-    public val name: String? get() = metadata?.string("name")
-    public val namespace: String? get() = metadata?.string("namespace")
-    public val uid: String? get() = metadata?.string("uid")
-    public val resourceVersion: String? get() = metadata?.string("resourceVersion")
-    public val generation: Long? get() = metadata?.long("generation")
-    public val creationTimestamp: String? get() = metadata?.string("creationTimestamp")
-    public val deletionTimestamp: String? get() = metadata?.string("deletionTimestamp")
+    /** `metadata.name`. */
+    public val name: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { metadata?.string("name")?.takeIf { it.isNotEmpty() } }
+
+    /** `metadata.namespace`. Null for cluster-scoped objects. */
+    public val namespace: String? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        metadata?.string("namespace")?.takeIf { it.isNotEmpty() }
+    }
+
+    /** `metadata.uid`. */
+    public val uid: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { metadata?.string("uid")?.takeIf { it.isNotEmpty() } }
+
+    /** `metadata.resourceVersion`. Opaque: compare for equality only, never order. */
+    public val resourceVersion: String? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        metadata?.string("resourceVersion")?.takeIf { it.isNotEmpty() }
+    }
+
+    /** `metadata.generation`. */
+    public val generation: Long? by lazy(LazyThreadSafetyMode.PUBLICATION) { metadata?.long("generation") }
+
+    /** `metadata.creationTimestamp` in RFC 3339. */
+    public val creationTimestamp: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { metadata?.string("creationTimestamp") }
+
+    /** `metadata.deletionTimestamp` in RFC 3339. */
+    public val deletionTimestamp: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { metadata?.string("deletionTimestamp") }
 
     /** True once deletion was requested and finalizers are still running. */
     public val isTerminating: Boolean get() = deletionTimestamp != null
 
-    public val labels: Map<String, String> get() = metadata?.stringMap("labels") ?: emptyMap()
-    public val annotations: Map<String, String> get() = metadata?.stringMap("annotations") ?: emptyMap()
-    public val finalizers: List<String> get() = metadata?.stringList("finalizers") ?: emptyList()
+    /** `metadata.labels`. */
+    public val labels: Map<String, String> by lazy(LazyThreadSafetyMode.PUBLICATION) { metadata?.stringMap("labels") ?: emptyMap() }
 
-    public val ownerReferences: List<OwnerReference>
-        get() = metadata?.array("ownerReferences")?.mapNotNull { element ->
+    /** `metadata.annotations`. */
+    public val annotations: Map<String, String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        metadata?.stringMap("annotations") ?: emptyMap()
+    }
+
+    /** `metadata.finalizers`. */
+    public val finalizers: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) { metadata?.stringList("finalizers") ?: emptyList() }
+
+    /** `metadata.ownerReferences`. Entries without apiVersion, kind or name are skipped. */
+    public val ownerReferences: List<OwnerReference> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        metadata?.array("ownerReferences")?.mapNotNull { element ->
             val owner = element.asObjectOrNull() ?: return@mapNotNull null
             OwnerReference(
                 apiVersion = owner.string("apiVersion") ?: return@mapNotNull null,
@@ -62,14 +142,17 @@ public class KubeObject(public val raw: JsonObject) {
                 controller = owner.boolean("controller") ?: false,
             )
         } ?: emptyList()
+    }
 
     /** The owner that manages this object, if any. */
     public val controller: OwnerReference? get() = ownerReferences.firstOrNull { it.controller }
 
+    /** `status.observedGeneration`. */
     public val observedGeneration: Long? get() = status?.long("observedGeneration")
 
-    public val conditions: List<Condition>
-        get() = status?.array("conditions")?.mapNotNull { element ->
+    /** `status.conditions`. Entries without type or status are skipped. */
+    public val conditions: List<Condition> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        status?.array("conditions")?.mapNotNull { element ->
             val condition = element.asObjectOrNull() ?: return@mapNotNull null
             Condition(
                 type = condition.string("type") ?: return@mapNotNull null,
@@ -80,39 +163,90 @@ public class KubeObject(public val raw: JsonObject) {
                 observedGeneration = condition.long("observedGeneration"),
             )
         } ?: emptyList()
+    }
 
+    /** The condition of [type], or null. */
     public fun condition(type: String): Condition? = conditions.firstOrNull { it.type == type }
 
-    public val groupVersionKind: GroupVersionKind?
-        get() {
-            val version = apiVersion ?: return null
-            val objectKind = kind ?: return null
-            val groupVersion = runCatching { GroupVersion.parse(version) }.getOrNull() ?: return null
-            return GroupVersionKind(groupVersion.group, groupVersion.version, objectKind)
+    /** Group, version and kind from `apiVersion` and `kind`, or null when either is missing or malformed. */
+    public val groupVersionKind: GroupVersionKind? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val version = apiVersion ?: return@lazy null
+        val objectKind = kind ?: return@lazy null
+        val groupVersion = GroupVersion.parseOrNull(version) ?: return@lazy null
+        GroupVersionKind(groupVersion.group, groupVersion.version, objectKind)
+    }
+
+    /** Key inside one resource collection, or null when the object has no name. */
+    public val key: ObjectKey? by lazy(LazyThreadSafetyMode.PUBLICATION) { name?.let { ObjectKey(namespace, it) } }
+
+    /**
+     * True when both objects carry the same uid and the same resource version, which means the server
+     * stored the same state. False whenever either value is missing, because nothing can be concluded then.
+     */
+    public fun isSameVersionAs(other: KubeObject): Boolean {
+        val thisUid = uid ?: return false
+        val thisVersion = resourceVersion ?: return false
+        return thisUid == other.uid && thisVersion == other.resourceVersion
+    }
+
+    /** The element at [path], for example `element("spec", "containers", "0", "image")`. Index segments select array items. */
+    public fun element(vararg path: String): JsonElement? = raw.at(path.asList())
+
+    /** The primitive at [path] as text. Numbers and booleans come back as their JSON text. */
+    public fun string(vararg path: String): String? = element(*path).asPrimitiveOrNull()?.content
+
+    /** The integer at [path], or null when missing or not an integer. */
+    public fun long(vararg path: String): Long? = string(*path)?.toLongOrNull()
+
+    /** The boolean at [path], or null when missing or not a boolean. */
+    public fun boolean(vararg path: String): Boolean? = element(*path).asPrimitiveOrNull().toBooleanOrNull()
+
+    /** The object at [path], or null. */
+    public fun objectAt(vararg path: String): JsonObject? = element(*path) as? JsonObject
+
+    /** The array at [path], or null. */
+    public fun arrayAt(vararg path: String): JsonArray? = element(*path) as? JsonArray
+
+    /** The object at [path] as a string map, for example `stringMap("spec", "selector", "matchLabels")`. */
+    public fun stringMap(vararg path: String): Map<String, String> = element(*path).toStringMap()
+
+    /** The array at [path] as strings. Non-primitive items are skipped. */
+    public fun stringList(vararg path: String): List<String> = element(*path).toStringList()
+
+    /**
+     * A copy without `metadata.managedFields` and without the `kubectl.kubernetes.io/last-applied-configuration`
+     * annotation. Those two are often larger than the rest of the object, are never shown in a list, and the
+     * annotation can carry a full copy of a Secret. Live lists keep only slimmed objects.
+     */
+    public fun slimmed(): KubeObject {
+        val meta = metadata ?: return this
+        val metaAnnotations = meta.obj("annotations")
+        val hasLastApplied = metaAnnotations != null && metaAnnotations.containsKey(LAST_APPLIED_ANNOTATION)
+        if (!meta.containsKey("managedFields") && !hasLastApplied) return this
+        val newMeta = LinkedHashMap(meta)
+        newMeta.remove("managedFields")
+        if (metaAnnotations != null && hasLastApplied) {
+            val remaining = metaAnnotations.filterKeys { it != LAST_APPLIED_ANNOTATION }
+            if (remaining.isEmpty()) newMeta.remove("annotations") else newMeta["annotations"] = JsonObject(remaining)
         }
+        val newRaw = LinkedHashMap(raw)
+        newRaw["metadata"] = JsonObject(newMeta)
+        return KubeObject(JsonObject(newRaw), truncated)
+    }
 
-    /** Stable key inside one resource collection: `namespace/name`, or `name` when cluster scoped. */
-    public val key: String
-        get() {
-            val objectName = name.orEmpty()
-            val objectNamespace = namespace
-            return if (objectNamespace.isNullOrEmpty()) objectName else "$objectNamespace/$objectName"
-        }
-
-    override fun equals(other: Any?): Boolean = other is KubeObject && other.raw == raw
-
-    override fun hashCode(): Int = raw.hashCode()
-
-    override fun toString(): String = "KubeObject(${kind ?: "?"} $key)"
+    override fun toString(): String = "KubeObject(${kind ?: "?"} ${key ?: "<no name>"})"
 
     public companion object {
-        private val json = Json { ignoreUnknownKeys = true }
+        /** Annotation in which `kubectl apply` keeps the last applied configuration. */
+        public const val LAST_APPLIED_ANNOTATION: String = "kubectl.kubernetes.io/last-applied-configuration"
 
-        /** Parses one object from its JSON text. Throws if the text is not a JSON object. */
-        public fun parse(text: String): KubeObject {
-            val element = json.parseToJsonElement(text)
-            require(element is JsonObject) { "A Kubernetes object must be a JSON object" }
-            return KubeObject(element)
+        /**
+         * Parses one object from its JSON text and applies [limits]. Throws [KubeException.Decode] if the text
+         * is not a JSON object. The exception never carries the text.
+         */
+        public fun parse(text: String, limits: JsonLimits = JsonLimits()): KubeObject {
+            val parsed = KubeJson.parseObject(text, limits, what = "object")
+            return KubeObject(parsed.element, parsed.truncated)
         }
     }
 }

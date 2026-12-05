@@ -2,67 +2,224 @@ package io.github.johnnycube.kubekmp.core
 
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Column definition of a server-side Table. */
 public data class TableColumn(
+    /** Header, for example `Ready`. */
     val name: String,
+    /** OpenAPI type of the cells: `string`, `integer`, `number`, `boolean` or `date`. */
     val type: String,
+    /** OpenAPI format, for example `name` for the column that holds the object name. */
     val format: String? = null,
+    /** Description from the printer column definition. */
     val description: String? = null,
     /** 0 is always shown. Higher values are shown only in wide layouts, as with `kubectl get -o wide`. */
     val priority: Int = 0,
 )
 
-/** One row of a Table. [obj] carries at least the metadata of the object the row describes. */
-public data class TableRow(val cells: List<JsonElement>, val obj: KubeObject?)
+/**
+ * One row of a Table. [obj] carries the object the row describes: its metadata with
+ * `includeObject=Metadata`, the full object with `includeObject=Object`, nothing with `None`.
+ */
+public data class TableRow(
+    /** One cell per column. */
+    val cells: List<JsonElement>,
+    /** The object of the row, if requested. */
+    val obj: KubeObject?,
+) {
+    /** Key of the row's object, or null without object or name. */
+    val key: ObjectKey? get() = obj?.key
+}
 
 /**
  * The Table representation of a list (`meta.k8s.io/v1`).
  *
- * The server renders the same columns as `kubectl get`, including the printer columns of
- * CRDs. This is how generic lists work without any knowledge of the kind.
+ * The server renders the same columns as `kubectl get`, including the printer columns of CRDs. This is how
+ * generic lists work without any knowledge of the kind.
+ *
+ * Some aggregated APIs do not serve Tables and answer a Table request with a plain list. The client then
+ * synthesizes a minimal table (name and age) and sets [serverRendered] to false, so a UI can say so.
  */
 public data class KubeTable(
+    /** Column definitions. */
     val columns: List<TableColumn>,
+    /** Rows in server order. */
     val rows: List<TableRow>,
+    /** `metadata.resourceVersion` of the list, the version to start a watch from. */
     val resourceVersion: String? = null,
+    /** Token for the next page, or null on the last page. */
     val continueToken: String? = null,
+    /** Estimate of the items after this page, if the server sent one. */
+    val remainingItemCount: Long? = null,
+    /** False when the server answered with a plain list and the table was synthesized. */
+    val serverRendered: Boolean = true,
 ) {
     public companion object {
-        /**
-         * Accept header that asks for a Table and falls back to plain JSON, because not
-         * every aggregated API serves Tables.
-         */
-        public const val ACCEPT: String = "application/json;as=Table;v=v1;g=meta.k8s.io,application/json"
+        /** Columns of a synthesized table: what kubectl prints for kinds without printer columns. */
+        public val SYNTHESIZED_COLUMNS: List<TableColumn> = listOf(
+            TableColumn(name = "Name", type = "string", format = "name", description = "Name of the object"),
+            TableColumn(name = "Age", type = "date", description = "creationTimestamp of the object"),
+        )
 
+        /** True when [json] is a Table. */
         public fun isTable(json: JsonObject): Boolean = json.string("kind") == "Table"
 
-        public fun fromJson(json: JsonObject): KubeTable {
-            require(isTable(json)) { "Not a Table: kind=${json.string("kind")}" }
-            val columns = json.array("columnDefinitions")?.mapNotNull { element ->
-                val column = element.asObjectOrNull() ?: return@mapNotNull null
-                TableColumn(
-                    name = column.string("name") ?: return@mapNotNull null,
-                    type = column.string("type") ?: "string",
-                    format = column.string("format")?.takeIf { it.isNotEmpty() },
-                    description = column.string("description")?.takeIf { it.isNotEmpty() },
-                    priority = column.int("priority") ?: 0,
-                )
-            } ?: emptyList()
-            val rows = json.array("rows")?.mapNotNull { element ->
-                val row = element.asObjectOrNull() ?: return@mapNotNull null
-                TableRow(
-                    cells = row.array("cells")?.toList() ?: emptyList(),
-                    obj = row.obj("object")?.let(::KubeObject),
-                )
-            } ?: emptyList()
+        /** Reads a Table. Throws [KubeException.Decode] when [json] is not one. Never throws on missing fields. */
+        public fun fromJson(json: JsonObject, truncated: Boolean = false): KubeTable {
+            if (!isTable(json)) throw KubeException.Decode("Expected a Table")
             val metadata = json.obj("metadata")
             return KubeTable(
-                columns = columns,
-                rows = rows,
-                resourceVersion = metadata?.string("resourceVersion"),
+                columns = columnsOf(json),
+                rows = json.array("rows")?.mapNotNull { element ->
+                    val row = element.asObjectOrNull() ?: return@mapNotNull null
+                    TableRow(
+                        cells = row.array("cells")?.toList() ?: emptyList(),
+                        obj = row.obj("object")?.let { KubeObject(it, truncated) },
+                    )
+                } ?: emptyList(),
+                resourceVersion = metadata?.string("resourceVersion")?.takeIf { it.isNotEmpty() },
                 continueToken = metadata?.string("continue")?.takeIf { it.isNotEmpty() },
+                remainingItemCount = metadata?.long("remainingItemCount"),
             )
         }
+
+        /**
+         * Reads the answer to a Table request: a Table, or a plain list (`items`) from a server that does not
+         * render Tables, which becomes a synthesized table. Throws [KubeException.Decode] for anything else.
+         */
+        public fun fromTableOrList(json: JsonObject, truncated: Boolean = false): KubeTable {
+            if (isTable(json)) return fromJson(json, truncated)
+            val items = json.array("items") ?: throw KubeException.Decode("Expected a Table or a list")
+            val metadata = json.obj("metadata")
+            return KubeTable(
+                columns = SYNTHESIZED_COLUMNS,
+                rows = items.mapNotNull { it.asObjectOrNull()?.let { item -> synthesizeRow(KubeObject(item, truncated)) } },
+                resourceVersion = metadata?.string("resourceVersion")?.takeIf { it.isNotEmpty() },
+                continueToken = metadata?.string("continue")?.takeIf { it.isNotEmpty() },
+                remainingItemCount = metadata?.long("remainingItemCount"),
+                serverRendered = false,
+            )
+        }
+
+        /** The row a synthesized table shows for [obj]. */
+        public fun synthesizeRow(obj: KubeObject): TableRow = TableRow(
+            cells = listOf(JsonPrimitive(obj.name ?: ""), JsonPrimitive(obj.creationTimestamp ?: "")),
+            obj = obj,
+        )
+
+        internal fun columnsOf(json: JsonObject): List<TableColumn> = json.array("columnDefinitions")?.mapNotNull { element ->
+            val column = element.asObjectOrNull() ?: return@mapNotNull null
+            TableColumn(
+                name = column.string("name") ?: return@mapNotNull null,
+                type = column.string("type") ?: "string",
+                format = column.string("format")?.takeIf { it.isNotEmpty() },
+                description = column.string("description")?.takeIf { it.isNotEmpty() },
+                priority = column.int("priority") ?: 0,
+            )
+        } ?: emptyList()
     }
+}
+
+/**
+ * One row event of a Table watch, with the columns in force when it arrived.
+ *
+ * The server sends column definitions only with the first event of a watch; [TableWatchDecoder] carries
+ * them forward, so every event has them.
+ */
+public data class TableWatchEvent(
+    /** Columns that apply to [event]. Empty only if the server never sent any. */
+    val columns: List<TableColumn>,
+    /** The event. Row events carry the row; bookmarks carry the resource version. */
+    val event: WatchEvent<TableRow>,
+    /** False when the server sent a plain object and the row was synthesized. */
+    val serverRendered: Boolean = true,
+)
+
+/**
+ * Decodes the lines of a Table watch (`watch=true` with the Table Accept header). Stateful: it remembers
+ * the column definitions of the first event. Use one decoder per watch connection.
+ *
+ * With [slim] true (the default, used for live lists with `includeObject=Object`), row objects lose
+ * `managedFields` and the last-applied annotation on receipt; see [KubeObject.slimmed].
+ */
+public class TableWatchDecoder(
+    private val slim: Boolean = true,
+    private val limits: JsonLimits = JsonLimits(),
+    initialColumns: List<TableColumn> = emptyList(),
+) {
+    /** The columns currently in force. */
+    public var columns: List<TableColumn> = initialColumns
+        private set
+
+    /**
+     * Decodes one line into zero or more events. `ERROR` throws [KubeException.Api]; unknown types yield
+     * nothing; a line that is not JSON throws [KubeException.Decode].
+     */
+    public fun decode(line: String): List<TableWatchEvent> {
+        val parsed = KubeJson.parse(line, limits, what = "watch frame")
+        val frame = parsed.element as? JsonObject ?: return emptyList()
+        val type = frame.string("type")
+        val payload = frame.obj("object") ?: return emptyList()
+        return when (type) {
+            "ADDED", "MODIFIED", "DELETED" -> rowEvents(type, payload, parsed.truncated)
+            "BOOKMARK" -> bookmark(payload)
+            "ERROR" -> throw KubeException.Api.fromWatchError(KubeStatus.fromJson(payload))
+            else -> emptyList()
+        }
+    }
+
+    private fun rowEvents(type: String, payload: JsonObject, truncated: Boolean): List<TableWatchEvent> {
+        if (!KubeTable.isTable(payload)) {
+            val row = KubeTable.synthesizeRow(objectOf(payload, truncated))
+            return listOf(TableWatchEvent(KubeTable.SYNTHESIZED_COLUMNS, wrap(type, row), serverRendered = false))
+        }
+        val newColumns = KubeTable.columnsOf(payload)
+        if (newColumns.isNotEmpty()) columns = newColumns
+        val rows = payload.array("rows") ?: return emptyList()
+        return rows.mapNotNull { element ->
+            val row = element.asObjectOrNull() ?: return@mapNotNull null
+            val tableRow = TableRow(
+                cells = row.array("cells")?.toList() ?: emptyList(),
+                obj = row.obj("object")?.let { objectOf(it, truncated) },
+            )
+            TableWatchEvent(columns, wrap(type, tableRow))
+        }
+    }
+
+    private fun bookmark(payload: JsonObject): List<TableWatchEvent> {
+        val direct = WatchEvents.bookmark(payload)
+        val frame = if (direct is WatchFrame.Event || !KubeTable.isTable(payload)) {
+            direct
+        } else {
+            payload.array("rows")?.firstOrNull()?.asObjectOrNull()?.obj("object")?.let(WatchEvents::bookmark) ?: direct
+        }
+        return if (frame is WatchFrame.Event) listOf(TableWatchEvent(columns, frame.event)) else emptyList()
+    }
+
+    private fun objectOf(json: JsonObject, truncated: Boolean): KubeObject {
+        val obj = KubeObject(json, truncated)
+        return if (slim) obj.slimmed() else obj
+    }
+
+    private fun wrap(type: String, row: TableRow): WatchEvent<TableRow> = when (type) {
+        "ADDED" -> WatchEvent.Added(row)
+        "MODIFIED" -> WatchEvent.Modified(row)
+        else -> WatchEvent.Deleted(row)
+    }
+}
+
+/** Media types the client sends. Shared plumbing for the engines. */
+@InternalKubeKmpApi
+public object KubeMediaTypes {
+    /** Plain JSON. */
+    public const val JSON: String = "application/json"
+
+    /** Accept header that asks for a Table and falls back to plain JSON, because not every aggregated API serves Tables. */
+    public const val TABLE: String = "application/json;as=Table;v=v1;g=meta.k8s.io,application/json"
+
+    /** Accept header for aggregated discovery (v2, then v2beta1), with the unaggregated form as fallback. */
+    public const val AGGREGATED_DISCOVERY: String =
+        "application/json;g=apidiscovery.k8s.io;v=v2;as=APIGroupDiscoveryList," +
+            "application/json;g=apidiscovery.k8s.io;v=v2beta1;as=APIGroupDiscoveryList,application/json"
 }

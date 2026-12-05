@@ -1,0 +1,307 @@
+package io.github.johnnycube.kubekmp.core
+
+import kotlinx.serialization.json.JsonObject
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * Every failure a kube-kmp call reports, except [InvalidPathException] for invalid input before any I/O.
+ *
+ * Callers can be exhaustive over four cases: the server answered with an error ([Api]), no usable
+ * credentials ([Unauthenticated]), the connection failed ([Transport]), or a response could not be read
+ * ([Decode]).
+ *
+ * Guarantees:
+ * - A [CancellationException] is never wrapped; constructing any subclass with one as cause throws.
+ * - Messages and causes never carry response bodies, headers or tokens. The server's `Status.message` is
+ *   kept, shortened and with control characters escaped, because it is the only explanation a user gets.
+ */
+public sealed class KubeException(message: String, cause: Throwable?) : Exception(message, cause) {
+    init {
+        require(cause !is CancellationException) { "CancellationException must propagate, never be wrapped" }
+    }
+
+    /**
+     * The API server answered with an error status. [status] carries the HTTP status code from the status
+     * line, never the code claimed in the body. For an `ERROR` event inside a watch stream there is no status
+     * line; the body code is used then, or 500 when it has none.
+     */
+    public class Api(
+        /** The status, with [KubeStatus.code] from the HTTP status line. */
+        public val status: KubeStatus,
+        /** The `Retry-After` header in seconds, if the server sent one as a number. */
+        retryAfterHeaderSeconds: Long? = null,
+    ) : KubeException(apiMessage(status), null) {
+        /** HTTP status code. */
+        public val code: Int get() = status.code
+
+        /** Typed details, if the server sent any. */
+        public val details: StatusDetails? get() = status.details
+
+        /** Seconds to wait before a retry: the `Retry-After` header, else `details.retryAfterSeconds`. */
+        public val retryAfterSeconds: Long? = retryAfterHeaderSeconds?.takeIf { it > 0 } ?: status.details?.retryAfterSeconds
+
+        /** 401. The client already called `CredentialSource.onUnauthorized` and retried once. */
+        public val isUnauthorized: Boolean get() = code == 401
+
+        /** 403: RBAC denies the call. */
+        public val isForbidden: Boolean get() = code == 403
+
+        /** 404: the object or the resource does not exist. */
+        public val isNotFound: Boolean get() = code == 404
+
+        /** 409 with reason `Conflict`: the resource version is stale. Read again and retry the update. */
+        public val isConflict: Boolean get() = code == 409 && status.reason != StatusReasons.ALREADY_EXISTS
+
+        /** 409 with reason `AlreadyExists`, on create. */
+        public val isAlreadyExists: Boolean get() = code == 409 && status.reason == StatusReasons.ALREADY_EXISTS
+
+        /** 410: the resource version or continue token expired. A watch must start again with a fresh list. */
+        public val isGone: Boolean
+            get() = code == 410 || status.reason == StatusReasons.EXPIRED || status.reason == StatusReasons.GONE
+
+        /** 422: the object failed validation. [StatusDetails.causes] lists the fields. */
+        public val isInvalid: Boolean get() = code == 422 || status.reason == StatusReasons.INVALID
+
+        /** 400. */
+        public val isBadRequest: Boolean get() = code == 400
+
+        /** 429: throttled by API priority and fairness. Wait [retryAfterSeconds]. */
+        public val isTooManyRequests: Boolean get() = code == 429 || status.reason == StatusReasons.TOO_MANY_REQUESTS
+
+        /** The server did not finish in time (reason `ServerTimeout` or `Timeout`, or 504). Retrying is reasonable. */
+        public val isServerTimeout: Boolean
+            get() = code == 504 || status.reason == StatusReasons.SERVER_TIMEOUT || status.reason == StatusReasons.TIMEOUT
+
+        /** True for answers where the same request can succeed later: 429, server timeouts, 500, 502, 503, 504. */
+        public val isRetryable: Boolean
+            get() = isTooManyRequests || isServerTimeout || code == 500 || code == 502 || code == 503
+
+        public companion object {
+            private val REASONS = mapOf(
+                400 to StatusReasons.BAD_REQUEST,
+                401 to StatusReasons.UNAUTHORIZED,
+                403 to StatusReasons.FORBIDDEN,
+                404 to StatusReasons.NOT_FOUND,
+                409 to StatusReasons.CONFLICT,
+                410 to StatusReasons.GONE,
+                422 to StatusReasons.INVALID,
+                429 to StatusReasons.TOO_MANY_REQUESTS,
+                504 to StatusReasons.TIMEOUT,
+            )
+
+            /**
+             * Builds the exception for an HTTP error response. The code comes from [httpStatus]; [body] is read
+             * only if it is a `Status` object, and never copied into the message otherwise. Never throws.
+             */
+            @InternalKubeKmpApi
+            public fun fromResponse(httpStatus: Int, body: String?, retryAfterHeader: String? = null): Api {
+                val parsed = body?.takeIf { it.isNotBlank() }?.let {
+                    try {
+                        KubeJson.parse(it, JsonLimits(maxDepth = 16, maxElements = 10_000)).element as? JsonObject
+                    } catch (e: Decode) {
+                        null
+                    }
+                }
+                val fromBody = parsed?.takeIf { KubeStatus.isStatus(it) }?.let { KubeStatus.fromJson(it) }
+                val status = fromBody?.copy(code = httpStatus, status = fromBody.status ?: "Failure")
+                    ?: KubeStatus(code = httpStatus, status = "Failure", reason = REASONS[httpStatus])
+                return Api(status, parseRetryAfter(retryAfterHeader))
+            }
+
+            /** Builds the exception for an `ERROR` event of a watch stream. */
+            @InternalKubeKmpApi
+            public fun fromWatchError(status: KubeStatus): Api =
+                Api(if (status.code in 100..599) status else status.copy(code = 500))
+
+            /** `Retry-After` as seconds. HTTP dates are ignored: they need a clock and the API server never sends them. */
+            @InternalKubeKmpApi
+            public fun parseRetryAfter(value: String?): Long? = value?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+        }
+    }
+
+    /**
+     * No usable credentials. [reason] tells the UI what to offer: a login, unlocking the vault, or fixing the
+     * credential. Never carries the credential itself.
+     */
+    public class Unauthenticated(
+        /** Why the call could not be authenticated. */
+        public val reason: UnauthenticatedReason,
+        /** Explanation from the credential source, shown to the user. Must not contain secrets. */
+        public val detail: String? = null,
+        cause: Throwable? = null,
+    ) : KubeException("Unauthenticated (${reason.name.lowercase()})${detail?.let { ": ${sanitizeMessage(it)}" } ?: ""}", cause)
+
+    /** The request did not get a usable HTTP answer. [failure] says why. */
+    public class Transport(
+        /** What failed. */
+        public val failure: TransportFailure,
+        message: String = failure.toString(),
+        cause: Throwable? = null,
+    ) : KubeException(message, cause)
+
+    /**
+     * A response could not be decoded: not JSON, or not the expected shape. Carries neither the response text
+     * nor the parser exception, because both can contain Secret data.
+     */
+    public class Decode(message: String) : KubeException(message, null)
+}
+
+/** Why a call could not be authenticated. */
+public enum class UnauthenticatedReason {
+    /** The credential source needs an interactive login first, for example an expired OIDC session. */
+    LOGIN_REQUIRED,
+
+    /** The credential exists but cannot be read now, for example a locked vault. */
+    CREDENTIALS_UNAVAILABLE,
+
+    /** The server answered 401, the client called `onUnauthorized` once and the retry failed or was not possible. */
+    REJECTED,
+}
+
+/** Phase of a request that took too long. */
+public enum class TimeoutPhase {
+    /** TCP and TLS connection setup. */
+    CONNECT,
+
+    /** No bytes between two reads of a response. */
+    READ,
+
+    /** The whole request, from start to the end of the body. Not applied to watches and streams. */
+    REQUEST,
+
+    /** No event and no bookmark on a watch for longer than the watch idle timeout. */
+    WATCH_IDLE,
+}
+
+/** Which size limit a response exceeded. */
+public enum class SizeLimit {
+    /** [KubeLimits.MAX_BODY_BYTES] or its configured value. */
+    BODY,
+
+    /** [KubeLimits.MAX_WATCH_LINE_BYTES] or its configured value. */
+    WATCH_LINE,
+
+    /** [KubeLimits.MAX_WEBSOCKET_FRAME_BYTES] or its configured value. */
+    WEBSOCKET_FRAME,
+}
+
+/** Why a request failed below the HTTP level. */
+public sealed interface TransportFailure {
+    /** TLS handshake or certificate verification failed. Never retried automatically. */
+    public data object Tls : TransportFailure
+
+    /**
+     * The server presented a chain without any of the pinned CA keys. The connection is blocked until the user
+     * confirms the new CA; [presentedSpkiSha256] is what to show and, after confirmation, to pin.
+     */
+    public data class CaChanged(
+        /** The pins that were expected. */
+        val pinnedSpkiSha256: Set<Sha256Fingerprint>,
+        /** SHA-256 of the SPKI of each CA certificate the server presented, closest to the leaf first. */
+        val presentedSpkiSha256: List<Sha256Fingerprint>,
+    ) : TransportFailure
+
+    /** A timeout in [phase]. */
+    public data class Timeout(val phase: TimeoutPhase) : TransportFailure
+
+    /** DNS failure, connection refused, no route. */
+    public data object Unreachable : TransportFailure
+
+    /** The connection broke while a response was being read. */
+    public data object ConnectionLost : TransportFailure
+
+    /** A response exceeded [limit], configured as [limitBytes]. */
+    public data class ResponseTooLarge(val limit: SizeLimit, val limitBytes: Long) : TransportFailure
+
+    /** The server answered with a redirect. Redirects are never followed, so credentials cannot leak to another origin. */
+    public data object RedirectRefused : TransportFailure
+
+    /** A credential would have been sent over plain `http://`. The request was not sent. */
+    public data object InsecureTransportRefused : TransportFailure
+
+    /** The answer was not valid HTTP or not what the protocol requires, for example a WebSocket subprotocol that was not offered. */
+    public data class Protocol(val detail: String) : TransportFailure
+}
+
+/**
+ * A SHA-256 fingerprint, kept as 64 lowercase hex characters. Used for CA pins (SHA-256 of the
+ * SubjectPublicKeyInfo). Computing it is platform crypto and happens in the engines; this type only carries
+ * and compares the value.
+ */
+public class Sha256Fingerprint private constructor(
+    /** The fingerprint as 64 lowercase hex characters. */
+    public val hex: String,
+) {
+    override fun equals(other: Any?): Boolean = other is Sha256Fingerprint && other.hex == hex
+
+    override fun hashCode(): Int = hex.hashCode()
+
+    /** `sha256:<hex>`. A fingerprint is not secret. */
+    override fun toString(): String = "sha256:$hex"
+
+    public companion object {
+        private const val BYTES = 32
+
+        /**
+         * Parses 64 hex characters (case-insensitive, `:` separators allowed, optional `sha256:` prefix) or the
+         * base64 form of 32 bytes (optional `sha256/` prefix, as in HPKP). Throws [IllegalArgumentException].
+         */
+        public fun parse(text: String): Sha256Fingerprint =
+            parseOrNull(text) ?: throw IllegalArgumentException("Not a SHA-256 fingerprint")
+
+        /** Like [parse], but returns null for malformed input. */
+        public fun parseOrNull(text: String): Sha256Fingerprint? {
+            val trimmed = text.trim()
+            val hexCandidate = trimmed.removePrefix("sha256:").replace(":", "").lowercase()
+            if (hexCandidate.length == BYTES * 2 && hexCandidate.all { it in '0'..'9' || it in 'a'..'f' }) {
+                return Sha256Fingerprint(hexCandidate)
+            }
+            val bytes = decodeBase64(trimmed.removePrefix("sha256/")) ?: return null
+            return if (bytes.size == BYTES) fromBytes(bytes) else null
+        }
+
+        /** From the 32 raw digest bytes. */
+        public fun fromBytes(bytes: ByteArray): Sha256Fingerprint {
+            require(bytes.size == BYTES) { "A SHA-256 digest has 32 bytes" }
+            return Sha256Fingerprint(bytes.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') })
+        }
+
+        private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+        private fun decodeBase64(text: String): ByteArray? {
+            val body = text.trimEnd('=')
+            if (body.isEmpty() || text.length % 4 != 0) return null
+            val out = ArrayList<Byte>(body.length * 3 / 4)
+            var buffer = 0
+            var bits = 0
+            for (char in body) {
+                val value = ALPHABET.indexOf(char)
+                if (value < 0) return null
+                buffer = (buffer shl 6) or value
+                bits += 6
+                if (bits >= 8) {
+                    bits -= 8
+                    out.add(((buffer shr bits) and 0xFF).toByte())
+                }
+            }
+            return out.toByteArray()
+        }
+    }
+}
+
+private const val STATUS_MESSAGE_MAX = 1024
+
+private fun apiMessage(status: KubeStatus): String = buildString {
+    append(status.code)
+    status.reason?.let { append(' ').append(sanitizeMessage(it)) }
+    status.message?.let { append(": ").append(sanitizeMessage(it)) }
+}
+
+internal fun sanitizeMessage(text: String): String {
+    val cut = if (text.length > STATUS_MESSAGE_MAX) text.take(STATUS_MESSAGE_MAX) + "..." else text
+    return buildString(cut.length) {
+        for (char in cut) {
+            if (char.isControlCharacter()) append("\\u").append(char.code.toString(16).padStart(4, '0')) else append(char)
+        }
+    }
+}
