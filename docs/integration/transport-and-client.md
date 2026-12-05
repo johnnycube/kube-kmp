@@ -51,6 +51,7 @@ interface KubeClient : AutoCloseable {
         options: WatchOptions = WatchOptions(),
         table: TableOptions = TableOptions(IncludeObject.OBJECT),
     ): Flow<TableWatchEvent>
+    fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine> // one container of a core v1 pod
     suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions = CreateOptions()): KubeObject
     suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions = UpdateOptions()): KubeObject
     suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions = PatchOptions()): KubeObject
@@ -75,6 +76,32 @@ Per-verb options:
 - `CreateOptions`, `UpdateOptions` and `PatchOptions` each carry `WriteOptions(dryRun, fieldManager, fieldValidation)`.
 - `DeleteOptions(preconditions, gracePeriodSeconds, propagationPolicy, dryRun)`, sent as the request body.
 - `TableOptions(includeObject)`.
+- `LogOptions(container, follow, previous, tailLines, sinceSeconds, sinceTime, timestamps, limitBytes)`, validated
+  like the server does: `tailLines >= 0`, `sinceSeconds > 0`, `limitBytes > 0`, `sinceSeconds` and `sinceTime`
+  exclusive, the container a DNS-1123 label. `sinceTime` is a `kotlin.time.Instant`, sent in UTC with whole seconds.
+
+Logs:
+
+```kotlin
+data class LogLine(val text: String, val timestamp: Instant? = null, val truncated: Boolean = false) // toString hides text
+enum class LogUnavailableReason { CONTAINER_NOT_STARTED, NO_PREVIOUS_CONTAINER, CONTAINER_NAME_REQUIRED, UNKNOWN_CONTAINER }
+val KubeException.Api.logUnavailableReason: LogUnavailableReason? // for a 400 of a log call, else null
+```
+
+- One flow reads one container. All containers of a pod, or all pods of a workload, are several flows merged by the
+  app, which tags each line with its source.
+- Lines are split at `\n`, one `\r` before it is dropped, empty lines are kept, a last line without `\n` is emitted.
+  UTF-8 is decoded per line, so characters split across chunks survive; invalid bytes become U+FFFD.
+- Lines longer than `TransportLimits.maxLogLineBytes` (64 KiB, `KubeLimits.MAX_LOG_LINE_BYTES`) are emitted as soon as
+  the limit is passed, cut at a character boundary, with `truncated = true`; the rest of the line is dropped.
+- With `timestamps = true` the kubelet's RFC 3339 prefix becomes `timestamp` and the text starts after the separating
+  space. A line whose prefix does not parse keeps its whole text and has no timestamp.
+- The flow completes when the server ends the stream: at the end of the log, or with follow when the container stops
+  or restarts. It never reconnects. A pod without node yet gets 204 and an empty log at once, also with follow.
+- Errors arrive before any line: 400 with `logUnavailableReason` (the server sends reason `BadRequest` and no
+  details, so the message decides), 403, 404. A broken connection is `Transport` after the lines before it.
+- Text is untrusted and unchanged, ANSI escapes included: the app escapes it for display. No exception carries log
+  content. A kubelet failure after the answer started arrives as a last line (`unable to retrieve container logs`).
 
 ### Core
 
@@ -362,6 +389,8 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
 - Watches: no request or socket timeout, the idle timer (`Timeouts.watchIdle`) instead; lines through
   `WatchLineFramer`; a plain cold flow, so a busy collector stops reading. Cancelling the collector cancels the
   HTTP call and closes the stream.
+- Logs: never retried, no request timeout; without follow the read timeout bounds silence between bytes, with follow
+  only the connect timeout applies. Lines through `LogLineFramer`; cancellation closes the stream as for watches.
 - `close()` cancels calls in flight, which then fail with `IllegalStateException`; the pooled engine stays open.
 - Logging: none. An `HttpEventListener` gets method, path without query, status or failure, time and headers after
   `SensitiveHeaders.redact`; never bodies. Keep it out of release builds or log at INFO at most.
@@ -385,9 +414,10 @@ TLS sessions.
 
 ### Tests
 
-- `kube-kmp-client` `commonTest`: `KtorKubeClientTest` and `KtorStreamingTest` on a scripted MockEngine running on
-  the test scheduler (verbs, paging, continue expiry, 401, Retry-After, redirects, limits, redaction, watch
-  framing, ERROR, idle timeout, cancellation, close, Table and fallback, discovery ETags).
+- `kube-kmp-client` `commonTest`: `KtorKubeClientTest`, `KtorStreamingTest` and `KtorLogsTest` on a scripted MockEngine
+  running on the test scheduler (verbs, paging, continue expiry, 401, Retry-After, redirects, limits, redaction, watch
+  framing, ERROR, idle timeout, cancellation, close, Table and fallback, discovery ETags, log options, framing,
+  timeouts and errors); `LogsTest` for the pure log parts.
 - `kube-kmp-client` `jvmTest`: `OkHttpTlsTest` against MockWebServer with `HeldCertificate`.
 - `kube-kmp-testing` `commonTest`: `KubeClientContract`, run against `FakeKubeClient` and against `KtorKubeClient`
   over `FakeApiServer`, a MockEngine API server backed by a `FakeKubeClient`.
@@ -399,7 +429,8 @@ TLS sessions.
   ```
 
   It uses the file's current context, refuses the default kubeconfig and any server not on loopback, and cleans
-  up its `kubekmp-it-*` namespace and the `widgets.kubekmp.test` CRD.
+  up its `kubekmp-it-*` namespace and the `widgets.kubekmp.test` CRD. The log tests read the sample workloads of
+  `.k3d/samples.yaml` (`shop/web`, `payments/api`, `payments/batch-worker`) and are skipped when they are missing.
 
 ## Core URL types and ServerEndpoint
 
@@ -597,6 +628,17 @@ What the fake models:
   - `awaitWatch()` / `awaitTableWatch()` return the next one opened;
   - `send`, `sendError(status)`, `fail(error)` and `close()` control it;
   - `options` shows the resource version it was opened with.
+- Logs:
+  - every `logs` call opens a `FakeLogStream`; `awaitLogStream { it.pod == ref }` returns it, `openedLogStreams` lists
+    all, and `pod` and `options` show what the call asked for;
+  - `send(line)` or `send(text)`, `close()` (the container stopped) and `fail(error)` (a broken connection) drive it;
+  - `setLogs(pod, lines, container, previous)` scripts canned lines and `failLogs(pod, error, container, previous)`
+    an error; a script for a container wins over one for any container (`container = null`), and a new script for
+    the same key replaces the old one;
+  - `FakeLogErrors` builds the server's errors with its own messages (`containerNotStarted`, `noPreviousContainer`,
+    `containerNameRequired`, `unknownContainer`, `podNotFound`), so `logUnavailableReason` works on them;
+  - canned lines honour `tailLines`, `sinceTime` and `timestamps`; without follow the stream ends after them, with
+    follow, or without a script, it stays open until the test ends it.
 - After `close()` every call throws `IllegalStateException`.
 
 Use `runTest`, `runCurrent()` and `testScheduler.advanceTimeBy(...)` to drive informer backoff on virtual time.
@@ -619,8 +661,8 @@ Inject a seeded `Random`, and use `Backoff(jitter = 0.0)` when the test needs ex
   `kube-kmp-crypto`'s `Spki`, never in transport.
 - The JSON depth limit is 256, the same as the YAML adapter. The other limits are in `KubeLimits`.
 - The discovery cache uses ETag plus refresh-on-miss, and records failed and stale groups.
+- Logs are part of `kube-kmp-client` (`KubeClient.logs`), not of the stream module: they are plain HTTP streaming.
 - Still missing, and should be noted in the spec:
-  - logs streaming;
   - access reviews (`SelfSubjectAccessReview` / `SelfSubjectRulesReview`);
   - OpenAPI by hash (only the `getRaw` escape hatch so far).
 - New, and worth adding to the spec: `kube-kmp-testing`'s `FakeKubeClient`, and `@InternalKubeKmpApi`.
