@@ -1,0 +1,252 @@
+package io.github.johnnycube.kubekmp.client.informer
+
+import io.github.johnnycube.kubekmp.client.ListOptions
+import io.github.johnnycube.kubekmp.client.ResourceVersionMatch
+import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeObject
+import io.github.johnnycube.kubekmp.core.KubeStatus
+import io.github.johnnycube.kubekmp.core.ObjectKey
+import io.github.johnnycube.kubekmp.core.TableColumn
+import io.github.johnnycube.kubekmp.core.TimeoutPhase
+import io.github.johnnycube.kubekmp.core.TransportFailure
+import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
+import io.github.johnnycube.kubekmp.core.WatchEvent
+import io.github.johnnycube.kubekmp.transport.Backoff
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+internal fun pod(name: String, version: String, uid: String = "uid-$name", namespace: String? = "shop"): KubeObject {
+    val ns = namespace?.let { ""","namespace":"$it"""" } ?: ""
+    return KubeObject.parse("""{"kind":"Pod","metadata":{"name":"$name"$ns,"uid":"$uid","resourceVersion":"$version"}}""")
+}
+
+class KeyedStoreTest {
+    @Test
+    fun replaceReturnsRemovedKeysAndSkipsNamelessObjects() {
+        val store = KeyedStore(KubeObjectIdentity)
+        assertEquals(emptySet(), store.replace(listOf(pod("a", "1"), pod("b", "2"))))
+        val removed = store.replace(listOf(pod("b", "3"), KubeObject.parse("""{"metadata":{"resourceVersion":"4"}}""")))
+        assertEquals(setOf(ObjectKey("shop", "a")), removed)
+        assertEquals(1, store.size)
+        assertEquals(1, store.dropped)
+    }
+
+    @Test
+    fun changesAreDetectedByUidAndResourceVersion() {
+        val store = KeyedStore(KubeObjectIdentity)
+        assertTrue(store.apply(WatchEvent.Added(pod("a", "1"))))
+        assertFalse(store.apply(WatchEvent.Modified(pod("a", "1"))))
+        assertTrue(store.apply(WatchEvent.Modified(pod("a", "2"))))
+        assertTrue(store.apply(WatchEvent.Modified(pod("a", "2", uid = "recreated"))))
+        assertFalse(store.apply(WatchEvent.Bookmark("9")))
+        assertTrue(store.apply(WatchEvent.Deleted(pod("a", "3"))))
+        assertFalse(store.apply(WatchEvent.Deleted(pod("a", "3"))))
+        assertFalse(store.apply(WatchEvent.Added(KubeObject.parse("""{"metadata":{}}"""))))
+    }
+
+    @Test
+    fun clusterScopedAndNamespacedKeysDoNotCollide() {
+        val store = KeyedStore(KubeObjectIdentity)
+        store.replace(listOf(pod("a", "1", namespace = null), pod("a", "1", namespace = "x")))
+        assertEquals(2, store.size)
+    }
+}
+
+class InformerMachineTest {
+    private val options = InformerOptions(
+        backoff = Backoff(initial = 1.seconds, max = 8.seconds, jitter = 0.0),
+        watchTimeoutSeconds = 300..300,
+    )
+
+    private fun machine(opts: InformerOptions = options) = InformerMachine(KubeObjectIdentity, opts, Random(7))
+
+    private fun page(vararg items: KubeObject, version: String = "10", next: String? = null) =
+        InformerPage(items.toList(), version, next)
+
+    private fun event(e: WatchEvent<KubeObject>) = InformerEvent(e)
+
+    private val transportLost = KubeException.Transport(TransportFailure.ConnectionLost)
+
+    @Test
+    fun listsAllPagesThenWatchesFromTheListVersion() {
+        val m = machine()
+        val first = assertIs<InformerMachine.Command.List>(m.start())
+        assertEquals(500, first.options.limit)
+        assertEquals(InformerState.Loading, m.state)
+        val second = assertIs<InformerMachine.Command.List>(m.onListPage(page(pod("a", "5"), next = "c1")))
+        assertEquals("c1", second.options.continueToken)
+        assertEquals(0, m.snapshot().items.size)
+        val watch = assertIs<InformerMachine.Command.Watch>(m.onListPage(page(pod("b", "6"), version = "11")))
+        assertEquals("10", watch.options.resourceVersion)
+        assertTrue(watch.options.allowWatchBookmarks)
+        assertEquals(300, watch.options.timeoutSeconds)
+        assertEquals(InformerState.Synced, m.state)
+        assertEquals(listOf("a", "b"), m.snapshot().items.map { it.name })
+    }
+
+    @Test
+    fun tracksTheResumeVersionFromEventsAndBookmarks() {
+        val m = machine()
+        m.start()
+        m.onListPage(page(pod("a", "5")))
+        assertTrue(m.onWatchEvent(event(WatchEvent.Modified(pod("a", "12")))))
+        assertEquals("12", m.resourceVersion)
+        assertFalse(m.onWatchEvent(event(WatchEvent.Bookmark("20"))))
+        assertEquals("20", m.resourceVersion)
+        val rewatch = assertIs<InformerMachine.Command.Watch>(m.onWatchClosed())
+        assertEquals("20", rewatch.options.resourceVersion)
+    }
+
+    @Test
+    fun aWatchThatEndsWithoutEventsBacksOff() {
+        val m = machine()
+        m.start()
+        m.onListPage(page())
+        val wait = assertIs<InformerMachine.Command.Wait>(m.onWatchClosed())
+        assertEquals(1.seconds, wait.delay)
+        assertIs<InformerMachine.Command.Watch>(wait.then)
+    }
+
+    @Test
+    fun goneDuringWatchRelistsImmediatelyAndReportsRemovedKeys() {
+        val m = machine()
+        m.start()
+        m.onListPage(page(pod("a", "5"), pod("b", "6")))
+        val relist = m.onFailure(KubeException.Api.fromWatchError(KubeStatus(code = 410)), InformerMachine.Phase.WATCH)
+        assertIs<InformerMachine.Command.List>(relist)
+        assertTrue(m.snapshot().isStale)
+        m.onListPage(page(pod("b", "7"), version = "30"))
+        assertEquals(setOf(ObjectKey("shop", "a")), m.lastRemovedKeys)
+        assertEquals(InformerState.Synced, m.state)
+        assertFalse(m.snapshot().isStale)
+    }
+
+    @Test
+    fun otherStreamErrorsRelistWithBackoff() {
+        val m = machine()
+        m.start()
+        m.onListPage(page())
+        val wait = assertIs<InformerMachine.Command.Wait>(
+            m.onFailure(KubeException.Api.fromWatchError(KubeStatus(code = 500)), InformerMachine.Phase.WATCH),
+        )
+        assertIs<InformerMachine.Command.List>(wait.then)
+    }
+
+    @Test
+    fun expiredContinueTokenRestartsTheListFromTheFirstPage() {
+        val m = machine()
+        m.start()
+        m.onListPage(page(pod("a", "1"), next = "c1"))
+        val expired = KubeException.Api.fromResponse(410, null)
+        val restart = assertIs<InformerMachine.Command.List>(m.onFailure(expired, InformerMachine.Phase.LIST))
+        assertNull(restart.options.continueToken)
+        m.onListPage(page(pod("z", "2")))
+        assertEquals(listOf("z"), m.snapshot().items.map { it.name })
+    }
+
+    @Test
+    fun transportFailuresDuringWatchRewatchFromTheLastVersionWithGrowingBackoff() {
+        val m = machine()
+        m.start()
+        m.onListPage(page(pod("a", "5")))
+        val first = assertIs<InformerMachine.Command.Wait>(m.onFailure(transportLost, InformerMachine.Phase.WATCH))
+        assertEquals(1.seconds, first.delay)
+        assertEquals("10", assertIs<InformerMachine.Command.Watch>(first.then).options.resourceVersion)
+        val second = assertIs<InformerMachine.Command.Wait>(m.onFailure(transportLost, InformerMachine.Phase.WATCH))
+        assertEquals(2.seconds, second.delay)
+        val state = assertIs<InformerState.Reconnecting>(m.state)
+        assertEquals(2, state.attempt)
+        assertEquals(listOf("a"), m.snapshot().items.map { it.name })
+        assertTrue(m.snapshot().isStale)
+        m.onWatchEvent(event(WatchEvent.Bookmark("11")))
+        assertEquals(InformerState.Synced, m.state)
+        val third = assertIs<InformerMachine.Command.Wait>(m.onFailure(transportLost, InformerMachine.Phase.WATCH))
+        assertEquals(1.seconds, third.delay)
+    }
+
+    @Test
+    fun backoffIsCapped() {
+        val m = machine()
+        m.start()
+        repeat(10) { m.onFailure(KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.CONNECT)), InformerMachine.Phase.LIST) }
+        val wait = assertIs<InformerMachine.Command.Wait>(m.onFailure(transportLost, InformerMachine.Phase.LIST))
+        assertEquals(8.seconds, wait.delay)
+    }
+
+    @Test
+    fun forbiddenAndNotFoundParkTheInformer() {
+        val m = machine()
+        m.start()
+        val forbidden = KubeException.Api.fromResponse(403, null)
+        val wait = assertIs<InformerMachine.Command.Wait>(m.onFailure(forbidden, InformerMachine.Phase.LIST))
+        assertEquals(1.minutes, wait.delay)
+        assertEquals(InformerState.Forbidden(forbidden), m.state)
+        val notFound = KubeException.Api.fromResponse(404, null)
+        m.onFailure(notFound, InformerMachine.Phase.WATCH)
+        assertEquals(InformerState.NotFound(notFound), m.state)
+    }
+
+    @Test
+    fun unauthenticatedStops() {
+        val m = machine()
+        m.start()
+        val error = KubeException.Unauthenticated(UnauthenticatedReason.LOGIN_REQUIRED)
+        assertEquals(InformerMachine.Command.Stop, m.onFailure(error, InformerMachine.Phase.LIST))
+        assertEquals(InformerState.Unauthenticated(error), m.state)
+    }
+
+    @Test
+    fun watchListTakesTheVersionOnlyFromTheInitialEventsEndBookmark() {
+        val m = machine(options.copy(useWatchList = true))
+        val start = assertIs<InformerMachine.Command.Watch>(m.start())
+        assertEquals(true, start.options.sendInitialEvents)
+        assertEquals(ResourceVersionMatch.NOT_OLDER_THAN, start.options.resourceVersionMatch)
+        assertFalse(m.onWatchEvent(event(WatchEvent.Added(pod("a", "3")))))
+        assertFalse(m.onWatchEvent(event(WatchEvent.Added(pod("b", "9")))))
+        assertFalse(m.onWatchEvent(event(WatchEvent.Bookmark("5"))))
+        assertNull(m.resourceVersion)
+        assertEquals(InformerState.Loading, m.state)
+        assertTrue(m.onWatchEvent(event(WatchEvent.Bookmark("12", initialEventsEnd = true))))
+        assertEquals("12", m.resourceVersion)
+        assertEquals(InformerState.Synced, m.state)
+        assertEquals(listOf("a", "b"), m.snapshot().items.map { it.name })
+        m.onWatchEvent(event(WatchEvent.Added(pod("c", "13"))))
+        assertEquals("13", m.resourceVersion)
+    }
+
+    @Test
+    fun watchListBrokenBeforeTheEndRestartsAndRejectedWatchListFallsBack() {
+        val m = machine(options.copy(useWatchList = true))
+        m.start()
+        m.onWatchEvent(event(WatchEvent.Added(pod("a", "3"))))
+        val restart = assertIs<InformerMachine.Command.Wait>(m.onFailure(transportLost, InformerMachine.Phase.WATCH))
+        assertEquals(true, assertIs<InformerMachine.Command.Watch>(restart.then).options.sendInitialEvents)
+        val fallback = m.onFailure(KubeException.Api.fromResponse(422, null), InformerMachine.Phase.WATCH)
+        assertIs<InformerMachine.Command.List>(fallback)
+        m.onListPage(page(pod("a", "4")))
+        val serverError = KubeException.Api.fromResponse(500, null)
+        val wait = assertIs<InformerMachine.Command.Wait>(m.onFailure(serverError, InformerMachine.Phase.WATCH))
+        assertIs<InformerMachine.Command.List>(wait.then)
+    }
+
+    @Test
+    fun tableColumnsArePublishedAndChangeTheVersion() {
+        val m = InformerMachine(TableRowIdentity, options, Random(1))
+        m.start()
+        val columns = listOf(TableColumn("Name", "string"))
+        m.onListPage(InformerPage(emptyList(), "1", null, columns))
+        assertEquals(columns, m.snapshot().columns)
+        val before = m.version
+        val wider = columns + TableColumn("Age", "date")
+        assertTrue(m.onWatchEvent(InformerEvent(WatchEvent.Bookmark("2"), wider)))
+        assertTrue(m.version > before)
+        assertEquals(wider, m.snapshot().columns)
+    }
+}

@@ -1,0 +1,184 @@
+package io.github.johnnycube.kubekmp.client.informer
+
+import io.github.johnnycube.kubekmp.client.ListOptions
+import io.github.johnnycube.kubekmp.client.WatchOptions
+import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeObject
+import io.github.johnnycube.kubekmp.core.KubeStatus
+import io.github.johnnycube.kubekmp.core.TransportFailure
+import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
+import io.github.johnnycube.kubekmp.core.WatchEvent
+import io.github.johnnycube.kubekmp.transport.Backoff
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * A hand-written source: lists answer from a queue of scripted results, every watch is a channel the test
+ * pushes into. Records the options of every call.
+ */
+private class FakeSource : InformerSource<KubeObject> {
+    val listCalls = mutableListOf<ListOptions>()
+    val watchCalls = mutableListOf<WatchOptions>()
+    val listResults = ArrayDeque<() -> InformerPage<KubeObject>>()
+    val watches = Channel<Channel<Any>>(Channel.UNLIMITED)
+
+    override suspend fun list(options: ListOptions): InformerPage<KubeObject> {
+        listCalls += options
+        return listResults.removeFirst().invoke()
+    }
+
+    override fun watch(options: WatchOptions): Flow<InformerEvent<KubeObject>> = flow {
+        watchCalls += options
+        val channel = Channel<Any>(Channel.UNLIMITED)
+        watches.send(channel)
+        for (item in channel) {
+            when (item) {
+                is Throwable -> throw item
+                is WatchEvent<*> -> @Suppress("UNCHECKED_CAST") emit(InformerEvent(item as WatchEvent<KubeObject>))
+            }
+        }
+    }
+}
+
+class InformerTest {
+    private val options = InformerOptions(
+        backoff = Backoff(initial = 1.seconds, max = 4.seconds, jitter = 0.0),
+        watchTimeoutSeconds = 300..300,
+    )
+
+    @Test
+    fun listsWatchesAndPublishesConflatedSnapshots() = runTest {
+        val source = FakeSource()
+        source.listResults += { InformerPage(listOf(pod("a", "1")), "10", null) }
+        val snapshots = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch { Informer(source, KubeObjectIdentity, options, Random(1)).snapshots.collect { snapshots += it } }
+        val watch = source.watches.receive()
+        runCurrent()
+        assertEquals(InformerState.Synced, snapshots.last().state)
+        assertEquals(listOf("a"), snapshots.last().items.map { it.name })
+        assertEquals("10", source.watchCalls.single().resourceVersion)
+
+        watch.send(WatchEvent.Added(pod("b", "11")))
+        watch.send(WatchEvent.Modified(pod("a", "12")))
+        runCurrent()
+        assertEquals(listOf("a", "b"), snapshots.last().items.map { it.name })
+        assertEquals("12", snapshots.last().items.first().resourceVersion)
+        assertEquals("12", snapshots.last().resourceVersion)
+        assertEquals(InformerState.Loading, snapshots.first().state)
+        job.cancel()
+    }
+
+    @Test
+    fun reconnectsAfterATransportFailureOnVirtualTime() = runTest {
+        val source = FakeSource()
+        source.listResults += { InformerPage(listOf(pod("a", "1")), "10", null) }
+        val snapshots = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch { Informer(source, KubeObjectIdentity, options, Random(1)).snapshots.collect { snapshots += it } }
+        val first = source.watches.receive()
+        first.send(WatchEvent.Bookmark("15"))
+        first.send(KubeException.Transport(TransportFailure.ConnectionLost))
+        runCurrent()
+        assertIs<InformerState.Reconnecting>(snapshots.last().state)
+        assertTrue(snapshots.last().isStale)
+        assertEquals(1, source.watchCalls.size)
+        testScheduler.advanceTimeBy(999)
+        runCurrent()
+        assertEquals(1, source.watchCalls.size)
+        testScheduler.advanceTimeBy(2)
+        val second = source.watches.receive()
+        assertEquals("15", source.watchCalls.last().resourceVersion)
+        second.send(WatchEvent.Bookmark("16"))
+        runCurrent()
+        assertEquals(InformerState.Synced, snapshots.last().state)
+        assertEquals(1, source.listCalls.size)
+        job.cancel()
+    }
+
+    @Test
+    fun relistsOnGoneInTheStream() = runTest {
+        val source = FakeSource()
+        source.listResults += { InformerPage(listOf(pod("a", "1"), pod("b", "2")), "10", null) }
+        source.listResults += { InformerPage(listOf(pod("b", "3")), "40", null) }
+        val snapshots = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch { Informer(source, KubeObjectIdentity, options, Random(1)).snapshots.collect { snapshots += it } }
+        source.watches.receive().send(KubeException.Api.fromWatchError(KubeStatus(code = 410, reason = "Expired")))
+        source.watches.receive()
+        runCurrent()
+        assertEquals(2, source.listCalls.size)
+        assertEquals(listOf("b"), snapshots.last().items.map { it.name })
+        assertEquals("40", source.watchCalls.last().resourceVersion)
+        job.cancel()
+    }
+
+    @Test
+    fun completesAfterUnauthenticated() = runTest {
+        val source = FakeSource()
+        source.listResults += { throw KubeException.Unauthenticated(UnauthenticatedReason.LOGIN_REQUIRED, "login") }
+        val all = Informer(source, KubeObjectIdentity, options, Random(1)).snapshots.toList()
+        assertIs<InformerState.Unauthenticated>(all.last().state)
+    }
+
+    @Test
+    fun forbiddenRetriesAfterTheParkedDelay() = runTest {
+        val source = FakeSource()
+        source.listResults += { throw KubeException.Api.fromResponse(403, null) }
+        source.listResults += { InformerPage(listOf(pod("a", "1")), "10", null) }
+        val snapshots = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch { Informer(source, KubeObjectIdentity, options, Random(1)).snapshots.collect { snapshots += it } }
+        runCurrent()
+        assertIs<InformerState.Forbidden>(snapshots.last().state)
+        testScheduler.advanceTimeBy(61.seconds)
+        source.watches.receive()
+        runCurrent()
+        assertEquals(InformerState.Synced, snapshots.last().state)
+        job.cancel()
+    }
+
+    @Test
+    fun aSlowCollectorGetsTheLatestSnapshotNotABacklog() = runTest {
+        val source = FakeSource()
+        source.listResults += { InformerPage(emptyList(), "1", null) }
+        val gate = CompletableDeferred<Unit>()
+        val seen = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch {
+            Informer(source, KubeObjectIdentity, options, Random(1)).snapshots.collect {
+                seen += it
+                if (it.state == InformerState.Synced && seen.size == 2) gate.await()
+            }
+        }
+        val watch = source.watches.receive()
+        runCurrent()
+        repeat(100) { watch.send(WatchEvent.Added(pod("p$it", "${it + 2}"))) }
+        runCurrent()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(seen.size <= 4, "got ${seen.size} snapshots")
+        assertEquals(100, seen.last().items.size)
+        job.cancel()
+    }
+
+    @Test
+    fun theFirstSnapshotIsLoadingAndCancellingStopsAllCalls() = runTest {
+        val source = FakeSource()
+        source.listResults += { InformerPage(emptyList(), "1", null) }
+        val informer = Informer(source, KubeObjectIdentity, options, Random(1))
+        assertEquals(InformerState.Loading, informer.snapshots.first().state)
+        advanceUntilIdle()
+        assertEquals(0, source.listCalls.size)
+        assertEquals(0, source.watchCalls.size)
+    }
+}
