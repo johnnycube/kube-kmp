@@ -333,7 +333,9 @@ public class FakeKubeClient(
         try {
             for (item in watch.channel) {
                 when (item) {
-                    is FakeWatch.Holder -> @Suppress("UNCHECKED_CAST") emit(item.value as E)
+                    is FakeWatch.Holder ->
+                        @Suppress("UNCHECKED_CAST")
+                        emit(item.value as E)
                     is Throwable -> throw item
                 }
             }

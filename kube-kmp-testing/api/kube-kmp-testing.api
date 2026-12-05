@@ -1,0 +1,82 @@
+public final class io/github/johnnycube/kubekmp/testing/FakeCall {
+	public fun <init> (Lio/github/johnnycube/kubekmp/testing/Verb;Ljava/lang/String;Ljava/lang/Object;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/testing/Verb;Ljava/lang/String;Ljava/lang/Object;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lio/github/johnnycube/kubekmp/testing/Verb;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/Object;
+	public final fun copy (Lio/github/johnnycube/kubekmp/testing/Verb;Ljava/lang/String;Ljava/lang/Object;)Lio/github/johnnycube/kubekmp/testing/FakeCall;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/testing/FakeCall;Lio/github/johnnycube/kubekmp/testing/Verb;Ljava/lang/String;Ljava/lang/Object;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/testing/FakeCall;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOptions ()Ljava/lang/Object;
+	public final fun getPath ()Ljava/lang/String;
+	public final fun getVerb ()Lio/github/johnnycube/kubekmp/testing/Verb;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/testing/FakeKubeClient : io/github/johnnycube/kubekmp/client/KubeClient {
+	public fun <init> ()V
+	public fun <init> (Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;Lio/github/johnnycube/kubekmp/client/ServerVersion;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;Lio/github/johnnycube/kubekmp/client/ServerVersion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun awaitTableWatch (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun awaitTableWatch$default (Lio/github/johnnycube/kubekmp/testing/FakeKubeClient;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun awaitWatch (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun awaitWatch$default (Lio/github/johnnycube/kubekmp/testing/FakeKubeClient;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun close ()V
+	public fun create (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun delete (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun deleteCollection (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun discovery (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun failNext (Lio/github/johnnycube/kubekmp/testing/Verb;Ljava/lang/Throwable;)V
+	public fun get (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/GetOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getCalls ()Ljava/util/List;
+	public final fun getDiscoveryIndex ()Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;
+	public final fun getOpenedWatches ()Ljava/util/List;
+	public fun getRaw (Lio/github/johnnycube/kubekmp/client/RawGet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getResourceVersion ()Ljava/lang/String;
+	public final fun getVersion ()Lio/github/johnnycube/kubekmp/client/ServerVersion;
+	public fun list (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun listTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/TableOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun objects (Lio/github/johnnycube/kubekmp/core/GroupVersionResource;)Ljava/util/List;
+	public fun patch (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun put (Lio/github/johnnycube/kubekmp/core/GroupVersionResource;[Lio/github/johnnycube/kubekmp/core/KubeObject;)V
+	public fun serverVersion (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setDiscoveryIndex (Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;)V
+	public final fun setRaw (Ljava/lang/String;Lio/github/johnnycube/kubekmp/client/RawResponse;)V
+	public final fun setTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeTable;)V
+	public final fun setVersion (Lio/github/johnnycube/kubekmp/client/ServerVersion;)V
+	public fun update (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun watch (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;)Lkotlinx/coroutines/flow/Flow;
+	public fun watchTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;Lio/github/johnnycube/kubekmp/client/TableOptions;)Lkotlinx/coroutines/flow/Flow;
+}
+
+public final class io/github/johnnycube/kubekmp/testing/FakeWatch {
+	public final fun close ()V
+	public final fun fail (Ljava/lang/Throwable;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getOptions ()Lio/github/johnnycube/kubekmp/client/WatchOptions;
+	public final fun getTable ()Z
+	public final fun getTarget ()Lio/github/johnnycube/kubekmp/core/CollectionRef;
+	public final fun isActive ()Z
+	public final fun send (Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun sendError (Lio/github/johnnycube/kubekmp/core/KubeStatus;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/testing/Verb : java/lang/Enum {
+	public static final field CREATE Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field DELETE Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field DELETE_COLLECTION Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field DISCOVERY Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field GET Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field GET_RAW Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field LIST Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field LIST_TABLE Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field PATCH Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field SERVER_VERSION Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field UPDATE Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field WATCH Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field WATCH_TABLE Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/testing/Verb;
+}
+

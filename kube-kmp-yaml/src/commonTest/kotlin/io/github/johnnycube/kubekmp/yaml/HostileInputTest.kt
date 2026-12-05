@@ -130,7 +130,7 @@ class HostileInputTest {
             "port: !!int $secret\n",
             "a: !$secret 1\n",
             "a: !!$secret 1\n",
-            "%TAG !$secret! tag:example.com,2026:\n--- !${secret}!x 1\n",
+            "%TAG !$secret! tag:example.com,2026:\n--- !$secret!x 1\n",
             "%YAML 1.$secret\n--- 1\n",
             "a: *$secret\n",
             "a: |$secret\n  x\n",

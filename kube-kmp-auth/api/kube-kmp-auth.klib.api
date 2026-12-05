@@ -1,0 +1,611 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.johnnycube:kube-kmp-auth>
+final enum class io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem : kotlin/Enum<io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem> { // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem|null[0]
+    enum entry ALREADY_USED // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.ALREADY_USED|null[0]
+    enum entry EXPIRED // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.EXPIRED|null[0]
+    enum entry ISSUER_MISMATCH // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.ISSUER_MISMATCH|null[0]
+    enum entry ISSUER_MISSING // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.ISSUER_MISSING|null[0]
+    enum entry MALFORMED // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.MALFORMED|null[0]
+    enum entry MISSING_CODE // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.MISSING_CODE|null[0]
+    enum entry REDIRECT_MISMATCH // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.REDIRECT_MISMATCH|null[0]
+    enum entry STATE_MISMATCH // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.STATE_MISMATCH|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem> // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem> // io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem.values|values#static(){}[0]
+}
+
+final enum class io.github.johnnycube.kubekmp.auth.oidc/ConsentReason : kotlin/Enum<io.github.johnnycube.kubekmp.auth.oidc/ConsentReason> { // io.github.johnnycube.kubekmp.auth.oidc/ConsentReason|null[0]
+    enum entry CA_CHANGED // io.github.johnnycube.kubekmp.auth.oidc/ConsentReason.CA_CHANGED|null[0]
+    enum entry NEW_SERVER // io.github.johnnycube.kubekmp.auth.oidc/ConsentReason.NEW_SERVER|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.auth.oidc/ConsentReason.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.auth.oidc/ConsentReason> // io.github.johnnycube.kubekmp.auth.oidc/ConsentReason.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.auth.oidc/ConsentReason // io.github.johnnycube.kubekmp.auth.oidc/ConsentReason.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.auth.oidc/ConsentReason> // io.github.johnnycube.kubekmp.auth.oidc/ConsentReason.values|values#static(){}[0]
+}
+
+final enum class io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem : kotlin/Enum<io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem> { // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem|null[0]
+    enum entry AUDIENCE_MISMATCH // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.AUDIENCE_MISMATCH|null[0]
+    enum entry AUTHORIZED_PARTY_MISMATCH // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.AUTHORIZED_PARTY_MISMATCH|null[0]
+    enum entry EXPIRED // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.EXPIRED|null[0]
+    enum entry IDENTITY_CHANGED // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.IDENTITY_CHANGED|null[0]
+    enum entry ISSUED_IN_FUTURE // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.ISSUED_IN_FUTURE|null[0]
+    enum entry ISSUER_MISMATCH // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.ISSUER_MISMATCH|null[0]
+    enum entry MALFORMED // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.MALFORMED|null[0]
+    enum entry MISSING_EXPIRY // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.MISSING_EXPIRY|null[0]
+    enum entry MISSING_SUBJECT // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.MISSING_SUBJECT|null[0]
+    enum entry NONCE_MISMATCH // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.NONCE_MISMATCH|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem> // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem> // io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem.values|values#static(){}[0]
+}
+
+final enum class io.github.johnnycube.kubekmp.auth.oidc/LoginReason : kotlin/Enum<io.github.johnnycube.kubekmp.auth.oidc/LoginReason> { // io.github.johnnycube.kubekmp.auth.oidc/LoginReason|null[0]
+    enum entry ID_TOKEN_REJECTED // io.github.johnnycube.kubekmp.auth.oidc/LoginReason.ID_TOKEN_REJECTED|null[0]
+    enum entry MISSING_ID_TOKEN // io.github.johnnycube.kubekmp.auth.oidc/LoginReason.MISSING_ID_TOKEN|null[0]
+    enum entry NEEDS_REAUTHENTICATION // io.github.johnnycube.kubekmp.auth.oidc/LoginReason.NEEDS_REAUTHENTICATION|null[0]
+    enum entry NO_REFRESH_TOKEN // io.github.johnnycube.kubekmp.auth.oidc/LoginReason.NO_REFRESH_TOKEN|null[0]
+    enum entry NO_SESSION // io.github.johnnycube.kubekmp.auth.oidc/LoginReason.NO_SESSION|null[0]
+    enum entry REFRESH_REJECTED // io.github.johnnycube.kubekmp.auth.oidc/LoginReason.REFRESH_REJECTED|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.auth.oidc/LoginReason.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.auth.oidc/LoginReason> // io.github.johnnycube.kubekmp.auth.oidc/LoginReason.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.auth.oidc/LoginReason // io.github.johnnycube.kubekmp.auth.oidc/LoginReason.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.auth.oidc/LoginReason> // io.github.johnnycube.kubekmp.auth.oidc/LoginReason.values|values#static(){}[0]
+}
+
+final enum class io.github.johnnycube.kubekmp.auth.oidc/LogoutResult : kotlin/Enum<io.github.johnnycube.kubekmp.auth.oidc/LogoutResult> { // io.github.johnnycube.kubekmp.auth.oidc/LogoutResult|null[0]
+    enum entry NOTHING_TO_REVOKE // io.github.johnnycube.kubekmp.auth.oidc/LogoutResult.NOTHING_TO_REVOKE|null[0]
+    enum entry REVOCATION_FAILED // io.github.johnnycube.kubekmp.auth.oidc/LogoutResult.REVOCATION_FAILED|null[0]
+    enum entry REVOCATION_NOT_SUPPORTED // io.github.johnnycube.kubekmp.auth.oidc/LogoutResult.REVOCATION_NOT_SUPPORTED|null[0]
+    enum entry REVOKED // io.github.johnnycube.kubekmp.auth.oidc/LogoutResult.REVOKED|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.auth.oidc/LogoutResult.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.auth.oidc/LogoutResult> // io.github.johnnycube.kubekmp.auth.oidc/LogoutResult.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.auth.oidc/LogoutResult // io.github.johnnycube.kubekmp.auth.oidc/LogoutResult.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.auth.oidc/LogoutResult> // io.github.johnnycube.kubekmp.auth.oidc/LogoutResult.values|values#static(){}[0]
+}
+
+final enum class io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem : kotlin/Enum<io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem> { // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem|null[0]
+    enum entry INSECURE_ENDPOINT // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem.INSECURE_ENDPOINT|null[0]
+    enum entry ISSUER_MISMATCH // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem.ISSUER_MISMATCH|null[0]
+    enum entry MISSING_AUTHORIZATION_ENDPOINT // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem.MISSING_AUTHORIZATION_ENDPOINT|null[0]
+    enum entry MISSING_TOKEN_ENDPOINT // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem.MISSING_TOKEN_ENDPOINT|null[0]
+    enum entry S256_NOT_SUPPORTED // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem.S256_NOT_SUPPORTED|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem> // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem> // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem.values|values#static(){}[0]
+}
+
+final enum class io.github.johnnycube.kubekmp.auth.oidc/RefusalReason : kotlin/Enum<io.github.johnnycube.kubekmp.auth.oidc/RefusalReason> { // io.github.johnnycube.kubekmp.auth.oidc/RefusalReason|null[0]
+    enum entry CA_NOT_VERIFIED // io.github.johnnycube.kubekmp.auth.oidc/RefusalReason.CA_NOT_VERIFIED|null[0]
+    enum entry NOT_HTTPS // io.github.johnnycube.kubekmp.auth.oidc/RefusalReason.NOT_HTTPS|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.auth.oidc/RefusalReason.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.auth.oidc/RefusalReason> // io.github.johnnycube.kubekmp.auth.oidc/RefusalReason.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.auth.oidc/RefusalReason // io.github.johnnycube.kubekmp.auth.oidc/RefusalReason.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.auth.oidc/RefusalReason> // io.github.johnnycube.kubekmp.auth.oidc/RefusalReason.values|values#static(){}[0]
+}
+
+final enum class io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint : kotlin/Enum<io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint> { // io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint|null[0]
+    enum entry ACCESS_TOKEN // io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint.ACCESS_TOKEN|null[0]
+    enum entry REFRESH_TOKEN // io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint.REFRESH_TOKEN|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint> // io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint // io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint> // io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint.values|values#static(){}[0]
+}
+
+abstract fun interface io.github.johnnycube.kubekmp.auth.oidc/EpochClock { // io.github.johnnycube.kubekmp.auth.oidc/EpochClock|null[0]
+    abstract fun nowEpochSeconds(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/EpochClock.nowEpochSeconds|nowEpochSeconds(){}[0]
+}
+
+abstract fun interface io.github.johnnycube.kubekmp.auth.oidc/TokenEndpoint { // io.github.johnnycube.kubekmp.auth.oidc/TokenEndpoint|null[0]
+    abstract suspend fun refresh(io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity, io.github.johnnycube.kubekmp.core/Secret): io.github.johnnycube.kubekmp.auth.oidc/RefreshResult // io.github.johnnycube.kubekmp.auth.oidc/TokenEndpoint.refresh|refresh(io.github.johnnycube.kubekmp.auth.oidc.OidcIdentity;io.github.johnnycube.kubekmp.core.Secret){}[0]
+}
+
+abstract fun interface io.github.johnnycube.kubekmp.auth.oidc/TokenRevocation { // io.github.johnnycube.kubekmp.auth.oidc/TokenRevocation|null[0]
+    abstract suspend fun revoke(io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity, io.github.johnnycube.kubekmp.core/Secret, io.github.johnnycube.kubekmp.auth.oidc/TokenTypeHint): io.github.johnnycube.kubekmp.auth.oidc/RevocationResult // io.github.johnnycube.kubekmp.auth.oidc/TokenRevocation.revoke|revoke(io.github.johnnycube.kubekmp.auth.oidc.OidcIdentity;io.github.johnnycube.kubekmp.core.Secret;io.github.johnnycube.kubekmp.auth.oidc.TokenTypeHint){}[0]
+}
+
+abstract interface io.github.johnnycube.kubekmp.auth.oidc/TokenStore { // io.github.johnnycube.kubekmp.auth.oidc/TokenStore|null[0]
+    abstract suspend fun clear(kotlin/String) // io.github.johnnycube.kubekmp.auth.oidc/TokenStore.clear|clear(kotlin.String){}[0]
+    abstract suspend fun load(kotlin/String): io.github.johnnycube.kubekmp.auth.oidc/TokenSet? // io.github.johnnycube.kubekmp.auth.oidc/TokenStore.load|load(kotlin.String){}[0]
+    abstract suspend fun save(kotlin/String, io.github.johnnycube.kubekmp.auth.oidc/TokenSet) // io.github.johnnycube.kubekmp.auth.oidc/TokenStore.save|save(kotlin.String;io.github.johnnycube.kubekmp.auth.oidc.TokenSet){}[0]
+}
+
+sealed interface io.github.johnnycube.kubekmp.auth.oidc/CallbackResult { // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult|null[0]
+    final class ProviderError : io.github.johnnycube.kubekmp.auth.oidc/CallbackResult { // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError|null[0]
+        constructor <init>(kotlin/String, kotlin/String?) // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.<init>|<init>(kotlin.String;kotlin.String?){}[0]
+
+        final val description // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.description|{}description[0]
+            final fun <get-description>(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.description.<get-description>|<get-description>(){}[0]
+        final val error // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.error|{}error[0]
+            final fun <get-error>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.error.<get-error>|<get-error>(){}[0]
+
+        final fun component1(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.component1|component1(){}[0]
+        final fun component2(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin/String? = ...): io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.copy|copy(kotlin.String;kotlin.String?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.ProviderError.toString|toString(){}[0]
+    }
+
+    final class Rejected : io.github.johnnycube.kubekmp.auth.oidc/CallbackResult { // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Rejected|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem) // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Rejected.<init>|<init>(io.github.johnnycube.kubekmp.auth.oidc.CallbackProblem){}[0]
+
+        final val problem // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Rejected.problem|{}problem[0]
+            final fun <get-problem>(): io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Rejected.problem.<get-problem>|<get-problem>(){}[0]
+
+        final fun component1(): io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Rejected.component1|component1(){}[0]
+        final fun copy(io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem = ...): io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Rejected // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Rejected.copy|copy(io.github.johnnycube.kubekmp.auth.oidc.CallbackProblem){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Rejected.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Rejected.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Rejected.toString|toString(){}[0]
+    }
+
+    final class Success : io.github.johnnycube.kubekmp.auth.oidc/CallbackResult { // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/Secret, io.github.johnnycube.kubekmp.core/Secret, kotlin/String) // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.<init>|<init>(io.github.johnnycube.kubekmp.core.Secret;io.github.johnnycube.kubekmp.core.Secret;kotlin.String){}[0]
+
+        final val code // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.code|{}code[0]
+            final fun <get-code>(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.code.<get-code>|<get-code>(){}[0]
+        final val codeVerifier // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.codeVerifier|{}codeVerifier[0]
+            final fun <get-codeVerifier>(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.codeVerifier.<get-codeVerifier>|<get-codeVerifier>(){}[0]
+        final val redirectUri // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.redirectUri|{}redirectUri[0]
+            final fun <get-redirectUri>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.redirectUri.<get-redirectUri>|<get-redirectUri>(){}[0]
+
+        final fun component1(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.component1|component1(){}[0]
+        final fun component2(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.component2|component2(){}[0]
+        final fun component3(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.component3|component3(){}[0]
+        final fun copy(io.github.johnnycube.kubekmp.core/Secret = ..., io.github.johnnycube.kubekmp.core/Secret = ..., kotlin/String = ...): io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.copy|copy(io.github.johnnycube.kubekmp.core.Secret;io.github.johnnycube.kubekmp.core.Secret;kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/CallbackResult.Success.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.johnnycube.kubekmp.auth.oidc/RefreshResult { // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult|null[0]
+    final class InvalidGrant : io.github.johnnycube.kubekmp.auth.oidc/RefreshResult { // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.InvalidGrant|null[0]
+        constructor <init>(kotlin/String?) // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.InvalidGrant.<init>|<init>(kotlin.String?){}[0]
+
+        final val description // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.InvalidGrant.description|{}description[0]
+            final fun <get-description>(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.InvalidGrant.description.<get-description>|<get-description>(){}[0]
+
+        final fun component1(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.InvalidGrant.component1|component1(){}[0]
+        final fun copy(kotlin/String? = ...): io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.InvalidGrant // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.InvalidGrant.copy|copy(kotlin.String?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.InvalidGrant.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.InvalidGrant.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.InvalidGrant.toString|toString(){}[0]
+    }
+
+    final class Success : io.github.johnnycube.kubekmp.auth.oidc/RefreshResult { // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.Success|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.auth.oidc/TokenResponse) // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.Success.<init>|<init>(io.github.johnnycube.kubekmp.auth.oidc.TokenResponse){}[0]
+
+        final val tokens // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.Success.tokens|{}tokens[0]
+            final fun <get-tokens>(): io.github.johnnycube.kubekmp.auth.oidc/TokenResponse // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.Success.tokens.<get-tokens>|<get-tokens>(){}[0]
+
+        final fun component1(): io.github.johnnycube.kubekmp.auth.oidc/TokenResponse // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.Success.component1|component1(){}[0]
+        final fun copy(io.github.johnnycube.kubekmp.auth.oidc/TokenResponse = ...): io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.Success // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.Success.copy|copy(io.github.johnnycube.kubekmp.auth.oidc.TokenResponse){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.Success.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.Success.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.Success.toString|toString(){}[0]
+    }
+
+    final class TransientFailure : io.github.johnnycube.kubekmp.auth.oidc/RefreshResult { // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.TransientFailure|null[0]
+        constructor <init>(kotlin/Throwable?) // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.TransientFailure.<init>|<init>(kotlin.Throwable?){}[0]
+
+        final val cause // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.TransientFailure.cause|{}cause[0]
+            final fun <get-cause>(): kotlin/Throwable? // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.TransientFailure.cause.<get-cause>|<get-cause>(){}[0]
+
+        final fun component1(): kotlin/Throwable? // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.TransientFailure.component1|component1(){}[0]
+        final fun copy(kotlin/Throwable? = ...): io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.TransientFailure // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.TransientFailure.copy|copy(kotlin.Throwable?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.TransientFailure.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.TransientFailure.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/RefreshResult.TransientFailure.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.johnnycube.kubekmp.auth.oidc/RevocationResult { // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult|null[0]
+    final class Failed : io.github.johnnycube.kubekmp.auth.oidc/RevocationResult { // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Failed|null[0]
+        constructor <init>(kotlin/Throwable?) // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Failed.<init>|<init>(kotlin.Throwable?){}[0]
+
+        final val cause // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Failed.cause|{}cause[0]
+            final fun <get-cause>(): kotlin/Throwable? // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Failed.cause.<get-cause>|<get-cause>(){}[0]
+
+        final fun component1(): kotlin/Throwable? // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Failed.component1|component1(){}[0]
+        final fun copy(kotlin/Throwable? = ...): io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Failed // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Failed.copy|copy(kotlin.Throwable?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Failed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Failed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Failed.toString|toString(){}[0]
+    }
+
+    final object NotSupported : io.github.johnnycube.kubekmp.auth.oidc/RevocationResult { // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.NotSupported|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.NotSupported.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.NotSupported.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.NotSupported.toString|toString(){}[0]
+    }
+
+    final object Revoked : io.github.johnnycube.kubekmp.auth.oidc/RevocationResult { // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Revoked|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Revoked.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Revoked.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/RevocationResult.Revoked.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.johnnycube.kubekmp.auth.oidc/ServerBinding { // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding|null[0]
+    final class Allowed : io.github.johnnycube.kubekmp.auth.oidc/ServerBinding { // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Allowed|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList?) // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Allowed.<init>|<init>(io.github.johnnycube.kubekmp.auth.oidc.ServerAllowList?){}[0]
+
+        final val updatedList // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Allowed.updatedList|{}updatedList[0]
+            final fun <get-updatedList>(): io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList? // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Allowed.updatedList.<get-updatedList>|<get-updatedList>(){}[0]
+
+        final fun component1(): io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList? // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Allowed.component1|component1(){}[0]
+        final fun copy(io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList? = ...): io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Allowed // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Allowed.copy|copy(io.github.johnnycube.kubekmp.auth.oidc.ServerAllowList?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Allowed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Allowed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Allowed.toString|toString(){}[0]
+    }
+
+    final class ConsentRequired : io.github.johnnycube.kubekmp.auth.oidc/ServerBinding { // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/ServerOrigin, io.github.johnnycube.kubekmp.auth.oidc/ConsentReason, kotlin/Int) // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.<init>|<init>(io.github.johnnycube.kubekmp.core.ServerOrigin;io.github.johnnycube.kubekmp.auth.oidc.ConsentReason;kotlin.Int){}[0]
+
+        final val allowedServerCount // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.allowedServerCount|{}allowedServerCount[0]
+            final fun <get-allowedServerCount>(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.allowedServerCount.<get-allowedServerCount>|<get-allowedServerCount>(){}[0]
+        final val reason // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.reason|{}reason[0]
+            final fun <get-reason>(): io.github.johnnycube.kubekmp.auth.oidc/ConsentReason // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.reason.<get-reason>|<get-reason>(){}[0]
+        final val server // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.server|{}server[0]
+            final fun <get-server>(): io.github.johnnycube.kubekmp.core/ServerOrigin // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.server.<get-server>|<get-server>(){}[0]
+
+        final fun component1(): io.github.johnnycube.kubekmp.core/ServerOrigin // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.component1|component1(){}[0]
+        final fun component2(): io.github.johnnycube.kubekmp.auth.oidc/ConsentReason // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.component2|component2(){}[0]
+        final fun component3(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.component3|component3(){}[0]
+        final fun copy(io.github.johnnycube.kubekmp.core/ServerOrigin = ..., io.github.johnnycube.kubekmp.auth.oidc/ConsentReason = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.copy|copy(io.github.johnnycube.kubekmp.core.ServerOrigin;io.github.johnnycube.kubekmp.auth.oidc.ConsentReason;kotlin.Int){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.ConsentRequired.toString|toString(){}[0]
+    }
+
+    final class Refused : io.github.johnnycube.kubekmp.auth.oidc/ServerBinding { // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Refused|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.auth.oidc/RefusalReason) // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Refused.<init>|<init>(io.github.johnnycube.kubekmp.auth.oidc.RefusalReason){}[0]
+
+        final val reason // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Refused.reason|{}reason[0]
+            final fun <get-reason>(): io.github.johnnycube.kubekmp.auth.oidc/RefusalReason // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Refused.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): io.github.johnnycube.kubekmp.auth.oidc/RefusalReason // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Refused.component1|component1(){}[0]
+        final fun copy(io.github.johnnycube.kubekmp.auth.oidc/RefusalReason = ...): io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Refused // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Refused.copy|copy(io.github.johnnycube.kubekmp.auth.oidc.RefusalReason){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Refused.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Refused.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/ServerBinding.Refused.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.johnnycube.kubekmp.auth.oidc/SessionResult { // io.github.johnnycube.kubekmp.auth.oidc/SessionResult|null[0]
+    final class LoginRequired : io.github.johnnycube.kubekmp.auth.oidc/SessionResult { // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.LoginRequired|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.auth.oidc/LoginReason) // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.LoginRequired.<init>|<init>(io.github.johnnycube.kubekmp.auth.oidc.LoginReason){}[0]
+
+        final val reason // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.LoginRequired.reason|{}reason[0]
+            final fun <get-reason>(): io.github.johnnycube.kubekmp.auth.oidc/LoginReason // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.LoginRequired.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): io.github.johnnycube.kubekmp.auth.oidc/LoginReason // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.LoginRequired.component1|component1(){}[0]
+        final fun copy(io.github.johnnycube.kubekmp.auth.oidc/LoginReason = ...): io.github.johnnycube.kubekmp.auth.oidc/SessionResult.LoginRequired // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.LoginRequired.copy|copy(io.github.johnnycube.kubekmp.auth.oidc.LoginReason){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.LoginRequired.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.LoginRequired.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.LoginRequired.toString|toString(){}[0]
+    }
+
+    final class Unavailable : io.github.johnnycube.kubekmp.auth.oidc/SessionResult { // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Unavailable|null[0]
+        constructor <init>(kotlin/Throwable?) // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Unavailable.<init>|<init>(kotlin.Throwable?){}[0]
+
+        final val cause // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Unavailable.cause|{}cause[0]
+            final fun <get-cause>(): kotlin/Throwable? // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Unavailable.cause.<get-cause>|<get-cause>(){}[0]
+
+        final fun component1(): kotlin/Throwable? // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Unavailable.component1|component1(){}[0]
+        final fun copy(kotlin/Throwable? = ...): io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Unavailable // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Unavailable.copy|copy(kotlin.Throwable?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Unavailable.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Unavailable.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Unavailable.toString|toString(){}[0]
+    }
+
+    final class Valid : io.github.johnnycube.kubekmp.auth.oidc/SessionResult { // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Valid|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/Secret) // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Valid.<init>|<init>(io.github.johnnycube.kubekmp.core.Secret){}[0]
+
+        final val bearerToken // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Valid.bearerToken|{}bearerToken[0]
+            final fun <get-bearerToken>(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Valid.bearerToken.<get-bearerToken>|<get-bearerToken>(){}[0]
+
+        final fun component1(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Valid.component1|component1(){}[0]
+        final fun copy(io.github.johnnycube.kubekmp.core/Secret = ...): io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Valid // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Valid.copy|copy(io.github.johnnycube.kubekmp.core.Secret){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Valid.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Valid.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.Valid.toString|toString(){}[0]
+    }
+
+    final object RejectedByServer : io.github.johnnycube.kubekmp.auth.oidc/SessionResult { // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.RejectedByServer|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.RejectedByServer.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.RejectedByServer.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/SessionResult.RejectedByServer.toString|toString(){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims { // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims|null[0]
+    final val audience // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.audience|{}audience[0]
+        final fun <get-audience>(): kotlin.collections/List<kotlin/String> // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.audience.<get-audience>|<get-audience>(){}[0]
+    final val authorizedParty // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.authorizedParty|{}authorizedParty[0]
+        final fun <get-authorizedParty>(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.authorizedParty.<get-authorizedParty>|<get-authorizedParty>(){}[0]
+    final val email // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.email|{}email[0]
+        final fun <get-email>(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.email.<get-email>|<get-email>(){}[0]
+    final val expiresAt // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.expiresAt|{}expiresAt[0]
+        final fun <get-expiresAt>(): kotlin/Long? // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.expiresAt.<get-expiresAt>|<get-expiresAt>(){}[0]
+    final val issuedAt // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.issuedAt|{}issuedAt[0]
+        final fun <get-issuedAt>(): kotlin/Long? // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.issuedAt.<get-issuedAt>|<get-issuedAt>(){}[0]
+    final val issuer // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.issuer|{}issuer[0]
+        final fun <get-issuer>(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.issuer.<get-issuer>|<get-issuer>(){}[0]
+    final val nonce // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.nonce|{}nonce[0]
+        final fun <get-nonce>(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.nonce.<get-nonce>|<get-nonce>(){}[0]
+    final val preferredUsername // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.preferredUsername|{}preferredUsername[0]
+        final fun <get-preferredUsername>(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.preferredUsername.<get-preferredUsername>|<get-preferredUsername>(){}[0]
+    final val subject // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.subject|{}subject[0]
+        final fun <get-subject>(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.subject.<get-subject>|<get-subject>(){}[0]
+
+    final fun sameIdentityAs(io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.sameIdentityAs|sameIdentityAs(io.github.johnnycube.kubekmp.auth.oidc.IdTokenClaims){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.toString|toString(){}[0]
+    final fun validate(kotlin/String, kotlin/String, io.github.johnnycube.kubekmp.core/Secret?, kotlin/Long, kotlin/Long = ...): io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem? // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.validate|validate(kotlin.String;kotlin.String;io.github.johnnycube.kubekmp.core.Secret?;kotlin.Long;kotlin.Long){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.Companion|null[0]
+        final const val DEFAULT_SKEW_SECONDS // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.Companion.DEFAULT_SKEW_SECONDS|{}DEFAULT_SKEW_SECONDS[0]
+            final fun <get-DEFAULT_SKEW_SECONDS>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.Companion.DEFAULT_SKEW_SECONDS.<get-DEFAULT_SKEW_SECONDS>|<get-DEFAULT_SKEW_SECONDS>(){}[0]
+
+        final fun decode(io.github.johnnycube.kubekmp.core/Secret): io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims? // io.github.johnnycube.kubekmp.auth.oidc/IdTokenClaims.Companion.decode|decode(io.github.johnnycube.kubekmp.core.Secret){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity { // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin.collections/Set<kotlin/String>, kotlin/String? = ...) // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.<init>|<init>(kotlin.String;kotlin.String;kotlin.collections.Set<kotlin.String>;kotlin.String?){}[0]
+
+    final val canonicalIssuer // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.canonicalIssuer|{}canonicalIssuer[0]
+        final fun <get-canonicalIssuer>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.canonicalIssuer.<get-canonicalIssuer>|<get-canonicalIssuer>(){}[0]
+    final val clientId // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.clientId|{}clientId[0]
+        final fun <get-clientId>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.clientId.<get-clientId>|<get-clientId>(){}[0]
+    final val importedSessionId // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.importedSessionId|{}importedSessionId[0]
+        final fun <get-importedSessionId>(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.importedSessionId.<get-importedSessionId>|<get-importedSessionId>(){}[0]
+    final val isImported // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.isImported|{}isImported[0]
+        final fun <get-isImported>(): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.isImported.<get-isImported>|<get-isImported>(){}[0]
+    final val issuer // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.issuer|{}issuer[0]
+        final fun <get-issuer>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.issuer.<get-issuer>|<get-issuer>(){}[0]
+    final val key // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.key|{}key[0]
+        final fun <get-key>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.key.<get-key>|<get-key>(){}[0]
+    final val scopes // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.scopes|{}scopes[0]
+        final fun <get-scopes>(): kotlin.collections/Set<kotlin/String> // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.scopes.<get-scopes>|<get-scopes>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.hashCode|hashCode(){}[0]
+    final fun imported(kotlin/String): io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.imported|imported(kotlin.String){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager { // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager|null[0]
+    final val identity // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.identity|{}identity[0]
+        final fun <get-identity>(): io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.identity.<get-identity>|<get-identity>(){}[0]
+
+    final suspend fun bearerToken(): io.github.johnnycube.kubekmp.auth.oidc/SessionResult // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.bearerToken|bearerToken(){}[0]
+    final suspend fun logout(): io.github.johnnycube.kubekmp.auth.oidc/LogoutResult // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.logout|logout(){}[0]
+    final suspend fun onUnauthorized(io.github.johnnycube.kubekmp.core/Secret): io.github.johnnycube.kubekmp.auth.oidc/SessionResult // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.onUnauthorized|onUnauthorized(io.github.johnnycube.kubekmp.core.Secret){}[0]
+    final suspend fun storeLogin(io.github.johnnycube.kubekmp.auth.oidc/TokenSet) // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.storeLogin|storeLogin(io.github.johnnycube.kubekmp.auth.oidc.TokenSet){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.Companion|null[0]
+        final const val MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.Companion.MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS|{}MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS[0]
+            final fun <get-MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.Companion.MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS.<get-MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS>|<get-MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS>(){}[0]
+        final const val REFRESH_COOLDOWN_SECONDS // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.Companion.REFRESH_COOLDOWN_SECONDS|{}REFRESH_COOLDOWN_SECONDS[0]
+            final fun <get-REFRESH_COOLDOWN_SECONDS>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager.Companion.REFRESH_COOLDOWN_SECONDS.<get-REFRESH_COOLDOWN_SECONDS>|<get-REFRESH_COOLDOWN_SECONDS>(){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/OidcSessionRegistry { // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionRegistry|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.auth.oidc/TokenStore, io.github.johnnycube.kubekmp.auth.oidc/TokenEndpoint, io.github.johnnycube.kubekmp.auth.oidc/EpochClock, kotlinx.coroutines/CoroutineScope, io.github.johnnycube.kubekmp.auth.oidc/TokenRevocation? = ..., kotlin.time/Duration = ...) // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionRegistry.<init>|<init>(io.github.johnnycube.kubekmp.auth.oidc.TokenStore;io.github.johnnycube.kubekmp.auth.oidc.TokenEndpoint;io.github.johnnycube.kubekmp.auth.oidc.EpochClock;kotlinx.coroutines.CoroutineScope;io.github.johnnycube.kubekmp.auth.oidc.TokenRevocation?;kotlin.time.Duration){}[0]
+
+    final fun session(io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity): io.github.johnnycube.kubekmp.auth.oidc/OidcSessionManager // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionRegistry.session|session(io.github.johnnycube.kubekmp.auth.oidc.OidcIdentity){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionRegistry.Companion|null[0]
+        final val DEFAULT_REFRESH_TIMEOUT // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionRegistry.Companion.DEFAULT_REFRESH_TIMEOUT|{}DEFAULT_REFRESH_TIMEOUT[0]
+            final fun <get-DEFAULT_REFRESH_TIMEOUT>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.auth.oidc/OidcSessionRegistry.Companion.DEFAULT_REFRESH_TIMEOUT.<get-DEFAULT_REFRESH_TIMEOUT>|<get-DEFAULT_REFRESH_TIMEOUT>(){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization { // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization|null[0]
+    final val createdAtEpochSeconds // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.createdAtEpochSeconds|{}createdAtEpochSeconds[0]
+        final fun <get-createdAtEpochSeconds>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.createdAtEpochSeconds.<get-createdAtEpochSeconds>|<get-createdAtEpochSeconds>(){}[0]
+    final val identity // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.identity|{}identity[0]
+        final fun <get-identity>(): io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.identity.<get-identity>|<get-identity>(){}[0]
+    final val nonce // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.nonce|{}nonce[0]
+        final fun <get-nonce>(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.nonce.<get-nonce>|<get-nonce>(){}[0]
+    final val pkce // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.pkce|{}pkce[0]
+        final fun <get-pkce>(): io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.pkce.<get-pkce>|<get-pkce>(){}[0]
+    final val redirectUri // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.redirectUri|{}redirectUri[0]
+        final fun <get-redirectUri>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.redirectUri.<get-redirectUri>|<get-redirectUri>(){}[0]
+    final val state // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.state|{}state[0]
+        final fun <get-state>(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.state.<get-state>|<get-state>(){}[0]
+    final val ttlSeconds // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.ttlSeconds|{}ttlSeconds[0]
+        final fun <get-ttlSeconds>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.ttlSeconds.<get-ttlSeconds>|<get-ttlSeconds>(){}[0]
+
+    final fun authorizationUrl(kotlin/String, kotlin.collections/Map<kotlin/String, kotlin/String> = ...): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.authorizationUrl|authorizationUrl(kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.toString|toString(){}[0]
+    final fun validateCallback(kotlin/String, kotlin/Long, kotlin/Boolean = ...): io.github.johnnycube.kubekmp.auth.oidc/CallbackResult // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.validateCallback|validateCallback(kotlin.String;kotlin.Long;kotlin.Boolean){}[0]
+    final fun validateIdToken(io.github.johnnycube.kubekmp.core/Secret, kotlin/Long): io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem? // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.validateIdToken|validateIdToken(io.github.johnnycube.kubekmp.core.Secret;kotlin.Long){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.Companion|null[0]
+        final const val MAX_TTL_SECONDS // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.Companion.MAX_TTL_SECONDS|{}MAX_TTL_SECONDS[0]
+            final fun <get-MAX_TTL_SECONDS>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.Companion.MAX_TTL_SECONDS.<get-MAX_TTL_SECONDS>|<get-MAX_TTL_SECONDS>(){}[0]
+
+        final fun create(io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity, kotlin/String, io.github.johnnycube.kubekmp.crypto/SecureRandomBytes, io.github.johnnycube.kubekmp.crypto/Sha256, kotlin/Long, kotlin/Long = ...): io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization // io.github.johnnycube.kubekmp.auth.oidc/PendingAuthorization.Companion.create|create(io.github.johnnycube.kubekmp.auth.oidc.OidcIdentity;kotlin.String;io.github.johnnycube.kubekmp.crypto.SecureRandomBytes;io.github.johnnycube.kubekmp.crypto.Sha256;kotlin.Long;kotlin.Long){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge { // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.core/Secret, kotlin/String) // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.<init>|<init>(io.github.johnnycube.kubekmp.core.Secret;kotlin.String){}[0]
+
+    final val challenge // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.challenge|{}challenge[0]
+        final fun <get-challenge>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.challenge.<get-challenge>|<get-challenge>(){}[0]
+    final val method // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.method|{}method[0]
+        final fun <get-method>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.method.<get-method>|<get-method>(){}[0]
+    final val verifier // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.verifier|{}verifier[0]
+        final fun <get-verifier>(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.verifier.<get-verifier>|<get-verifier>(){}[0]
+
+    final fun component1(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.component1|component1(){}[0]
+    final fun component2(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.component2|component2(){}[0]
+    final fun copy(io.github.johnnycube.kubekmp.core/Secret = ..., kotlin/String = ...): io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.copy|copy(io.github.johnnycube.kubekmp.core.Secret;kotlin.String){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata { // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata|null[0]
+    final val authorizationEndpoint // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.authorizationEndpoint|{}authorizationEndpoint[0]
+        final fun <get-authorizationEndpoint>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.authorizationEndpoint.<get-authorizationEndpoint>|<get-authorizationEndpoint>(){}[0]
+    final val issuer // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.issuer|{}issuer[0]
+        final fun <get-issuer>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.issuer.<get-issuer>|<get-issuer>(){}[0]
+    final val issuerParameterSupported // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.issuerParameterSupported|{}issuerParameterSupported[0]
+        final fun <get-issuerParameterSupported>(): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.issuerParameterSupported.<get-issuerParameterSupported>|<get-issuerParameterSupported>(){}[0]
+    final val revocationEndpoint // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.revocationEndpoint|{}revocationEndpoint[0]
+        final fun <get-revocationEndpoint>(): kotlin/String? // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.revocationEndpoint.<get-revocationEndpoint>|<get-revocationEndpoint>(){}[0]
+    final val tokenEndpoint // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.tokenEndpoint|{}tokenEndpoint[0]
+        final fun <get-tokenEndpoint>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.tokenEndpoint.<get-tokenEndpoint>|<get-tokenEndpoint>(){}[0]
+    final val tokenEndpointAuthMethodsSupported // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.tokenEndpointAuthMethodsSupported|{}tokenEndpointAuthMethodsSupported[0]
+        final fun <get-tokenEndpointAuthMethodsSupported>(): kotlin.collections/List<kotlin/String>? // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.tokenEndpointAuthMethodsSupported.<get-tokenEndpointAuthMethodsSupported>|<get-tokenEndpointAuthMethodsSupported>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.toString|toString(){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.Companion|null[0]
+        final fun discoveryUrl(kotlin/String): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.Companion.discoveryUrl|discoveryUrl(kotlin.String){}[0]
+        final fun fromJson(kotlinx.serialization.json/JsonObject, io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity): io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.Companion.fromJson|fromJson(kotlinx.serialization.json.JsonObject;io.github.johnnycube.kubekmp.auth.oidc.OidcIdentity){}[0]
+        final fun issuerMatches(kotlin/String, kotlin/String?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadata.Companion.issuerMatches|issuerMatches(kotlin.String;kotlin.String?){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataException : kotlin/IllegalArgumentException { // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataException|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem) // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataException.<init>|<init>(io.github.johnnycube.kubekmp.auth.oidc.ProviderMetadataProblem){}[0]
+
+    final val problem // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataException.problem|{}problem[0]
+        final fun <get-problem>(): io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataProblem // io.github.johnnycube.kubekmp.auth.oidc/ProviderMetadataException.problem.<get-problem>|<get-problem>(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList { // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList|null[0]
+    constructor <init>(kotlin/String, kotlin.collections/Collection<io.github.johnnycube.kubekmp.core/ServerOrigin> = ...) // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.<init>|<init>(kotlin.String;kotlin.collections.Collection<io.github.johnnycube.kubekmp.core.ServerOrigin>){}[0]
+
+    final val identityKey // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.identityKey|{}identityKey[0]
+        final fun <get-identityKey>(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.identityKey.<get-identityKey>|<get-identityKey>(){}[0]
+    final val servers // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.servers|{}servers[0]
+        final fun <get-servers>(): kotlin.collections/List<io.github.johnnycube.kubekmp.core/ServerOrigin> // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.servers.<get-servers>|<get-servers>(){}[0]
+
+    final fun allow(io.github.johnnycube.kubekmp.core/ServerOrigin): io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.allow|allow(io.github.johnnycube.kubekmp.core.ServerOrigin){}[0]
+    final fun check(io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity, io.github.johnnycube.kubekmp.core/ServerOrigin): io.github.johnnycube.kubekmp.auth.oidc/ServerBinding // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.check|check(io.github.johnnycube.kubekmp.auth.oidc.OidcIdentity;io.github.johnnycube.kubekmp.core.ServerOrigin){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.hashCode|hashCode(){}[0]
+    final fun remove(io.github.johnnycube.kubekmp.core/ServerOrigin): io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.remove|remove(io.github.johnnycube.kubekmp.core.ServerOrigin){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/ServerAllowList.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/TokenEndpointTimeoutException : kotlin/Exception { // io.github.johnnycube.kubekmp.auth.oidc/TokenEndpointTimeoutException|null[0]
+    constructor <init>(kotlin.time/Duration) // io.github.johnnycube.kubekmp.auth.oidc/TokenEndpointTimeoutException.<init>|<init>(kotlin.time.Duration){}[0]
+
+    final val timeout // io.github.johnnycube.kubekmp.auth.oidc/TokenEndpointTimeoutException.timeout|{}timeout[0]
+        final fun <get-timeout>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.auth.oidc/TokenEndpointTimeoutException.timeout.<get-timeout>|<get-timeout>(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/TokenResponse { // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.core/Secret?, io.github.johnnycube.kubekmp.core/Secret?, io.github.johnnycube.kubekmp.core/Secret? = ..., kotlin/Long? = ...) // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.<init>|<init>(io.github.johnnycube.kubekmp.core.Secret?;io.github.johnnycube.kubekmp.core.Secret?;io.github.johnnycube.kubekmp.core.Secret?;kotlin.Long?){}[0]
+
+    final val accessToken // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.accessToken|{}accessToken[0]
+        final fun <get-accessToken>(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.accessToken.<get-accessToken>|<get-accessToken>(){}[0]
+    final val expiresInSeconds // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.expiresInSeconds|{}expiresInSeconds[0]
+        final fun <get-expiresInSeconds>(): kotlin/Long? // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.expiresInSeconds.<get-expiresInSeconds>|<get-expiresInSeconds>(){}[0]
+    final val idToken // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.idToken|{}idToken[0]
+        final fun <get-idToken>(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.idToken.<get-idToken>|<get-idToken>(){}[0]
+    final val refreshToken // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.refreshToken|{}refreshToken[0]
+        final fun <get-refreshToken>(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.refreshToken.<get-refreshToken>|<get-refreshToken>(){}[0]
+
+    final fun component1(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.component1|component1(){}[0]
+    final fun component2(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.component2|component2(){}[0]
+    final fun component3(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.component3|component3(){}[0]
+    final fun component4(): kotlin/Long? // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.component4|component4(){}[0]
+    final fun copy(io.github.johnnycube.kubekmp.core/Secret? = ..., io.github.johnnycube.kubekmp.core/Secret? = ..., io.github.johnnycube.kubekmp.core/Secret? = ..., kotlin/Long? = ...): io.github.johnnycube.kubekmp.auth.oidc/TokenResponse // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.copy|copy(io.github.johnnycube.kubekmp.core.Secret?;io.github.johnnycube.kubekmp.core.Secret?;io.github.johnnycube.kubekmp.core.Secret?;kotlin.Long?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/TokenResponse.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.auth.oidc/TokenSet { // io.github.johnnycube.kubekmp.auth.oidc/TokenSet|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.core/Secret?, io.github.johnnycube.kubekmp.core/Secret?, kotlin/Long, kotlin/Long, io.github.johnnycube.kubekmp.core/Secret? = ..., kotlin/Boolean = ...) // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.<init>|<init>(io.github.johnnycube.kubekmp.core.Secret?;io.github.johnnycube.kubekmp.core.Secret?;kotlin.Long;kotlin.Long;io.github.johnnycube.kubekmp.core.Secret?;kotlin.Boolean){}[0]
+
+    final val accessToken // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.accessToken|{}accessToken[0]
+        final fun <get-accessToken>(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.accessToken.<get-accessToken>|<get-accessToken>(){}[0]
+    final val expiresAtEpochSeconds // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.expiresAtEpochSeconds|{}expiresAtEpochSeconds[0]
+        final fun <get-expiresAtEpochSeconds>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.expiresAtEpochSeconds.<get-expiresAtEpochSeconds>|<get-expiresAtEpochSeconds>(){}[0]
+    final val idToken // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.idToken|{}idToken[0]
+        final fun <get-idToken>(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.idToken.<get-idToken>|<get-idToken>(){}[0]
+    final val needsReauthentication // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.needsReauthentication|{}needsReauthentication[0]
+        final fun <get-needsReauthentication>(): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.needsReauthentication.<get-needsReauthentication>|<get-needsReauthentication>(){}[0]
+    final val obtainedAtEpochSeconds // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.obtainedAtEpochSeconds|{}obtainedAtEpochSeconds[0]
+        final fun <get-obtainedAtEpochSeconds>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.obtainedAtEpochSeconds.<get-obtainedAtEpochSeconds>|<get-obtainedAtEpochSeconds>(){}[0]
+    final val refreshToken // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.refreshToken|{}refreshToken[0]
+        final fun <get-refreshToken>(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.refreshToken.<get-refreshToken>|<get-refreshToken>(){}[0]
+
+    final fun component1(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.component1|component1(){}[0]
+    final fun component2(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.component3|component3(){}[0]
+    final fun component4(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.component4|component4(){}[0]
+    final fun component5(): io.github.johnnycube.kubekmp.core/Secret? // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.component5|component5(){}[0]
+    final fun component6(): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.component6|component6(){}[0]
+    final fun copy(io.github.johnnycube.kubekmp.core/Secret? = ..., io.github.johnnycube.kubekmp.core/Secret? = ..., kotlin/Long = ..., kotlin/Long = ..., io.github.johnnycube.kubekmp.core/Secret? = ..., kotlin/Boolean = ...): io.github.johnnycube.kubekmp.auth.oidc/TokenSet // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.copy|copy(io.github.johnnycube.kubekmp.core.Secret?;io.github.johnnycube.kubekmp.core.Secret?;kotlin.Long;kotlin.Long;io.github.johnnycube.kubekmp.core.Secret?;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.toString|toString(){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.Companion|null[0]
+        final fun fromResponse(io.github.johnnycube.kubekmp.auth.oidc/TokenResponse, kotlin/Long): io.github.johnnycube.kubekmp.auth.oidc/TokenSet // io.github.johnnycube.kubekmp.auth.oidc/TokenSet.Companion.fromResponse|fromResponse(io.github.johnnycube.kubekmp.auth.oidc.TokenResponse;kotlin.Long){}[0]
+    }
+}
+
+final object io.github.johnnycube.kubekmp.auth.oidc/AuthorizationRequest { // io.github.johnnycube.kubekmp.auth.oidc/AuthorizationRequest|null[0]
+    final val RESERVED_PARAMETERS // io.github.johnnycube.kubekmp.auth.oidc/AuthorizationRequest.RESERVED_PARAMETERS|{}RESERVED_PARAMETERS[0]
+        final fun <get-RESERVED_PARAMETERS>(): kotlin.collections/Set<kotlin/String> // io.github.johnnycube.kubekmp.auth.oidc/AuthorizationRequest.RESERVED_PARAMETERS.<get-RESERVED_PARAMETERS>|<get-RESERVED_PARAMETERS>(){}[0]
+
+    final fun buildUrl(kotlin/String, io.github.johnnycube.kubekmp.auth.oidc/OidcIdentity, kotlin/String, io.github.johnnycube.kubekmp.core/Secret, io.github.johnnycube.kubekmp.core/Secret, io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge, kotlin.collections/Map<kotlin/String, kotlin/String> = ...): kotlin/String // io.github.johnnycube.kubekmp.auth.oidc/AuthorizationRequest.buildUrl|buildUrl(kotlin.String;io.github.johnnycube.kubekmp.auth.oidc.OidcIdentity;kotlin.String;io.github.johnnycube.kubekmp.core.Secret;io.github.johnnycube.kubekmp.core.Secret;io.github.johnnycube.kubekmp.auth.oidc.PkceChallenge;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.auth.oidc/Pkce { // io.github.johnnycube.kubekmp.auth.oidc/Pkce|null[0]
+    final fun create(io.github.johnnycube.kubekmp.crypto/SecureRandomBytes, io.github.johnnycube.kubekmp.crypto/Sha256): io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge // io.github.johnnycube.kubekmp.auth.oidc/Pkce.create|create(io.github.johnnycube.kubekmp.crypto.SecureRandomBytes;io.github.johnnycube.kubekmp.crypto.Sha256){}[0]
+    final fun fromVerifier(io.github.johnnycube.kubekmp.core/Secret, io.github.johnnycube.kubekmp.crypto/Sha256): io.github.johnnycube.kubekmp.auth.oidc/PkceChallenge // io.github.johnnycube.kubekmp.auth.oidc/Pkce.fromVerifier|fromVerifier(io.github.johnnycube.kubekmp.core.Secret;io.github.johnnycube.kubekmp.crypto.Sha256){}[0]
+    final fun randomToken(io.github.johnnycube.kubekmp.crypto/SecureRandomBytes, kotlin/Int = ...): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.auth.oidc/Pkce.randomToken|randomToken(io.github.johnnycube.kubekmp.crypto.SecureRandomBytes;kotlin.Int){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.auth.oidc/TokenExpiry { // io.github.johnnycube.kubekmp.auth.oidc/TokenExpiry|null[0]
+    final const val MAX_LIFETIME_SECONDS // io.github.johnnycube.kubekmp.auth.oidc/TokenExpiry.MAX_LIFETIME_SECONDS|{}MAX_LIFETIME_SECONDS[0]
+        final fun <get-MAX_LIFETIME_SECONDS>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/TokenExpiry.MAX_LIFETIME_SECONDS.<get-MAX_LIFETIME_SECONDS>|<get-MAX_LIFETIME_SECONDS>(){}[0]
+    final const val MAX_REFRESH_SKEW_SECONDS // io.github.johnnycube.kubekmp.auth.oidc/TokenExpiry.MAX_REFRESH_SKEW_SECONDS|{}MAX_REFRESH_SKEW_SECONDS[0]
+        final fun <get-MAX_REFRESH_SKEW_SECONDS>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/TokenExpiry.MAX_REFRESH_SKEW_SECONDS.<get-MAX_REFRESH_SKEW_SECONDS>|<get-MAX_REFRESH_SKEW_SECONDS>(){}[0]
+    final const val MIN_LIFETIME_SECONDS // io.github.johnnycube.kubekmp.auth.oidc/TokenExpiry.MIN_LIFETIME_SECONDS|{}MIN_LIFETIME_SECONDS[0]
+        final fun <get-MIN_LIFETIME_SECONDS>(): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/TokenExpiry.MIN_LIFETIME_SECONDS.<get-MIN_LIFETIME_SECONDS>|<get-MIN_LIFETIME_SECONDS>(){}[0]
+
+    final fun expiresAt(kotlin/Long?, kotlin/Long?, kotlin/Long): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/TokenExpiry.expiresAt|expiresAt(kotlin.Long?;kotlin.Long?;kotlin.Long){}[0]
+    final fun refreshSkew(io.github.johnnycube.kubekmp.auth.oidc/TokenSet): kotlin/Long // io.github.johnnycube.kubekmp.auth.oidc/TokenExpiry.refreshSkew|refreshSkew(io.github.johnnycube.kubekmp.auth.oidc.TokenSet){}[0]
+}

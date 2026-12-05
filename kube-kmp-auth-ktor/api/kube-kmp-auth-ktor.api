@@ -1,0 +1,256 @@
+public final class io/github/johnnycube/kubekmp/auth/http/ClientAuthentication : java/lang/Enum {
+	public static final field AUTO Lio/github/johnnycube/kubekmp/auth/http/ClientAuthentication;
+	public static final field CLIENT_SECRET_BASIC Lio/github/johnnycube/kubekmp/auth/http/ClientAuthentication;
+	public static final field CLIENT_SECRET_POST Lio/github/johnnycube/kubekmp/auth/http/ClientAuthentication;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/http/ClientAuthentication;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/http/ClientAuthentication;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/KtorOidcClient : io/github/johnnycube/kubekmp/auth/oidc/TokenEndpoint, io/github/johnnycube/kubekmp/auth/oidc/TokenRevocation {
+	public fun <init> (Lio/github/johnnycube/kubekmp/transport/EnginePool;Lio/github/johnnycube/kubekmp/auth/http/OidcClientSettingsProvider;Lio/github/johnnycube/kubekmp/auth/http/OidcHttpConfig;Lio/github/johnnycube/kubekmp/auth/http/OidcHttpListener;Lkotlin/time/TimeSource;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/transport/EnginePool;Lio/github/johnnycube/kubekmp/auth/http/OidcClientSettingsProvider;Lio/github/johnnycube/kubekmp/auth/http/OidcHttpConfig;Lio/github/johnnycube/kubekmp/auth/http/OidcHttpListener;Lkotlin/time/TimeSource;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun discover (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun exchangeCode (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadata;Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Success;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun forgetMetadata (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun refresh (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/core/Secret;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun revoke (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/auth/oidc/TokenTypeHint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/LoggedInIdentity {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun getDisplayName ()Ljava/lang/String;
+	public final fun getEmail ()Ljava/lang/String;
+	public final fun getIdentity ()Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;
+	public final fun getIssuer ()Ljava/lang/String;
+	public final fun getPreferredUsername ()Ljava/lang/String;
+	public final fun getSubject ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/http/LoginResult {
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/LoginResult$CallbackRejected : io/github/johnnycube/kubekmp/auth/http/LoginResult {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;)V
+	public final fun component1 ()Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public final fun copy (Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$CallbackRejected;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/http/LoginResult$CallbackRejected;Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$CallbackRejected;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProblem ()Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/LoginResult$IdTokenRejected : io/github/johnnycube/kubekmp/auth/http/LoginResult {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;)V
+	public final fun component1 ()Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public final fun copy (Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$IdTokenRejected;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/http/LoginResult$IdTokenRejected;Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$IdTokenRejected;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProblem ()Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/LoginResult$ProviderError : io/github/johnnycube/kubekmp/auth/http/LoginResult {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$ProviderError;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/http/LoginResult$ProviderError;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$ProviderError;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getError ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/LoginResult$Success : io/github/johnnycube/kubekmp/auth/http/LoginResult {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/http/LoggedInIdentity;)V
+	public final fun getLoggedIn ()Lio/github/johnnycube/kubekmp/auth/http/LoggedInIdentity;
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/http/LoopbackPort {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/http/LoopbackPort$Companion;
+	public abstract fun getNumber ()I
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/LoopbackPort$Companion {
+	public final fun getKUBELOGIN ()Ljava/util/List;
+	public final fun getKUBELOGIN_PRIMARY ()Lio/github/johnnycube/kubekmp/auth/http/LoopbackPort;
+	public final fun getKUBELOGIN_SECONDARY ()Lio/github/johnnycube/kubekmp/auth/http/LoopbackPort;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/LoopbackPort$Ephemeral : io/github/johnnycube/kubekmp/auth/http/LoopbackPort {
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/auth/http/LoopbackPort$Ephemeral;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getNumber ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/LoopbackPort$Fixed : io/github/johnnycube/kubekmp/auth/http/LoopbackPort {
+	public fun <init> (I)V
+	public final fun component1 ()I
+	public final fun copy (I)Lio/github/johnnycube/kubekmp/auth/http/LoopbackPort$Fixed;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/http/LoopbackPort$Fixed;IILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/LoopbackPort$Fixed;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getNumber ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/LoopbackRedirectReceiver : io/github/johnnycube/kubekmp/auth/http/RedirectReceiver {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/http/LoopbackRedirectReceiver$Companion;
+	public static final field MAX_HEAD_BYTES I
+	public fun awaitCallback (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun close ()V
+	public final fun getPort ()I
+	public fun getRedirectUri ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/LoopbackRedirectReceiver$Companion {
+	public final fun bind-HG0u8IE (Ljava/util/List;J)Lio/github/johnnycube/kubekmp/auth/http/LoopbackRedirectReceiver;
+	public static synthetic fun bind-HG0u8IE$default (Lio/github/johnnycube/kubekmp/auth/http/LoopbackRedirectReceiver$Companion;Ljava/util/List;JILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/LoopbackRedirectReceiver;
+	public final fun factory-HG0u8IE (Ljava/util/List;J)Lio/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory;
+	public static synthetic fun factory-HG0u8IE$default (Lio/github/johnnycube/kubekmp/auth/http/LoopbackRedirectReceiver$Companion;Ljava/util/List;JILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory;
+	public final fun getDEFAULT_TIMEOUT-UwyO8pc ()J
+	public final fun getREAD_TIMEOUT-UwyO8pc ()J
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/OidcClientSettings {
+	public fun <init> ()V
+	public fun <init> (Lio/github/johnnycube/kubekmp/transport/TlsTrust;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/auth/http/ClientAuthentication;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/transport/TlsTrust;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/auth/http/ClientAuthentication;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getClientAuthentication ()Lio/github/johnnycube/kubekmp/auth/http/ClientAuthentication;
+	public final fun getClientSecret ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public final fun getTrust ()Lio/github/johnnycube/kubekmp/transport/TlsTrust;
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/http/OidcClientSettingsProvider {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/http/OidcClientSettingsProvider$Companion;
+	public abstract fun settingsFor (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/OidcClientSettingsProvider$Companion {
+	public final fun getPUBLIC_CLIENTS ()Lio/github/johnnycube/kubekmp/auth/http/OidcClientSettingsProvider;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/OidcCredentialSource : io/github/johnnycube/kubekmp/transport/CredentialSource {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/OidcSessionManager;Lio/github/johnnycube/kubekmp/core/ServerOrigin;Lio/github/johnnycube/kubekmp/auth/http/ServerAllowListStore;)V
+	public fun credentials (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun onUnauthorized (Lio/github/johnnycube/kubekmp/transport/Credentials;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/OidcHttpConfig {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/http/OidcHttpConfig$Companion;
+	public static final field DEFAULT_MAX_BODY_BYTES J
+	public fun <init> ()V
+	public synthetic fun <init> (JLio/github/johnnycube/kubekmp/transport/Timeouts;JJLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JLio/github/johnnycube/kubekmp/transport/Timeouts;JJLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-UwyO8pc ()J
+	public final fun component2 ()Lio/github/johnnycube/kubekmp/transport/Timeouts;
+	public final fun component3 ()J
+	public final fun component4-UwyO8pc ()J
+	public final fun component5 ()Ljava/lang/String;
+	public final fun copy-jBbl2E0 (JLio/github/johnnycube/kubekmp/transport/Timeouts;JJLjava/lang/String;)Lio/github/johnnycube/kubekmp/auth/http/OidcHttpConfig;
+	public static synthetic fun copy-jBbl2E0$default (Lio/github/johnnycube/kubekmp/auth/http/OidcHttpConfig;JLio/github/johnnycube/kubekmp/transport/Timeouts;JJLjava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/OidcHttpConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEngineTimeouts ()Lio/github/johnnycube/kubekmp/transport/Timeouts;
+	public final fun getMaxBodyBytes ()J
+	public final fun getMetadataMaxAge-UwyO8pc ()J
+	public final fun getRequestTimeout-UwyO8pc ()J
+	public final fun getUserAgent ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/OidcHttpConfig$Companion {
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/OidcHttpEvent {
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/auth/http/OidcOperation;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;JLjava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getElapsed-UwyO8pc ()J
+	public final fun getHost ()Ljava/lang/String;
+	public final fun getOperation ()Lio/github/johnnycube/kubekmp/auth/http/OidcOperation;
+	public final fun getPath ()Ljava/lang/String;
+	public final fun getProblem ()Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public final fun getRequestHeaders ()Ljava/util/List;
+	public final fun getStatus ()Ljava/lang/Integer;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/OidcHttpException : java/lang/Exception {
+	public final fun getErrorDescription ()Ljava/lang/String;
+	public final fun getMetadataProblem ()Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem;
+	public final fun getOauthError ()Ljava/lang/String;
+	public final fun getOperation ()Lio/github/johnnycube/kubekmp/auth/http/OidcOperation;
+	public final fun getProblem ()Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public final fun getStatus ()Ljava/lang/Integer;
+	public final fun getTransportFailure ()Lio/github/johnnycube/kubekmp/core/TransportFailure;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/http/OidcHttpListener {
+	public abstract fun onEvent (Lio/github/johnnycube/kubekmp/auth/http/OidcHttpEvent;)V
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/OidcHttpProblem : java/lang/Enum {
+	public static final field HTTP_STATUS Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public static final field MALFORMED_RESPONSE Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public static final field METADATA_REJECTED Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public static final field OAUTH_ERROR Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public static final field REDIRECT_REFUSED Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public static final field RESPONSE_TOO_LARGE Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public static final field TIMEOUT Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public static final field TRANSPORT Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/http/OidcHttpProblem;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/OidcLoginFlow {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/http/KtorOidcClient;Lio/github/johnnycube/kubekmp/auth/oidc/OidcSessionRegistry;Lio/github/johnnycube/kubekmp/crypto/SecureRandomBytes;Lio/github/johnnycube/kubekmp/crypto/Sha256;Lio/github/johnnycube/kubekmp/auth/oidc/EpochClock;)V
+	public final fun login (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory;Lkotlin/jvm/functions/Function2;Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun login$default (Lio/github/johnnycube/kubekmp/auth/http/OidcLoginFlow;Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory;Lkotlin/jvm/functions/Function2;Ljava/util/Map;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/OidcOperation : java/lang/Enum {
+	public static final field CODE_EXCHANGE Lio/github/johnnycube/kubekmp/auth/http/OidcOperation;
+	public static final field DISCOVERY Lio/github/johnnycube/kubekmp/auth/http/OidcOperation;
+	public static final field REFRESH Lio/github/johnnycube/kubekmp/auth/http/OidcOperation;
+	public static final field REVOCATION Lio/github/johnnycube/kubekmp/auth/http/OidcOperation;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/http/OidcOperation;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/http/OidcOperation;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/RedirectPortUnavailableException : java/lang/Exception {
+	public fun <init> (Ljava/util/List;)V
+	public final fun getPorts ()Ljava/util/List;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/http/RedirectReceiver : java/lang/AutoCloseable {
+	public abstract fun awaitCallback (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun close ()V
+	public abstract fun getRedirectUri ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory {
+	public abstract fun open (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/RedirectTimeoutException : java/lang/Exception {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getTimeout-UwyO8pc ()J
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/http/ServerAllowListStore {
+	public abstract fun load (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun save (Lio/github/johnnycube/kubekmp/auth/oidc/ServerAllowList;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+

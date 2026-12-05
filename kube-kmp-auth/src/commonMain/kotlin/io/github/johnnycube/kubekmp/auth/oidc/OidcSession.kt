@@ -185,8 +185,11 @@ public class OidcSessionManager internal constructor(
         val idToken = current.idToken
         when {
             idToken != null && idToken != rejectedToken ->
-                if (now < current.expiresAtEpochSeconds - TokenExpiry.refreshSkew(current)) SessionResult.Valid(idToken)
-                else refresh(current, fallback = idToken)
+                if (now < current.expiresAtEpochSeconds - TokenExpiry.refreshSkew(current)) {
+                    SessionResult.Valid(idToken)
+                } else {
+                    refresh(current, fallback = idToken)
+                }
             idToken != null && now - current.obtainedAtEpochSeconds < MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS ->
                 SessionResult.RejectedByServer
             // The rejected token must not be handed out again, even if the refresh fails.

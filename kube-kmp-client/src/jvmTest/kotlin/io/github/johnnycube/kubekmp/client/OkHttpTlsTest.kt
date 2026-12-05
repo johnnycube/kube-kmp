@@ -38,8 +38,8 @@ import okio.GzipSink
 import okio.buffer
 import java.net.InetAddress
 import java.net.ServerSocket
-import java.security.MessageDigest
 import java.net.Socket
+import java.security.MessageDigest
 import java.security.Principal
 import java.security.PrivateKey
 import java.security.cert.X509Certificate

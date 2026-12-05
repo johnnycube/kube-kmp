@@ -138,8 +138,8 @@ public data class RetryPolicy(
             is KubeException.Api -> failure.isTooManyRequests || (method.idempotent && failure.isRetryable)
             is KubeException.Transport -> when (val kind = failure.failure) {
                 TransportFailure.Unreachable -> true
-                is TransportFailure.Timeout -> kind.phase == TimeoutPhase.CONNECT ||
-                    (method.idempotent && kind.phase != TimeoutPhase.WATCH_IDLE)
+                is TransportFailure.Timeout ->
+                    kind.phase == TimeoutPhase.CONNECT || (method.idempotent && kind.phase != TimeoutPhase.WATCH_IDLE)
                 TransportFailure.ConnectionLost -> method.idempotent
                 else -> false
             }
