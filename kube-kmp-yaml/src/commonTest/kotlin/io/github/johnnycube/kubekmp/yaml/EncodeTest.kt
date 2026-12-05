@@ -140,8 +140,11 @@ class EncodeTest {
     @Test
     fun sortsKeysByCodePoint() {
         val element = JsonObject(listOf("b", "B", "a", "\uFF41", "😀", "_").associateWith { JsonPrimitive(1) })
-        assertEquals(listOf("B", "_", "a", "b", "\uFF41", "😀"), KubeYaml.encode(element, YamlEncodeOptions(sortKeys = true)).lines()
-            .filter { it.isNotEmpty() }.map { it.substringBefore(":") })
+        assertEquals(
+            listOf("B", "_", "a", "b", "\uFF41", "😀"),
+            KubeYaml.encode(element, YamlEncodeOptions(sortKeys = true)).lines()
+                .filter { it.isNotEmpty() }.map { it.substringBefore(":") },
+        )
     }
 
     @Test

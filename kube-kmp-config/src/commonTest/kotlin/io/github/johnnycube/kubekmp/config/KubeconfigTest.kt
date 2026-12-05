@@ -247,7 +247,13 @@ class CredentialPlannerTest {
             eks,
         )
         val aks = exec(
-            "kubelogin", "--server-id", "attacker.example/api", "--tenant-id", "evil.com/../x", "--environment", "AzureStackCloud",
+            "kubelogin",
+            "--server-id",
+            "attacker.example/api",
+            "--tenant-id",
+            "evil.com/../x",
+            "--environment",
+            "AzureStackCloud",
         )
         assertEquals(
             CredentialPlan.UnsupportedUntilCloudLogin(
@@ -268,7 +274,13 @@ class CredentialPlannerTest {
     @Test
     fun reportsUnknownPluginsWithoutTheirSecrets() {
         val plan = exec(
-            "/opt/tsh‮", "kube", "credentials", "--token=s3cr3t", "--client-secret", "s3cr3t", "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.sig",
+            "/opt/tsh‮",
+            "kube",
+            "credentials",
+            "--token=s3cr3t",
+            "--client-secret",
+            "s3cr3t",
+            "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.sig",
             env = mapOf("AWS_SECRET_ACCESS_KEY" to "s3cr3t"),
         )
         assertEquals(

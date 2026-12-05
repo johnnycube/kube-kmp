@@ -48,7 +48,9 @@ private class FakeSource : InformerSource<KubeObject> {
         for (item in channel) {
             when (item) {
                 is Throwable -> throw item
-                is WatchEvent<*> -> @Suppress("UNCHECKED_CAST") emit(InformerEvent(item as WatchEvent<KubeObject>))
+                is WatchEvent<*> ->
+                    @Suppress("UNCHECKED_CAST")
+                    emit(InformerEvent(item as WatchEvent<KubeObject>))
             }
         }
     }

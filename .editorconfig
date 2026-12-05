@@ -12,6 +12,13 @@ indent_size = 4
 max_line_length = 140
 ij_kotlin_allow_trailing_comma = true
 ij_kotlin_allow_trailing_comma_on_call_site = true
+# ktlint (./gradlew ktlintCheck): the IntelliJ IDEA style matches kotlin.code.style=official in gradle.properties.
+ktlint_code_style = intellij_idea
+# Layout choices stay with the author: whether an expression body or a parameter list fits on the signature line,
+# and whether the branches of a when block are separated by blank lines. ktlint checks everything else.
+ktlint_standard_blank-line-between-when-conditions = disabled
+ktlint_standard_class-signature = disabled
+ktlint_standard_function-signature = disabled
 
 [*.{yml,yaml,toml,json}]
 indent_size = 2

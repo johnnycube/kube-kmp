@@ -104,8 +104,11 @@ public data class CollectionRef(
     init {
         val fits = if (resource.namespaced) scope != Scope.Cluster else scope == Scope.Cluster
         if (!fits) {
-            val reason = if (resource.namespaced) "a namespaced resource needs a namespace or AllNamespaces"
-            else "a cluster-scoped resource has no namespace"
+            val reason = if (resource.namespaced) {
+                "a namespaced resource needs a namespace or AllNamespaces"
+            } else {
+                "a cluster-scoped resource has no namespace"
+            }
             throw InvalidPathException(PathComponent.NAMESPACE, reason, scope.toString())
         }
     }

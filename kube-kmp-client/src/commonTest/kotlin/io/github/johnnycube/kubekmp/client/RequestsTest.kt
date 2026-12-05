@@ -216,10 +216,13 @@ class WatchLineFramerTest {
         val framer = WatchLineFramer(maxLineBytes = 64)
         assertEquals(emptyList(), framer.push("""{"a":""".encodeToByteArray()))
         assertEquals(listOf("""{"a":1}""", """{"b":2}"""), framer.push("1}\r\n{\"b\":2}\n\n{\"c\"".encodeToByteArray()))
-        assertEquals("""{"c":3}""", run {
-            framer.push(":3}".encodeToByteArray())
-            framer.finish()
-        })
+        assertEquals(
+            """{"c":3}""",
+            run {
+                framer.push(":3}".encodeToByteArray())
+                framer.finish()
+            },
+        )
         assertNull(framer.finish())
     }
 
