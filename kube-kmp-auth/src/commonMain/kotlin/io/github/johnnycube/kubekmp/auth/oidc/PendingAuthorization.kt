@@ -2,6 +2,8 @@ package io.github.johnnycube.kubekmp.auth.oidc
 
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.WebUrl
+import io.github.johnnycube.kubekmp.crypto.SecureRandomBytes
+import io.github.johnnycube.kubekmp.crypto.Sha256
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 

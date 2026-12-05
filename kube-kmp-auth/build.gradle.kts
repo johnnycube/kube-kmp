@@ -18,6 +18,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":kube-kmp-core"))
+            api(project(":kube-kmp-crypto"))
             api(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
         }

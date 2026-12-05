@@ -21,4 +21,6 @@ include(
     ":kube-kmp-auth",
     ":kube-kmp-config",
     ":kube-kmp-testing",
+    ":kube-kmp-crypto",
+    ":kube-kmp-yaml",
 )

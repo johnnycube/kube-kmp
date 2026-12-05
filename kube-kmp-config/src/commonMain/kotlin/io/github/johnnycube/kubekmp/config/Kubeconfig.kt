@@ -2,10 +2,14 @@ package io.github.johnnycube.kubekmp.config
 
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.WebUrl
+import io.github.johnnycube.kubekmp.yaml.KubeYaml
+import io.github.johnnycube.kubekmp.yaml.YamlDecodeException
+import io.github.johnnycube.kubekmp.yaml.YamlLimits
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -128,8 +132,57 @@ public data class Kubeconfig(
         }
 
         /**
-         * Reads a kubeconfig from its JSON tree. A YAML file is first converted to the same tree by the YAML parser,
-         * which keeps this code independent of the YAML library.
+         * Reads a kubeconfig file as kubectl writes it: YAML, which includes JSON. One document only; a paste of
+         * several files joined by `---` is rejected with [KubeconfigProblem.MULTIPLE_DOCUMENTS], use [fromYamlAll]
+         * for it.
+         *
+         * The YAML is decoded with `KubeYaml` and [YamlLimits.Kubeconfig] (1 MiB, depth 64), with kubectl's scalar
+         * semantics (`insecure-skip-tls-verify: yes` is true) but stricter: a duplicate key such as a second
+         * `server:` is rejected, because the import is a security boundary and kubectl would silently take the last
+         * one. Then [fromJson] applies. Throws [KubeconfigException] whose location is a line and column such as
+         * `line 7, column 5`, never with input text.
+         */
+        public fun fromYaml(text: String): Kubeconfig {
+            val documents = decodeYaml(text).filter { it != JsonNull }
+            if (documents.size > 1) {
+                throw KubeconfigException(KubeconfigProblem.MULTIPLE_DOCUMENTS, null, "found ${documents.size} documents")
+            }
+            return fromJson(documents.singleOrNull() as? JsonObject ?: throw KubeconfigException(KubeconfigProblem.NOT_AN_OBJECT, null))
+        }
+
+        /**
+         * Reads every kubeconfig of a `---` separated paste, as users produce with `cat a.yaml b.yaml`. Empty
+         * documents are skipped. Each file is read and validated on its own; whether and how to combine them is the
+         * import flow's decision, not this parser's. Locations of [KubeconfigException]s from a later document are
+         * prefixed with its number, such as `document 2, users[3]`.
+         */
+        public fun fromYamlAll(text: String): List<Kubeconfig> {
+            val documents = decodeYaml(text).filter { it != JsonNull }
+            return documents.mapIndexed { index, document ->
+                val location = "document ${index + 1}"
+                try {
+                    fromJson(document as? JsonObject ?: throw KubeconfigException(KubeconfigProblem.NOT_AN_OBJECT, location))
+                } catch (e: KubeconfigException) {
+                    if (e.location?.startsWith(location) == true) throw e
+                    throw KubeconfigException(e.problem, listOfNotNull(location, e.location).joinToString(", "), e.detail)
+                }
+            }
+        }
+
+        private fun decodeYaml(text: String): List<JsonElement> = try {
+            KubeYaml.decodeAll(text, YamlLimits.Kubeconfig)
+        } catch (e: YamlDecodeException) {
+            val problem = when (e.kind) {
+                YamlDecodeException.Kind.Limit -> KubeconfigProblem.TOO_LARGE
+                YamlDecodeException.Kind.DuplicateKey -> KubeconfigProblem.DUPLICATE_KEY
+                YamlDecodeException.Kind.Unsupported -> KubeconfigProblem.UNSUPPORTED_YAML
+                YamlDecodeException.Kind.Syntax, YamlDecodeException.Kind.InvalidValue -> KubeconfigProblem.MALFORMED
+            }
+            throw KubeconfigException(problem, if (e.line > 0) "line ${e.line}, column ${e.column}" else null, e.reason)
+        }
+
+        /**
+         * Reads a kubeconfig from its JSON tree, as [fromYaml] and [parseJson] produce it.
          *
          * Entries that lack a name, a server or a cluster reference are skipped and listed in [skippedEntries].
          * Mistyped fields read as absent. Two clusters, users or contexts with the same name are rejected with a
@@ -233,7 +286,7 @@ public data class Kubeconfig(
 
 /** Why a kubeconfig could not be read at all. */
 public enum class KubeconfigProblem {
-    /** Not valid JSON. */
+    /** Not valid JSON or YAML, or a YAML value that contradicts its tag. */
     MALFORMED,
 
     /** The top level is not an object. */
@@ -241,11 +294,30 @@ public enum class KubeconfigProblem {
 
     /** Two clusters, users or contexts share a name. */
     DUPLICATE_NAME,
+
+    /** A YAML mapping has the same key twice, such as two `server` fields in one cluster. */
+    DUPLICATE_KEY,
+
+    /** The YAML exceeds a limit of `YamlLimits.Kubeconfig`: size, nesting, nodes, aliases or documents. */
+    TOO_LARGE,
+
+    /** Well-formed YAML that is not accepted: a custom tag such as `!!python/object`, or a non-scalar key. */
+    UNSUPPORTED_YAML,
+
+    /** [Kubeconfig.fromYaml] got several documents. [Kubeconfig.fromYamlAll] reads them. */
+    MULTIPLE_DOCUMENTS,
 }
 
 /**
- * A kubeconfig could not be read. Carries the [problem] and a [location] such as `users[3]` or `offset 120`,
- * never content: kubeconfigs hold tokens and keys, and exception messages end up in logs and crash reports.
+ * A kubeconfig could not be read. Carries the [problem], a [location] such as `users[3]`, `offset 120` or
+ * `line 7, column 5`, and for YAML errors a [detail] such as "mapping values are not allowed here"; never content:
+ * kubeconfigs hold tokens and keys, and exception messages end up in logs and crash reports. Never has a cause.
  */
-public class KubeconfigException(public val problem: KubeconfigProblem, public val location: String?) :
-    IllegalArgumentException("Kubeconfig rejected: ${problem.name}${location?.let { " at $it" }.orEmpty()}")
+public class KubeconfigException(
+    public val problem: KubeconfigProblem,
+    public val location: String?,
+    /** A fixed description of the problem, such as the YAML decoder's reason. Never contains input text. */
+    public val detail: String? = null,
+) : IllegalArgumentException(
+    "Kubeconfig rejected: ${problem.name}${location?.let { " at $it" }.orEmpty()}${detail?.let { ": $it" }.orEmpty()}",
+)

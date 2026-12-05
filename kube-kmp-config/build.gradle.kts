@@ -18,6 +18,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":kube-kmp-core"))
+            implementation(project(":kube-kmp-yaml"))
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

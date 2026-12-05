@@ -1,13 +1,14 @@
 package io.github.johnnycube.kubekmp.auth.oidc
 
 import io.github.johnnycube.kubekmp.core.Secret
-import java.security.MessageDigest
+import io.github.johnnycube.kubekmp.crypto.PlatformCrypto
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class PkceJvmTest {
-    private val sha256 = Sha256 { MessageDigest.getInstance("SHA-256").digest(it) }
+    private val sha256 = PlatformCrypto.sha256
 
     @Test
     fun matchesTheVectorOfRfc7636AppendixB() {
@@ -22,5 +23,11 @@ class PkceJvmTest {
         assertEquals(43, pkce.verifier.reveal().length)
         assertTrue(pkce.verifier.reveal().all { it.isLetterOrDigit() || it in "-_" })
         assertEquals(43, pkce.challenge.length)
+    }
+
+    @Test
+    fun platformRandomGivesFreshVerifiers() {
+        val random = PlatformCrypto.secureRandom
+        assertNotEquals(Pkce.create(random, sha256).verifier, Pkce.create(random, sha256).verifier)
     }
 }
