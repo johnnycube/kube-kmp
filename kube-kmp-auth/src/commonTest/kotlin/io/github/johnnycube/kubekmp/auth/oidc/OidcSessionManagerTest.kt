@@ -1,107 +1,154 @@
 package io.github.johnnycube.kubekmp.auth.oidc
 
+import io.github.johnnycube.kubekmp.core.Secret
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
-
-private class FakeTokenStore(initial: TokenSet? = null) : TokenStore {
-    var tokens: TokenSet? = initial
-    val saved = mutableListOf<TokenSet>()
-    var clears = 0
-
-    override suspend fun load(identityKey: String): TokenSet? = tokens
-
-    override suspend fun save(identityKey: String, tokens: TokenSet) {
-        this.tokens = tokens
-        saved += tokens
-    }
-
-    override suspend fun clear(identityKey: String) {
-        tokens = null
-        clears++
-    }
-}
-
-/** Answers from a script and records every refresh token it was given. */
-private class FakeTokenEndpoint(private val answers: MutableList<RefreshResult>) : TokenEndpoint {
-    val usedRefreshTokens = mutableListOf<String>()
-
-    override suspend fun refresh(identity: OidcIdentity, refreshToken: String): RefreshResult {
-        usedRefreshTokens += refreshToken
-        // Suspend like a real network call, so waiting callers get a chance to race.
-        yield()
-        return answers.removeAt(0)
-    }
-}
+import kotlin.time.Duration.Companion.seconds
 
 class OidcSessionManagerTest {
-    private val identity = OidcIdentity("https://idp.example", "kubernetes", setOf("openid", "offline_access"))
-    private var now = 1_000L
+    private val identity = OidcIdentity(ISSUER, CLIENT_ID, setOf("openid", "offline_access"))
+    private var now = 1_000_000L
 
-    private fun manager(store: FakeTokenStore, endpoint: FakeTokenEndpoint) =
-        OidcSessionManager(identity, store, endpoint, clock = { now })
+    private val id1 = TestJwt.token(exp = now + 600, marker = "1")
+    private val id2 = TestJwt.token(exp = now + 300, marker = "2")
 
-    private fun endpoint(vararg answers: RefreshResult) = FakeTokenEndpoint(answers.toMutableList())
+    private fun TestScope.registry(
+        store: TokenStore,
+        endpoint: TokenEndpoint,
+        revocation: TokenRevocation? = null,
+        scope: CoroutineScope = backgroundScope,
+    ) = OidcSessionRegistry(store, endpoint, clock = { now }, scope = scope, revocation = revocation)
 
-    @Test
-    fun identityKeyIgnoresScopeOrder() {
-        val other = OidcIdentity("https://idp.example", "kubernetes", setOf("offline_access", "openid"))
-        assertEquals(identity.key, other.key)
-    }
+    private fun TestScope.manager(store: TokenStore, endpoint: TokenEndpoint, revocation: TokenRevocation? = null) =
+        registry(store, endpoint, revocation).session(identity)
+
+    private fun endpoint(vararg answers: () -> RefreshResult) = FakeTokenEndpoint(answers.toMutableList())
+
+    private fun stored(idToken: Secret?, refreshToken: String?, expiresAt: Long, obtainedAt: Long = now - 3_000) =
+        TokenSet(idToken, refreshToken?.let(::Secret), expiresAt, obtainedAt)
 
     @Test
     fun withoutStoredTokensALoginIsRequired() = runTest {
-        val result = manager(FakeTokenStore(), endpoint()).bearerToken()
-        assertEquals(SessionResult.LoginRequired(LoginReason.NO_SESSION), result)
+        assertEquals(SessionResult.LoginRequired(LoginReason.NO_SESSION), manager(FakeTokenStore(), endpoint()).bearerToken())
     }
 
     @Test
     fun freshTokenIsReturnedWithoutRefresh() = runTest {
         val endpoint = endpoint()
-        val store = FakeTokenStore(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now + 600))
-        assertEquals(SessionResult.Valid("id-1"), manager(store, endpoint).bearerToken())
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 600))
+        assertEquals(SessionResult.Valid(id1), manager(store, endpoint).bearerToken())
         assertTrue(endpoint.usedRefreshTokens.isEmpty())
     }
 
     @Test
-    fun refreshesProactivelyInsideTheSkewWindow() = runTest {
-        val endpoint = endpoint(RefreshResult.Success("id-2", "rt-2", expiresInSeconds = 300))
-        val store = FakeTokenStore(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now + 30))
-        assertEquals(SessionResult.Valid("id-2"), manager(store, endpoint).bearerToken())
+    fun refreshesProactivelyInsideTheSkewWindowAndTakesExpiryFromTheIdToken() = runTest {
+        // expires_in says an hour, the ID token says five minutes. The bearer is the ID token, so exp wins.
+        val endpoint = endpoint(success(id2, "rt-2", expiresIn = 3_600))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 30))
+        assertEquals(SessionResult.Valid(id2), manager(store, endpoint).bearerToken())
         assertEquals(listOf("rt-1"), endpoint.usedRefreshTokens)
-        assertEquals(TokenSet("id-2", "rt-2", expiresAtEpochSeconds = now + 300), store.tokens)
+        assertEquals(TokenSet(id2, Secret("rt-2"), expiresAtEpochSeconds = now + 300, obtainedAtEpochSeconds = now), store.tokens)
+    }
+
+    @Test
+    fun aShortLivedTokenIsUsedForHalfItsLifetime() = runTest {
+        // Lifetime 40 s: skew is min(60, 20) = 20 s, so the token is used for 20 s instead of never.
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 40, obtainedAt = now))
+        val endpoint = endpoint()
+        now += 19
+        assertEquals(SessionResult.Valid(id1), manager(store, endpoint).bearerToken())
+        assertTrue(endpoint.usedRefreshTokens.isEmpty())
     }
 
     @Test
     fun concurrentCallersShareOneRefresh() = runTest {
-        val endpoint = endpoint(RefreshResult.Success("id-2", "rt-2", expiresInSeconds = 300))
-        val store = FakeTokenStore(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now - 1))
+        val endpoint = endpoint(success(id2, "rt-2"))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
         val manager = manager(store, endpoint)
 
         val results = List(10) { async { manager.bearerToken() } }.awaitAll()
 
-        assertTrue(results.all { it == SessionResult.Valid("id-2") })
+        assertTrue(results.all { it == SessionResult.Valid(id2) })
         // The rotated refresh token rt-1 was sent exactly once.
         assertEquals(listOf("rt-1"), endpoint.usedRefreshTokens)
     }
 
     @Test
+    fun twoClustersOfOneIdentityShareOneManagerAndOneRefresh() = runTest {
+        val endpoint = endpoint(success(id2, "rt-2"))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
+        val registry = registry(store, endpoint)
+        // The second cluster spells the issuer differently. It is still the same login.
+        val clusterA = registry.session(identity)
+        val clusterB = registry.session(OidcIdentity("https://IDP.example:443/", CLIENT_ID, setOf("offline_access")))
+        assertSame(clusterA, clusterB)
+
+        val results = (List(5) { async { clusterA.bearerToken() } } + List(5) { async { clusterB.bearerToken() } }).awaitAll()
+
+        assertTrue(results.all { it == SessionResult.Valid(id2) })
+        assertEquals(listOf("rt-1"), endpoint.usedRefreshTokens)
+    }
+
+    @Test
+    fun cancellingTheCallerAfterRotationStillPersistsTheRotatedToken() = runTest {
+        val endpoint = endpoint(success(id2, "rt-2"))
+        endpoint.gate = CompletableDeferred()
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
+        val manager = manager(store, endpoint)
+
+        val caller = launch { manager.bearerToken() }
+        // The provider has rotated rt-1 and is about to answer. The caller gives up now.
+        endpoint.entered.await()
+        caller.cancel()
+        endpoint.gate!!.complete(Unit)
+        // The refresh runs in the registry's scope; wait for its save, not for the cancelled caller.
+        store.firstSave.await()
+
+        assertTrue(caller.isCancelled)
+        assertEquals(Secret("rt-2"), store.tokens?.refreshToken)
+        assertEquals(SessionResult.Valid(id2), manager.bearerToken())
+        assertEquals(listOf("rt-1"), endpoint.usedRefreshTokens)
+    }
+
+    @Test
+    fun aFailedSaveKeepsTheRotatedTokenAndSavesItBeforeAnythingElse() = runTest {
+        val endpoint = endpoint(success(id2, "rt-2"))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1)).apply { failingSaves = 1 }
+        val manager = manager(store, endpoint)
+
+        assertFailsWith<IllegalStateException> { manager.bearerToken() }
+        // The store still holds rt-1, which the provider no longer accepts. The next call must not send it.
+        assertEquals(SessionResult.Valid(id2), manager.bearerToken())
+        assertEquals(Secret("rt-2"), store.tokens?.refreshToken)
+        assertEquals(listOf("rt-1"), endpoint.usedRefreshTokens)
+    }
+
+    @Test
     fun keepsTheOldRefreshTokenWhenTheProviderDoesNotRotate() = runTest {
-        val endpoint = endpoint(RefreshResult.Success("id-2", refreshToken = null, expiresInSeconds = 300))
-        val store = FakeTokenStore(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now - 1))
+        val endpoint = endpoint(success(id2, refreshToken = null))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
         manager(store, endpoint).bearerToken()
-        assertEquals("rt-1", store.tokens?.refreshToken)
+        assertEquals(Secret("rt-1"), store.tokens?.refreshToken)
     }
 
     @Test
     fun rejectedRefreshTokenEndsTheSessionOnce() = runTest {
-        val endpoint = endpoint(RefreshResult.InvalidGrant("token revoked"))
-        val store = FakeTokenStore(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now - 1))
+        val endpoint = endpoint({ RefreshResult.InvalidGrant("token revoked") })
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
         val manager = manager(store, endpoint)
 
         assertEquals(SessionResult.LoginRequired(LoginReason.REFRESH_REJECTED), manager.bearerToken())
@@ -113,97 +160,192 @@ class OidcSessionManagerTest {
 
     @Test
     fun transientFailureInsideTheSkewWindowKeepsUsingTheOldToken() = runTest {
-        val endpoint = endpoint(RefreshResult.TransientFailure(null))
-        val store = FakeTokenStore(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now + 30))
-        assertEquals(SessionResult.Valid("id-1"), manager(store, endpoint).bearerToken())
-        assertEquals("rt-1", store.tokens?.refreshToken)
+        val endpoint = endpoint({ RefreshResult.TransientFailure(null) })
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 30))
+        assertEquals(SessionResult.Valid(id1), manager(store, endpoint).bearerToken())
+        assertEquals(Secret("rt-1"), store.tokens?.refreshToken)
     }
 
     @Test
-    fun transientFailureAfterExpiryIsUnavailableAndKeepsTheSession() = runTest {
-        val endpoint = endpoint(RefreshResult.TransientFailure(null))
-        val store = FakeTokenStore(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now - 1))
-        assertTrue(manager(store, endpoint).bearerToken() is SessionResult.Unavailable)
-        assertEquals("rt-1", store.tokens?.refreshToken)
+    fun transientFailureAfterExpiryIsUnavailableAndSharedDuringTheCooldown() = runTest {
+        val failure = IllegalStateException("network down")
+        val endpoint = endpoint({ RefreshResult.TransientFailure(failure) }, success(id2, "rt-2"))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
+        val manager = manager(store, endpoint)
+
+        val results = List(5) { async { manager.bearerToken() } }.awaitAll()
+        assertTrue(results.all { it == SessionResult.Unavailable(failure) })
+        assertEquals(1, endpoint.usedRefreshTokens.size)
         assertEquals(0, store.clears)
+
+        now += OidcSessionManager.REFRESH_COOLDOWN_SECONDS
+        assertEquals(SessionResult.Valid(id2), manager.bearerToken())
+        assertEquals(2, endpoint.usedRefreshTokens.size)
     }
 
     @Test
-    fun refreshWithoutIdTokenStoresRotationAndAsksForReauthorization() = runTest {
-        val endpoint = endpoint(RefreshResult.Success(idToken = null, refreshToken = "rt-2", expiresInSeconds = 300))
-        val store = FakeTokenStore(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now - 1))
+    fun anEndpointExceptionIsATransientFailure() = runTest {
+        val failure = IllegalStateException("connection reset")
+        val endpoint = endpoint({ throw failure })
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
         val result = manager(store, endpoint).bearerToken()
-        assertEquals(SessionResult.LoginRequired(LoginReason.MISSING_ID_TOKEN), result)
-        assertEquals("rt-2", store.tokens?.refreshToken)
+        assertIs<SessionResult.Unavailable>(result)
+        // Coroutines may recover the stack trace into a copy, so compare type and message.
+        assertIs<IllegalStateException>(result.cause)
+        assertEquals("connection reset", result.cause.message)
+        assertEquals(Secret("rt-1"), store.tokens?.refreshToken)
+    }
+
+    @Test
+    fun aHangingEndpointTimesOut() = runTest {
+        val hanging = TokenEndpoint { _, _ -> awaitCancellation() }
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
+        val manager = OidcSessionRegistry(store, hanging, { now }, backgroundScope, refreshTimeout = 5.seconds).session(identity)
+        val result = manager.bearerToken()
+        assertIs<SessionResult.Unavailable>(result)
+        assertIs<TokenEndpointTimeoutException>(result.cause)
+    }
+
+    @Test
+    fun refreshWithoutIdTokenMarksTheSessionAndStopsRefreshing() = runTest {
+        val endpoint = endpoint(success(idToken = null, refreshToken = "rt-2"))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
+        val manager = manager(store, endpoint)
+
+        assertEquals(SessionResult.LoginRequired(LoginReason.MISSING_ID_TOKEN), manager.bearerToken())
+        repeat(5) {
+            now += 60
+            assertEquals(SessionResult.LoginRequired(LoginReason.NEEDS_REAUTHENTICATION), manager.bearerToken())
+            assertEquals(SessionResult.LoginRequired(LoginReason.NEEDS_REAUTHENTICATION), manager.onUnauthorized(id1))
+        }
+        assertEquals(1, endpoint.usedRefreshTokens.size)
+        assertEquals(Secret("rt-2"), store.tokens?.refreshToken)
         assertNull(store.tokens?.idToken)
+        assertTrue(store.tokens!!.needsReauthentication)
+
+        // A new login clears the marker.
+        manager.storeLogin(TokenSet(id2, Secret("rt-3"), now + 300, now))
+        assertEquals(SessionResult.Valid(id2), manager.bearerToken())
+    }
+
+    @Test
+    fun aRefreshedTokenForAnotherSubjectIsNeverUsed() = runTest {
+        val mallory = TestJwt.token(exp = now + 300, sub = "mallory")
+        val endpoint = endpoint(success(mallory, "rt-2"))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
+        val manager = manager(store, endpoint)
+
+        assertEquals(SessionResult.LoginRequired(LoginReason.ID_TOKEN_REJECTED), manager.bearerToken())
+        assertEquals(SessionResult.LoginRequired(LoginReason.NEEDS_REAUTHENTICATION), manager.bearerToken())
+        assertNull(store.tokens?.idToken)
+        assertEquals(1, endpoint.usedRefreshTokens.size)
+    }
+
+    @Test
+    fun aRefreshedTokenForAnotherAudienceOrIssuerIsNeverUsed() = runTest {
+        for (token in listOf(TestJwt.token(exp = now + 300, aud = listOf("other")), TestJwt.token(exp = now + 300, iss = "https://evil"))) {
+            val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
+            assertEquals(
+                SessionResult.LoginRequired(LoginReason.ID_TOKEN_REJECTED),
+                manager(store, endpoint(success(token, "rt-2"))).bearerToken(),
+            )
+        }
     }
 
     @Test
     fun expiredTokenWithoutRefreshTokenNeedsLogin() = runTest {
-        val store = FakeTokenStore(TokenSet("id-1", refreshToken = null, expiresAtEpochSeconds = now - 1))
-        val result = manager(store, endpoint()).bearerToken()
-        assertEquals(SessionResult.LoginRequired(LoginReason.NO_REFRESH_TOKEN), result)
+        val store = FakeTokenStore(stored(id1, refreshToken = null, expiresAt = now - 1))
+        assertEquals(SessionResult.LoginRequired(LoginReason.NO_REFRESH_TOKEN), manager(store, endpoint()).bearerToken())
     }
 
     @Test
     fun unauthorizedTriggersOneRefreshForTheRejectedToken() = runTest {
-        val endpoint = endpoint(RefreshResult.Success("id-2", "rt-2", expiresInSeconds = 300))
-        val store = FakeTokenStore(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now + 600))
+        val endpoint = endpoint(success(id2, "rt-2"))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 600))
         val manager = manager(store, endpoint)
 
-        assertEquals(SessionResult.Valid("id-2"), manager.onUnauthorized("id-1"))
+        assertEquals(SessionResult.Valid(id2), manager.onUnauthorized(id1))
         // A second request that was also rejected with the old token gets the new one for free.
-        assertEquals(SessionResult.Valid("id-2"), manager.onUnauthorized("id-1"))
+        assertEquals(SessionResult.Valid(id2), manager.onUnauthorized(id1))
         assertEquals(listOf("rt-1"), endpoint.usedRefreshTokens)
     }
 
     @Test
-    fun unauthorizedNeverHandsTheRejectedTokenOutAgain() = runTest {
-        val endpoint = endpoint(RefreshResult.TransientFailure(null))
-        val store = FakeTokenStore(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now + 600))
-        assertTrue(manager(store, endpoint).onUnauthorized("id-1") is SessionResult.Unavailable)
+    fun unauthorizedForAFreshlyIssuedTokenIsNotRefreshed() = runTest {
+        val endpoint = endpoint()
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 600, obtainedAt = now - 10))
+        val manager = manager(store, endpoint)
+
+        assertEquals(SessionResult.RejectedByServer, manager.onUnauthorized(id1))
+        assertTrue(endpoint.usedRefreshTokens.isEmpty())
     }
 
     @Test
-    fun loginAndLogoutUpdateTheStore() = runTest {
-        val store = FakeTokenStore()
-        val manager = manager(store, endpoint())
-        manager.storeLogin(TokenSet("id-1", "rt-1", expiresAtEpochSeconds = now + 600))
-        assertEquals(SessionResult.Valid("id-1"), manager.bearerToken())
-        manager.logout()
+    fun unauthorizedNeverHandsTheRejectedTokenOutAgain() = runTest {
+        val endpoint = endpoint({ RefreshResult.TransientFailure(null) })
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 600))
+        assertIs<SessionResult.Unavailable>(manager(store, endpoint).onUnauthorized(id1))
+    }
+
+    @Test
+    fun logoutRevokesTheRefreshToken() = runTest {
+        val revocation = FakeRevocation { RevocationResult.Revoked }
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 600))
+        val manager = manager(store, endpoint(), revocation)
+
+        assertEquals(LogoutResult.REVOKED, manager.logout())
+        assertEquals(listOf("rt-1" to TokenTypeHint.REFRESH_TOKEN), revocation.revoked)
         assertEquals(SessionResult.LoginRequired(LoginReason.NO_SESSION), manager.bearerToken())
     }
-}
 
-class AuthorizationRequestTest {
     @Test
-    fun buildsCodeFlowUrlWithPkce() {
-        val url = AuthorizationRequest.buildUrl(
-            authorizationEndpoint = "https://idp.example/auth",
-            identity = OidcIdentity("https://idp.example", "kube ctl", setOf("openid", "offline_access")),
-            redirectUri = "http://localhost:8000",
-            state = "s1",
-            nonce = "n1",
-            pkce = PkceChallenge("verifier", "challenge"),
-        )
-        assertEquals(
-            "https://idp.example/auth?response_type=code&client_id=kube%20ctl" +
-                "&redirect_uri=http%3A%2F%2Flocalhost%3A8000&scope=offline_access%20openid" +
-                "&state=s1&nonce=n1&code_challenge=challenge&code_challenge_method=S256",
-            url,
-        )
+    fun logoutRemovesTheSessionEvenWhenRevocationFails() = runTest {
+        val revocation = FakeRevocation { throw IllegalStateException("offline") }
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 600))
+        assertEquals(LogoutResult.REVOCATION_FAILED, manager(store, endpoint(), revocation).logout())
+        assertNull(store.tokens)
+
+        val other = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 600))
+        assertEquals(LogoutResult.REVOCATION_NOT_SUPPORTED, manager(other, endpoint()).logout())
+        assertEquals(LogoutResult.NOTHING_TO_REVOKE, manager(FakeTokenStore(), endpoint(), revocation).logout())
     }
 
     @Test
-    fun appendsToAnExistingQuery() {
-        val url = AuthorizationRequest.buildUrl(
-            authorizationEndpoint = "https://idp.example/auth?tenant=a",
-            identity = OidcIdentity("https://idp.example", "c", setOf("openid")),
-            redirectUri = "app:/cb",
-            state = "s",
-            nonce = "n",
-            pkce = PkceChallenge("v", "c"),
+    fun anImportedSessionNeverTouchesTheLoginSession() = runTest {
+        val store = MapTokenStore()
+        val registry = registry(store, endpoint())
+        val imported = identity.imported("import-0123456789abcdef")
+        registry.session(identity).storeLogin(TokenSet(id1, Secret("rt-login"), now + 600, now))
+        registry.session(imported).storeLogin(TokenSet(id2, Secret("rt-imported"), now + 300, now))
+
+        assertEquals(SessionResult.Valid(id1), registry.session(identity).bearerToken())
+        assertEquals(SessionResult.Valid(id2), registry.session(imported).bearerToken())
+    }
+
+    @Test
+    fun noPublicTypeLeaksATokenThroughToString() = runTest {
+        val secret = "s3cr3t"
+        val values = listOf(
+            TokenSet(Secret(secret), Secret(secret), 1, 0, Secret(secret)),
+            SessionResult.Valid(Secret(secret)),
+            RefreshResult.Success(TokenResponse(Secret(secret), Secret(secret), Secret(secret), 1)),
+            PkceChallenge(Secret(secret), "challenge"),
+            CallbackResult.Success(Secret(secret), Secret(secret), "app:/cb"),
         )
-        assertTrue(url.startsWith("https://idp.example/auth?tenant=a&response_type=code"))
+        for (value in values) assertFalse(secret in value.toString(), value::class.simpleName)
+    }
+
+    private class MapTokenStore : TokenStore {
+        val map = mutableMapOf<String, TokenSet>()
+
+        override suspend fun load(identityKey: String): TokenSet? = map[identityKey]
+
+        override suspend fun save(identityKey: String, tokens: TokenSet) {
+            map[identityKey] = tokens
+        }
+
+        override suspend fun clear(identityKey: String) {
+            map.remove(identityKey)
+        }
     }
 }
