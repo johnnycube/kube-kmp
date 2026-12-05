@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assume.assumeTrue
 import java.io.File
 import java.security.MessageDigest
@@ -101,7 +102,18 @@ class LiveConformanceTest {
         assertEquals("pods", index.resolve("po")?.resource?.resource)
         assertEquals("deployments", index.resolve("deploy")?.resource?.resource)
         assertEquals("apps", index.resolve("deployments.apps")?.resource?.group)
-        assertTrue(index.isComplete, "failed: ${index.failedGroupVersions}")
+        assertTrue(index.failedGroupVersions.isEmpty(), "failed: ${index.failedGroupVersions}")
+        // A cluster seconds old still waits for metrics-server, and its aggregated group is stale until the
+        // APIService is available. The index must say so instead of failing, and must become complete.
+        var last = index
+        val complete = withTimeoutOrNull(120.seconds) {
+            while (!last.isComplete) {
+                delay(1_000)
+                last = (client as KtorKubeClient).discoveryCache.refresh()
+            }
+            last
+        }
+        assertNotNull(complete, "stale: ${last.staleGroupVersions}, failed: ${last.failedGroupVersions}")
     }
 
     @Test

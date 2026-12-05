@@ -7,14 +7,17 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 RUN="$DIR/.run"
 IMAGE="${DEX_IMAGE:-ghcr.io/dexidp/dex:v2.45.1}"
-PORT="${DEX_PORT:-5556}"
+# 5556 is the Android emulator's console port, so Dex listens elsewhere.
+PORT="${DEX_PORT:-5590}"
 NAME="kubekmp-it-dex"
+# Rootless podman by default; CONTAINER_CLI=docker works as well.
+CLI="${CONTAINER_CLI:-podman}"
 ISSUER="https://127.0.0.1:$PORT/dex"
 CLIENT_ID="kube-kmp-it"
 USER_EMAIL="admin@example.com"
 
-if ! docker info >/dev/null 2>&1; then
-  echo "Docker is not running; start it and run this script again." >&2
+if ! "$CLI" info >/dev/null 2>&1; then
+  echo "$CLI is not available; install it (or set CONTAINER_CLI) and run this script again." >&2
   exit 2
 fi
 
@@ -37,7 +40,7 @@ PASSWORD="$(openssl rand -hex 16)"
 if command -v htpasswd >/dev/null 2>&1; then
   RAW_HASH="$(htpasswd -bnBC 10 "" "$PASSWORD")"
 else
-  RAW_HASH="$(docker run --rm --entrypoint htpasswd httpd:2.4-alpine -bnBC 10 "" "$PASSWORD")"
+  RAW_HASH="$("$CLI" run --rm --entrypoint htpasswd docker.io/library/httpd:2.4-alpine -bnBC 10 "" "$PASSWORD")"
 fi
 # htpasswd prints ":<hash>" with the $2y$ prefix; Go's bcrypt reads $2a$, which is the same algorithm.
 HASH="$(printf '%s' "$RAW_HASH" | tr -d ':\n' | sed 's/^[$]2y[$]/$2a$/')"
@@ -70,8 +73,8 @@ staticPasswords:
 YAML
 chmod 644 config.yaml
 
-docker rm -f "$NAME" >/dev/null 2>&1 || true
-docker run -d --name "$NAME" -p "127.0.0.1:$PORT:5556" -v "$RUN:/etc/dex:ro" "$IMAGE" dex serve /etc/dex/config.yaml >/dev/null
+"$CLI" rm -f "$NAME" >/dev/null 2>&1 || true
+"$CLI" run -d --name "$NAME" -p "127.0.0.1:$PORT:5556" -v "$RUN:/etc/dex:ro,z" "$IMAGE" dex serve /etc/dex/config.yaml >/dev/null
 
 for _ in $(seq 1 60); do
   if curl -fsS --cacert ca.crt "$ISSUER/.well-known/openid-configuration" >/dev/null 2>&1; then
@@ -80,8 +83,8 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 curl -fsS --cacert ca.crt "$ISSUER/.well-known/openid-configuration" >/dev/null || {
-  echo "Dex did not come up; docker logs $NAME:" >&2
-  docker logs "$NAME" >&2
+  echo "Dex did not come up; $CLI logs $NAME:" >&2
+  "$CLI" logs "$NAME" >&2
   exit 1
 }
 
