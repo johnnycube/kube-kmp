@@ -1,58 +1,112 @@
 package io.github.johnnycube.kubekmp.config
 
-import io.github.johnnycube.kubekmp.core.array
-import io.github.johnnycube.kubekmp.core.asObjectOrNull
-import io.github.johnnycube.kubekmp.core.boolean
-import io.github.johnnycube.kubekmp.core.obj
-import io.github.johnnycube.kubekmp.core.string
-import io.github.johnnycube.kubekmp.core.stringList
-import io.github.johnnycube.kubekmp.core.stringMap
+import io.github.johnnycube.kubekmp.core.Secret
+import io.github.johnnycube.kubekmp.core.WebUrl
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
+/**
+ * One `clusters[]` entry. Nothing here is validated yet; [ImportReport] does that, so a bad entry is reported
+ * rather than lost.
+ *
+ * File references ([certificateAuthorityFile]) are kept as text and never opened: an imported file must not make
+ * the app read paths on the device.
+ */
 public data class ClusterEntry(
     val name: String,
+    /** The `server` value as written. May carry user info; [toString] never prints it. */
     val server: String,
     /** Base64 encoded PEM bundle, as stored in the file. */
     val certificateAuthorityData: String? = null,
+    /** `certificate-authority`: a path on the machine the file came from. Reported, never read. */
+    val certificateAuthorityFile: String? = null,
     val insecureSkipTlsVerify: Boolean = false,
     val tlsServerName: String? = null,
-    val proxyUrl: String? = null,
-)
+    /** True when the entry sets `proxy-url`. The value is dropped: it may carry proxy credentials. */
+    val hasProxyUrl: Boolean = false,
+) {
+    override fun toString(): String =
+        "ClusterEntry(name=$name, server=${WebUrl.parseOrNull(server) ?: "<invalid>"}, caData=${certificateAuthorityData != null}, " +
+            "caFile=${certificateAuthorityFile != null}, insecureSkipTlsVerify=$insecureSkipTlsVerify, tlsServerName=$tlsServerName, " +
+            "proxy=$hasProxyUrl)"
+}
 
-public data class ExecConfig(
-    val command: String,
-    val args: List<String> = emptyList(),
-    val env: Map<String, String> = emptyMap(),
-    val apiVersion: String? = null,
-)
+/**
+ * An `exec` credential plugin. [args] and [env] may contain secrets (`--client-secret=...`, `AWS_SECRET_ACCESS_KEY`),
+ * so [toString] prints the command and the env names only, and env values are [Secret]s.
+ */
+public class ExecConfig(
+    public val command: String,
+    public val args: List<String> = emptyList(),
+    public val env: Map<String, Secret> = emptyMap(),
+    public val apiVersion: String? = null,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is ExecConfig && command == other.command && args == other.args && env == other.env && apiVersion == other.apiVersion
 
-/** The legacy `auth-provider` stanza. kubectl dropped it, but old files still carry it. */
-public data class AuthProviderConfig(val name: String, val config: Map<String, String> = emptyMap())
+    override fun hashCode(): Int = command.hashCode() * 31 + args.hashCode()
 
+    override fun toString(): String = "ExecConfig(command=${DisplayText.sanitize(command)}, ${args.size} args, env=${env.keys})"
+}
+
+/**
+ * The legacy `auth-provider` stanza. kubectl dropped it, but old files still carry it, often with live tokens in
+ * [config]. [toString] prints the keys only.
+ */
+public class AuthProviderConfig(public val name: String, public val config: Map<String, String> = emptyMap()) {
+    override fun equals(other: Any?): Boolean = other is AuthProviderConfig && name == other.name && config == other.config
+
+    override fun hashCode(): Int = name.hashCode() * 31 + config.hashCode()
+
+    override fun toString(): String = "AuthProviderConfig(name=${DisplayText.sanitize(name)}, keys=${config.keys})"
+}
+
+/** One `users[]` entry. Secrets are [Secret]s; file references are kept as text and never read. */
 public data class UserEntry(
     val name: String,
-    val token: String? = null,
+    val token: Secret? = null,
+    /** `tokenFile`. Reported, never read. */
+    val tokenFile: String? = null,
+    /** Base64 encoded PEM certificate. Public data. */
     val clientCertificateData: String? = null,
-    val clientKeyData: String? = null,
+    /** `client-certificate`. Reported, never read. */
+    val clientCertificateFile: String? = null,
+    /** Base64 encoded PEM private key. */
+    val clientKeyData: Secret? = null,
+    /** `client-key`. Reported, never read. */
+    val clientKeyFile: String? = null,
     val username: String? = null,
-    val password: String? = null,
+    val password: Secret? = null,
     val exec: ExecConfig? = null,
     val authProvider: AuthProviderConfig? = null,
+    /** True when the entry sets `as`, `as-uid`, `as-groups` or `as-user-extra`. Impersonation is not supported. */
+    val impersonates: Boolean = false,
 )
 
 public data class ContextEntry(
     val name: String,
     val cluster: String,
+    /** The user name, or empty for a context without user. */
     val user: String,
     val namespace: String? = null,
 )
 
-/** A kubeconfig file. One file with several contexts becomes several clusters in the app. */
+/**
+ * A kubeconfig file. One file with several contexts becomes several clusters in the app; [ImportReport.of] says
+ * what each of them needs.
+ */
 public data class Kubeconfig(
     val clusters: List<ClusterEntry>,
     val users: List<UserEntry>,
     val contexts: List<ContextEntry>,
     val currentContext: String? = null,
+    /** Entries without a name, server or cluster reference, as locations such as `clusters[2]`. */
+    val skippedEntries: List<String> = emptyList(),
 ) {
     public fun cluster(name: String): ClusterEntry? = clusters.firstOrNull { it.name == name }
 
@@ -60,64 +114,138 @@ public data class Kubeconfig(
 
     public companion object {
         /**
-         * Reads a kubeconfig from its JSON tree. A YAML file is first converted to the same
-         * tree by the YAML parser, which keeps this code independent of the YAML library.
-         * Entries that lack a name or a server are skipped, never fatal.
+         * Reads a kubeconfig in JSON form (`kubectl config view --raw -o json`). Throws [KubeconfigException] with
+         * the byte offset only, never with an excerpt of the input, which may contain a token.
+         */
+        public fun parseJson(text: String): Kubeconfig {
+            val root = try {
+                Json.parseToJsonElement(text)
+            } catch (e: SerializationException) {
+                val offset = OFFSET.find(e.message.orEmpty())?.groupValues?.get(1)
+                throw KubeconfigException(KubeconfigProblem.MALFORMED, offset?.let { "offset $it" })
+            }
+            return fromJson(root as? JsonObject ?: throw KubeconfigException(KubeconfigProblem.NOT_AN_OBJECT, null))
+        }
+
+        /**
+         * Reads a kubeconfig from its JSON tree. A YAML file is first converted to the same tree by the YAML parser,
+         * which keeps this code independent of the YAML library.
+         *
+         * Entries that lack a name, a server or a cluster reference are skipped and listed in [skippedEntries].
+         * Mistyped fields read as absent. Two clusters, users or contexts with the same name are rejected with a
+         * [KubeconfigException]: which one wins differs between tools, so the user must fix the file.
          */
         public fun fromJson(root: JsonObject): Kubeconfig {
-            val clusters = root.array("clusters")?.mapNotNull { element ->
-                val entry = element.asObjectOrNull() ?: return@mapNotNull null
-                val cluster = entry.obj("cluster") ?: return@mapNotNull null
+            val skipped = mutableListOf<String>()
+            val clusters = root.entries("clusters", skipped) { entry ->
+                val cluster = entry.obj("cluster") ?: return@entries null
                 ClusterEntry(
-                    name = entry.string("name") ?: return@mapNotNull null,
-                    server = cluster.string("server") ?: return@mapNotNull null,
-                    certificateAuthorityData = cluster.string("certificate-authority-data"),
-                    insecureSkipTlsVerify = cluster.boolean("insecure-skip-tls-verify") ?: false,
-                    tlsServerName = cluster.string("tls-server-name"),
-                    proxyUrl = cluster.string("proxy-url"),
+                    name = entry.text("name") ?: return@entries null,
+                    server = cluster.text("server") ?: return@entries null,
+                    certificateAuthorityData = cluster.text("certificate-authority-data"),
+                    certificateAuthorityFile = cluster.text("certificate-authority"),
+                    insecureSkipTlsVerify = cluster.bool("insecure-skip-tls-verify") ?: false,
+                    tlsServerName = cluster.text("tls-server-name"),
+                    hasProxyUrl = cluster.text("proxy-url") != null,
                 )
-            } ?: emptyList()
-
-            val users = root.array("users")?.mapNotNull { element ->
-                val entry = element.asObjectOrNull() ?: return@mapNotNull null
+            }
+            val users = root.entries("users", skipped) { entry ->
                 val user = entry.obj("user") ?: JsonObject(emptyMap())
                 UserEntry(
-                    name = entry.string("name") ?: return@mapNotNull null,
-                    token = user.string("token"),
-                    clientCertificateData = user.string("client-certificate-data"),
-                    clientKeyData = user.string("client-key-data"),
-                    username = user.string("username"),
-                    password = user.string("password"),
+                    name = entry.text("name") ?: return@entries null,
+                    token = user.text("token")?.let(::Secret),
+                    tokenFile = user.text("tokenFile"),
+                    clientCertificateData = user.text("client-certificate-data"),
+                    clientCertificateFile = user.text("client-certificate"),
+                    clientKeyData = user.text("client-key-data")?.let(::Secret),
+                    clientKeyFile = user.text("client-key"),
+                    username = user.text("username"),
+                    password = user.text("password")?.let(::Secret),
                     exec = user.obj("exec")?.let(::readExec),
                     authProvider = user.obj("auth-provider")?.let { provider ->
-                        provider.string("name")?.let { AuthProviderConfig(it, provider.stringMap("config")) }
+                        provider.text("name")?.let { AuthProviderConfig(it, provider.textMap("config")) }
                     },
+                    impersonates = listOf("as", "as-uid", "as-groups", "as-user-extra").any { user[it] != null },
                 )
-            } ?: emptyList()
-
-            val contexts = root.array("contexts")?.mapNotNull { element ->
-                val entry = element.asObjectOrNull() ?: return@mapNotNull null
-                val context = entry.obj("context") ?: return@mapNotNull null
+            }
+            val contexts = root.entries("contexts", skipped) { entry ->
+                val context = entry.obj("context") ?: return@entries null
                 ContextEntry(
-                    name = entry.string("name") ?: return@mapNotNull null,
-                    cluster = context.string("cluster") ?: return@mapNotNull null,
-                    user = context.string("user") ?: "",
-                    namespace = context.string("namespace"),
+                    name = entry.text("name") ?: return@entries null,
+                    cluster = context.text("cluster") ?: return@entries null,
+                    user = context.text("user") ?: "",
+                    namespace = context.text("namespace"),
                 )
-            } ?: emptyList()
+            }
+            rejectDuplicates("clusters", clusters.map { it.second.name to it.first })
+            rejectDuplicates("users", users.map { it.second.name to it.first })
+            rejectDuplicates("contexts", contexts.map { it.second.name to it.first })
+            return Kubeconfig(
+                clusters = clusters.map { it.second },
+                users = users.map { it.second },
+                contexts = contexts.map { it.second },
+                currentContext = root.text("current-context")?.takeIf { it.isNotEmpty() },
+                skippedEntries = skipped,
+            )
+        }
 
-            return Kubeconfig(clusters, users, contexts, root.string("current-context")?.takeIf { it.isNotEmpty() })
+        private val OFFSET = Regex("at offset (\\d+)")
+
+        private fun <T> JsonObject.entries(key: String, skipped: MutableList<String>, read: (JsonObject) -> T?): List<Pair<Int, T>> =
+            (this[key] as? JsonArray).orEmpty().mapIndexedNotNull { index, element ->
+                val value = (element as? JsonObject)?.let(read)
+                if (value == null) skipped += "$key[$index]"
+                value?.let { index to it }
+            }
+
+        private fun rejectDuplicates(section: String, names: List<Pair<String, Int>>) {
+            val seen = HashSet<String>()
+            for ((name, index) in names) {
+                if (!seen.add(name)) throw KubeconfigException(KubeconfigProblem.DUPLICATE_NAME, "$section[$index]")
+            }
         }
 
         private fun readExec(exec: JsonObject): ExecConfig? {
-            val command = exec.string("command") ?: return null
-            val env = LinkedHashMap<String, String>()
-            exec.array("env")?.forEach { element ->
-                val pair = element.asObjectOrNull() ?: return@forEach
-                val name = pair.string("name") ?: return@forEach
-                env[name] = pair.string("value").orEmpty()
+            val command = exec.text("command") ?: return null
+            val env = LinkedHashMap<String, Secret>()
+            (exec["env"] as? JsonArray).orEmpty().forEach { element ->
+                val pair = element as? JsonObject ?: return@forEach
+                val name = pair.text("name") ?: return@forEach
+                env[name] = Secret(pair.text("value").orEmpty())
             }
-            return ExecConfig(command, exec.stringList("args"), env, exec.string("apiVersion"))
+            val args = (exec["args"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            return ExecConfig(command, args, env, exec.text("apiVersion"))
         }
+
+        private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+
+        private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+        private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
+
+        private fun JsonObject.textMap(key: String): Map<String, String> =
+            obj(key)?.entries?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.let { k to it.content } }?.toMap()
+                .orEmpty()
+
+        private fun JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()
     }
 }
+
+/** Why a kubeconfig could not be read at all. */
+public enum class KubeconfigProblem {
+    /** Not valid JSON. */
+    MALFORMED,
+
+    /** The top level is not an object. */
+    NOT_AN_OBJECT,
+
+    /** Two clusters, users or contexts share a name. */
+    DUPLICATE_NAME,
+}
+
+/**
+ * A kubeconfig could not be read. Carries the [problem] and a [location] such as `users[3]` or `offset 120`,
+ * never content: kubeconfigs hold tokens and keys, and exception messages end up in logs and crash reports.
+ */
+public class KubeconfigException(public val problem: KubeconfigProblem, public val location: String?) :
+    IllegalArgumentException("Kubeconfig rejected: ${problem.name}${location?.let { " at $it" }.orEmpty()}")
