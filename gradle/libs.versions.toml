@@ -1,8 +1,8 @@
-# Versions looked up on 4 December 2026. None of them was resolved by a real build yet.
+# Versions checked against Maven Central on 5 December 2026 and resolved by a green build.
 [versions]
 kotlin = "2.5.0"
 coroutines = "1.11.0"
-serialization = "1.12.0"
+serialization = "1.13.0"
 ktor = "3.6.2"
 
 [libraries]
