@@ -378,17 +378,19 @@ public final class io/github/johnnycube/kubekmp/transport/TransportConfig$Compan
 
 public final class io/github/johnnycube/kubekmp/transport/TransportLimits {
 	public fun <init> ()V
-	public fun <init> (JIILio/github/johnnycube/kubekmp/core/JsonLimits;)V
-	public synthetic fun <init> (JIILio/github/johnnycube/kubekmp/core/JsonLimits;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (JIILio/github/johnnycube/kubekmp/core/JsonLimits;I)V
+	public synthetic fun <init> (JIILio/github/johnnycube/kubekmp/core/JsonLimits;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()J
 	public final fun component2 ()I
 	public final fun component3 ()I
 	public final fun component4 ()Lio/github/johnnycube/kubekmp/core/JsonLimits;
-	public final fun copy (JIILio/github/johnnycube/kubekmp/core/JsonLimits;)Lio/github/johnnycube/kubekmp/transport/TransportLimits;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/transport/TransportLimits;JIILio/github/johnnycube/kubekmp/core/JsonLimits;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/transport/TransportLimits;
+	public final fun component5 ()I
+	public final fun copy (JIILio/github/johnnycube/kubekmp/core/JsonLimits;I)Lio/github/johnnycube/kubekmp/transport/TransportLimits;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/transport/TransportLimits;JIILio/github/johnnycube/kubekmp/core/JsonLimits;IILjava/lang/Object;)Lio/github/johnnycube/kubekmp/transport/TransportLimits;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getJson ()Lio/github/johnnycube/kubekmp/core/JsonLimits;
 	public final fun getMaxBodyBytes ()J
+	public final fun getMaxLogLineBytes ()I
 	public final fun getMaxWatchLineBytes ()I
 	public final fun getMaxWebSocketFrameBytes ()I
 	public fun hashCode ()I

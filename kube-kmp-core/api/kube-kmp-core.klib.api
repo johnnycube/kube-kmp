@@ -950,6 +950,8 @@ final object io.github.johnnycube.kubekmp.core/KubeLimits { // io.github.johnnyc
         final fun <get-MAX_JSON_DEPTH>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_JSON_DEPTH.<get-MAX_JSON_DEPTH>|<get-MAX_JSON_DEPTH>(){}[0]
     final const val MAX_JSON_ELEMENTS // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_JSON_ELEMENTS|{}MAX_JSON_ELEMENTS[0]
         final fun <get-MAX_JSON_ELEMENTS>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_JSON_ELEMENTS.<get-MAX_JSON_ELEMENTS>|<get-MAX_JSON_ELEMENTS>(){}[0]
+    final const val MAX_LOG_LINE_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_LOG_LINE_BYTES|{}MAX_LOG_LINE_BYTES[0]
+        final fun <get-MAX_LOG_LINE_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_LOG_LINE_BYTES.<get-MAX_LOG_LINE_BYTES>|<get-MAX_LOG_LINE_BYTES>(){}[0]
     final const val MAX_WATCH_LINE_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WATCH_LINE_BYTES|{}MAX_WATCH_LINE_BYTES[0]
         final fun <get-MAX_WATCH_LINE_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WATCH_LINE_BYTES.<get-MAX_WATCH_LINE_BYTES>|<get-MAX_WATCH_LINE_BYTES>(){}[0]
     final const val MAX_WEBSOCKET_FRAME_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WEBSOCKET_FRAME_BYTES|{}MAX_WEBSOCKET_FRAME_BYTES[0]

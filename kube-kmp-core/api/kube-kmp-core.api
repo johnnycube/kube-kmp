@@ -173,6 +173,7 @@ public final class io/github/johnnycube/kubekmp/core/KubeLimits {
 	public static final field MAX_BODY_BYTES J
 	public static final field MAX_JSON_DEPTH I
 	public static final field MAX_JSON_ELEMENTS I
+	public static final field MAX_LOG_LINE_BYTES I
 	public static final field MAX_WATCH_LINE_BYTES I
 	public static final field MAX_WEBSOCKET_FRAME_BYTES I
 }

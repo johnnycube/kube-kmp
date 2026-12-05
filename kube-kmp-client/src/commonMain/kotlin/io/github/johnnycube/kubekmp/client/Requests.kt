@@ -1,6 +1,7 @@
 package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.CollectionRef
+import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.InvalidPathException
 import io.github.johnnycube.kubekmp.core.JsonLimits
@@ -41,13 +42,32 @@ public class RequestSpec(
     public val contentType: String? = null,
     /** Request body, if any. */
     public val body: String? = null,
-    /** True for watches: no request timeout, watch idle timeout and line framing instead. */
-    public val streaming: Boolean = false,
+    /** How the client reads the answer: whole, or as a watch or log stream with their own timeouts. */
+    public val stream: StreamKind = StreamKind.NONE,
 ) {
     /** Path plus encoded query, ready for `ServerEndpoint.url`. */
     public val pathAndQuery: String get() = ResourcePaths.withQuery(path, query)
 
+    /** True for watches and logs: never retried, no request timeout, the body is read as a stream. */
+    public val streaming: Boolean get() = stream != StreamKind.NONE
+
     override fun toString(): String = "RequestSpec($method $pathAndQuery)"
+}
+
+/** How the client reads the answer to a [RequestSpec], and which timeouts apply. */
+@InternalKubeKmpApi
+public enum class StreamKind {
+    /** One answer read whole: connect, read and request timeouts; transient failures are retried. */
+    NONE,
+
+    /** A watch: no request or socket timeout, the watch idle timeout instead. Never retried. */
+    WATCH,
+
+    /** A log without follow: no request timeout, the read timeout between bytes. Never retried. */
+    LOG,
+
+    /** A followed log: only the connect timeout. It lives as long as the container, which may be quiet for hours. Never retried. */
+    LOG_FOLLOW,
 }
 
 /** Builds the [RequestSpec] of every [KubeClient] call. Pure, so the HTTP mapping is tested without a server. */
@@ -67,7 +87,7 @@ public object KubeRequests {
 
     /** A watch. */
     public fun watch(target: CollectionRef, options: WatchOptions): RequestSpec =
-        RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery(), streaming = true)
+        RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery(), stream = StreamKind.WATCH)
 
     /** A Table watch. */
     public fun watchTable(target: CollectionRef, options: WatchOptions, table: TableOptions): RequestSpec = RequestSpec(
@@ -75,7 +95,7 @@ public object KubeRequests {
         ResourcePaths.collection(target),
         options.toQuery() + table.toQuery(),
         accept = KubeMediaTypes.TABLE,
-        streaming = true,
+        stream = StreamKind.WATCH,
     )
 
     /** POST of a new object. */
@@ -134,11 +154,34 @@ public object KubeRequests {
         )
     }
 
+    /**
+     * GET of the `log` subresource of [pod], which must be the pod itself: an object of the core `v1` `pods`
+     * resource, namespaced, without subresource. Logs exist for pods only, so this is the one place that names a
+     * resource. `Accept` asks for JSON so that errors arrive as a `Status`; the log itself is plain text.
+     */
+    public fun logs(pod: ObjectRef, options: LogOptions): RequestSpec {
+        if (pod.resource.resource != PODS || !pod.resource.namespaced) {
+            throw InvalidPathException(PathComponent.RESOURCE, "logs exist for core v1 pods only", pod.resource.resource.toString())
+        }
+        pod.subresource?.let { throw InvalidPathException(PathComponent.SUBRESOURCE, "logs take the pod itself", it) }
+        return RequestSpec(
+            HttpMethod.GET,
+            ResourcePaths.item(pod.subresource(LOG_SUBRESOURCE)),
+            options.toQuery(),
+            accept = LOG_ACCEPT,
+            stream = if (options.follow) StreamKind.LOG_FOLLOW else StreamKind.LOG,
+        )
+    }
+
     /** GET `/version`. */
     public fun serverVersion(): RequestSpec = RequestSpec(HttpMethod.GET, "/version")
 
     /** A raw GET. */
     public fun raw(request: RawGet): RequestSpec = RequestSpec(HttpMethod.GET, request.path, request.query, accept = request.accept)
+
+    private val PODS = GroupVersionResource("", "v1", "pods")
+    private const val LOG_SUBRESOURCE = "log"
+    private const val LOG_ACCEPT = "application/json, */*"
 
     private fun withManager(write: WriteOptions, defaultFieldManager: String?): WriteOptions =
         if (write.fieldManager == null && defaultFieldManager != null) write.copy(fieldManager = defaultFieldManager) else write

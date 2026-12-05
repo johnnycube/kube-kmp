@@ -19,7 +19,10 @@ import kotlin.time.Duration.Companion.seconds
 public data class Timeouts(
     /** TCP plus TLS setup. */
     val connect: Duration = 10.seconds,
-    /** Longest silence between two reads of a response. Not applied to watches, see [watchIdle]. */
+    /**
+     * Longest silence between two reads of a response, including a pod log without follow. Not applied to watches
+     * (see [watchIdle]) nor to a followed log, which stays open while the container is quiet.
+     */
     val read: Duration = 30.seconds,
     /** A whole non-streaming request, body included. Not applied to watches, logs and WebSockets. */
     val request: Duration = 60.seconds,
@@ -163,9 +166,13 @@ public data class TransportLimits(
     val maxWebSocketFrameBytes: Int = KubeLimits.MAX_WEBSOCKET_FRAME_BYTES,
     /** Depth and element limits applied before any `KubeObject` is built. */
     val json: JsonLimits = JsonLimits(),
+    /** Longest pod log line kept. Longer lines are cut and flagged as truncated instead of failing the stream. */
+    val maxLogLineBytes: Int = KubeLimits.MAX_LOG_LINE_BYTES,
 ) {
     init {
-        require(maxBodyBytes > 0 && maxWatchLineBytes > 0 && maxWebSocketFrameBytes > 0) { "limits must be positive" }
+        require(maxBodyBytes > 0 && maxWatchLineBytes > 0 && maxWebSocketFrameBytes > 0 && maxLogLineBytes > 0) {
+            "limits must be positive"
+        }
     }
 }
 

@@ -19,6 +19,12 @@ public object KubeLimits {
     /** Longest line of a watch stream: 8 MiB. etcd caps one object at about 1.5 MiB. */
     public const val MAX_WATCH_LINE_BYTES: Int = 8 * 1024 * 1024
 
+    /**
+     * Longest pod log line kept: 64 KiB. A longer line is cut at this size and flagged as truncated, and the rest of
+     * it is dropped, so one runaway line cannot hold more memory than this.
+     */
+    public const val MAX_LOG_LINE_BYTES: Int = 64 * 1024
+
     /** Largest WebSocket frame of exec, attach and port-forward: 4 MiB. */
     public const val MAX_WEBSOCKET_FRAME_BYTES: Int = 4 * 1024 * 1024
 
