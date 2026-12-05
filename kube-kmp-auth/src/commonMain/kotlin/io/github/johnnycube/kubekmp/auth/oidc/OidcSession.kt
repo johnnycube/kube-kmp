@@ -1,59 +1,23 @@
 package io.github.johnnycube.kubekmp.auth.oidc
 
+import io.github.johnnycube.kubekmp.core.Secret
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
-/**
- * One OIDC login. Clusters that share issuer, client id and scopes share one identity,
- * so a single login covers all of them.
- */
-public data class OidcIdentity(val issuer: String, val clientId: String, val scopes: Set<String>) {
-    /** Stable storage key. Scope order does not matter. */
-    val key: String get() = "$issuer|$clientId|${scopes.sorted().joinToString(" ")}"
-}
-
-/** The tokens of one identity. The API server receives [idToken] as bearer, as with kubectl. */
-public data class TokenSet(
-    val idToken: String?,
-    val refreshToken: String?,
-    val expiresAtEpochSeconds: Long,
-    val accessToken: String? = null,
-)
-
-/** Persists tokens. The implementation must keep them in hardware-backed encrypted storage. */
-public interface TokenStore {
-    public suspend fun load(identityKey: String): TokenSet?
-
-    /** Must be durable before it returns. The session manager relies on that for rotation. */
-    public suspend fun save(identityKey: String, tokens: TokenSet)
-
-    public suspend fun clear(identityKey: String)
-}
-
-/** Result of one call to the token endpoint with `grant_type=refresh_token`. */
-public sealed interface RefreshResult {
-    public data class Success(
-        val idToken: String?,
-        val refreshToken: String?,
-        val expiresInSeconds: Long,
-        val accessToken: String? = null,
-    ) : RefreshResult
-
-    /** The provider rejected the refresh token for good (`invalid_grant`). */
-    public data class InvalidGrant(val description: String?) : RefreshResult
-
-    /** Network trouble or a server error. The refresh token may still be good. */
-    public data class TransientFailure(val cause: Throwable?) : RefreshResult
-}
-
-public fun interface TokenEndpoint {
-    public suspend fun refresh(identity: OidcIdentity, refreshToken: String): RefreshResult
-}
-
-public fun interface EpochClock {
-    public fun nowEpochSeconds(): Long
-}
-
+/** Why the user has to log in. */
 public enum class LoginReason {
     /** No tokens are stored for this identity. */
     NO_SESSION,
@@ -65,106 +29,309 @@ public enum class LoginReason {
     REFRESH_REJECTED,
 
     /**
-     * The refresh worked but returned no ID token. The rotated refresh token is stored.
-     * The caller should run a silent re-authorization.
+     * The refresh worked but returned no ID token. The rotated refresh token is stored and the session is marked
+     * as needing re-authentication. The caller should run a silent re-authorization.
      */
     MISSING_ID_TOKEN,
+
+    /**
+     * The refresh returned an ID token for another issuer, audience or subject, or one that cannot be decoded.
+     * It was not used. The session is marked as needing re-authentication.
+     */
+    ID_TOKEN_REJECTED,
+
+    /** An earlier refresh marked the session as needing re-authentication. Nothing is sent until the next login. */
+    NEEDS_REAUTHENTICATION,
 }
 
+/** What a caller gets when it asks for a bearer token. */
 public sealed interface SessionResult {
-    public data class Valid(val bearerToken: String) : SessionResult
+    /** Send [bearerToken] as `Authorization: Bearer`. */
+    public data class Valid(val bearerToken: Secret) : SessionResult
+
+    /** Interactive login needed. Shown once; the manager does not retry by itself. */
     public data class LoginRequired(val reason: LoginReason) : SessionResult
 
-    /** Nothing usable right now, but the session is intact. Retry later. */
+    /** Nothing usable right now, but the session is intact. Retry later. [cause] carries no tokens. */
     public data class Unavailable(val cause: Throwable?) : SessionResult
+
+    /**
+     * The API server rejected a token that was issued less than
+     * [OidcSessionManager.MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS] ago. A fresh token being rejected means
+     * the server does not accept this identity (audience, issuer or RBAC setup), not that the token expired, so
+     * refreshing would only burn refresh tokens. The request fails as unauthenticated.
+     */
+    public data object RejectedByServer : SessionResult
 }
 
+/** What [OidcSessionManager.logout] achieved at the provider. The local session is gone in every case. */
+public enum class LogoutResult {
+    /** The refresh token was revoked at the provider. */
+    REVOKED,
+
+    /** No refresh token was stored. */
+    NOTHING_TO_REVOKE,
+
+    /** No [TokenRevocation] is configured, or the provider has no revocation endpoint. */
+    REVOCATION_NOT_SUPPORTED,
+
+    /** Revocation failed or timed out. The refresh token may stay valid at the provider until it expires. */
+    REVOCATION_FAILED,
+}
+
+/** The token endpoint did not answer within the session manager's timeout. */
+public class TokenEndpointTimeoutException(public val timeout: Duration) : Exception("Token endpoint timed out after $timeout")
+
 /**
- * Hands out a valid bearer token for one identity and refreshes it when needed.
+ * The one place that creates [OidcSessionManager]s: one per identity per process.
  *
- * Guarantees:
- * - Single flight. All callers share one refresh. A rotated refresh token is never sent twice.
- * - Rotation safety. New tokens are saved before any caller sees them, so a crash between
- *   refresh and use cannot lose the session.
- * - No retry loops. A rejected refresh token ends the session exactly once.
- * - Proactive refresh, [refreshSkewSeconds] before expiry, and reactive refresh after a 401.
+ * Exists because single flight per manager instance is not enough. Two clusters that share an identity would
+ * otherwise get two managers, refresh in parallel and burn a rotated refresh token. The consumer creates exactly
+ * one registry per process (a singleton in its dependency graph) and asks it for the manager of an identity.
+ *
+ * Refreshes, saves and revocations run in [scope], not in the caller's coroutine. A caller that is cancelled
+ * while a refresh is in flight stops waiting, but the refresh and the save of a rotated refresh token complete.
+ * Pass an application-lifetime scope; cancelling it stops the managers.
  */
-public class OidcSessionManager(
-    private val identity: OidcIdentity,
+@OptIn(ExperimentalAtomicApi::class)
+public class OidcSessionRegistry(
     private val store: TokenStore,
     private val endpoint: TokenEndpoint,
     private val clock: EpochClock,
-    private val refreshSkewSeconds: Long = DEFAULT_REFRESH_SKEW_SECONDS,
+    scope: CoroutineScope,
+    private val revocation: TokenRevocation? = null,
+    private val refreshTimeout: Duration = DEFAULT_REFRESH_TIMEOUT,
 ) {
-    private val mutex = Mutex()
-
-    /** Returns a token that is valid for at least [refreshSkewSeconds], refreshing if needed. */
-    public suspend fun bearerToken(): SessionResult = mutex.withLock {
-        val current = store.load(identity.key) ?: return@withLock SessionResult.LoginRequired(LoginReason.NO_SESSION)
-        val idToken = current.idToken
-        if (idToken != null && clock.nowEpochSeconds() < current.expiresAtEpochSeconds - refreshSkewSeconds) {
-            return@withLock SessionResult.Valid(idToken)
-        }
-        refreshLocked(current)
-    }
+    private val scope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+    private val managers = AtomicReference<Map<String, OidcSessionManager>>(emptyMap())
 
     /**
-     * Call when the API server answered 401 for [rejectedToken].
-     * If another caller already replaced that token, the new one is returned without a refresh.
+     * The manager for [identity]. Identities with the same [OidcIdentity.key] share one manager, which keeps the
+     * [OidcIdentity] it was first created with.
      */
-    public suspend fun onUnauthorized(rejectedToken: String): SessionResult = mutex.withLock {
-        val current = store.load(identity.key) ?: return@withLock SessionResult.LoginRequired(LoginReason.NO_SESSION)
-        val idToken = current.idToken
-        if (idToken != null && idToken != rejectedToken && clock.nowEpochSeconds() < current.expiresAtEpochSeconds) {
-            return@withLock SessionResult.Valid(idToken)
-        }
-        // The rejected token must not be handed out again, even if the refresh fails.
-        refreshLocked(current.copy(idToken = null))
-    }
-
-    /** Stores the result of an interactive login. */
-    public suspend fun storeLogin(tokens: TokenSet): Unit = mutex.withLock {
-        store.save(identity.key, tokens)
-    }
-
-    public suspend fun logout(): Unit = mutex.withLock {
-        store.clear(identity.key)
-    }
-
-    private suspend fun refreshLocked(current: TokenSet): SessionResult {
-        val refreshToken = current.refreshToken
-            ?: return SessionResult.LoginRequired(LoginReason.NO_REFRESH_TOKEN)
-        return when (val result = endpoint.refresh(identity, refreshToken)) {
-            is RefreshResult.Success -> {
-                val next = TokenSet(
-                    idToken = result.idToken,
-                    // Providers without rotation return no new refresh token. Keep the old one.
-                    refreshToken = result.refreshToken ?: refreshToken,
-                    expiresAtEpochSeconds = clock.nowEpochSeconds() + result.expiresInSeconds,
-                    accessToken = result.accessToken,
-                )
-                store.save(identity.key, next)
-                val idToken = next.idToken
-                if (idToken == null) SessionResult.LoginRequired(LoginReason.MISSING_ID_TOKEN)
-                else SessionResult.Valid(idToken)
-            }
-            is RefreshResult.InvalidGrant -> {
-                store.clear(identity.key)
-                SessionResult.LoginRequired(LoginReason.REFRESH_REJECTED)
-            }
-            is RefreshResult.TransientFailure -> {
-                val idToken = current.idToken
-                // Inside the skew window the old token still works. Use it and try again later.
-                if (idToken != null && clock.nowEpochSeconds() < current.expiresAtEpochSeconds) {
-                    SessionResult.Valid(idToken)
-                } else {
-                    SessionResult.Unavailable(result.cause)
-                }
-            }
+    public fun session(identity: OidcIdentity): OidcSessionManager {
+        while (true) {
+            val current = managers.load()
+            current[identity.key]?.let { return it }
+            val created = OidcSessionManager(identity, store, endpoint, clock, scope, revocation, refreshTimeout)
+            if (managers.compareAndSet(current, current + (identity.key to created))) return created
         }
     }
 
     public companion object {
-        public const val DEFAULT_REFRESH_SKEW_SECONDS: Long = 60
+        /** Default timeout of one token endpoint or revocation call. */
+        public val DEFAULT_REFRESH_TIMEOUT: Duration = 30.seconds
+    }
+}
+
+/**
+ * Hands out a valid bearer token for one identity and refreshes it when needed. Obtain it from
+ * [OidcSessionRegistry.session]; the constructor is internal so there is never a second manager for an identity.
+ *
+ * Guarantees:
+ * - Single flight. All callers of all clusters that share the identity share one refresh. A rotated refresh
+ *   token is never sent twice.
+ * - Rotation safety. New tokens are saved before any caller sees them, so a crash between refresh and use cannot
+ *   lose the session. Refresh and save run in the registry's scope: cancelling a caller cannot interrupt them. If
+ *   the save fails, the rotated tokens stay in memory and are saved before anything else happens.
+ * - No retry loops. A rejected refresh token ends the session exactly once. A refresh without a usable ID token
+ *   persists a needs-re-authentication marker; no further refresh happens until [storeLogin].
+ * - No storms. After a failed refresh, callers within [REFRESH_COOLDOWN_SECONDS] share that failure instead of
+ *   calling the endpoint again. A 401 for a token younger than [MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS] gives
+ *   [SessionResult.RejectedByServer], not a refresh.
+ * - No identity switch. A refreshed ID token must name the configured issuer and client and the same subject as
+ *   the stored one.
+ * - Proactive refresh, `min(60 s, lifetime / 2)` before expiry, and reactive refresh after a 401.
+ *
+ * Store failures are thrown to the caller unchanged.
+ */
+public class OidcSessionManager internal constructor(
+    /** The identity this manager serves. */
+    public val identity: OidcIdentity,
+    private val store: TokenStore,
+    private val endpoint: TokenEndpoint,
+    private val clock: EpochClock,
+    private val scope: CoroutineScope,
+    private val revocation: TokenRevocation?,
+    private val callTimeout: Duration,
+) {
+    private val mutex = Mutex()
+
+    // All mutable state below is only touched while holding [mutex].
+    private var unsaved: TokenSet? = null
+    private var lastRefreshAttemptAt: Long? = null
+    private var lastFailure: Throwable? = null
+
+    /** Returns a token that stays valid for the refresh skew, refreshing if needed. */
+    public suspend fun bearerToken(): SessionResult = serialized {
+        val current = loadCurrent() ?: return@serialized SessionResult.LoginRequired(LoginReason.NO_SESSION)
+        if (current.needsReauthentication) return@serialized SessionResult.LoginRequired(LoginReason.NEEDS_REAUTHENTICATION)
+        val now = clock.nowEpochSeconds()
+        val idToken = current.idToken
+        if (idToken != null && now < current.expiresAtEpochSeconds - TokenExpiry.refreshSkew(current)) {
+            return@serialized SessionResult.Valid(idToken)
+        }
+        refresh(current, fallback = idToken)
+    }
+
+    /**
+     * Call when the API server answered 401 for [rejectedToken]. Call at most once per request.
+     * If another caller already replaced that token, the new one is returned without a refresh.
+     */
+    public suspend fun onUnauthorized(rejectedToken: Secret): SessionResult = serialized {
+        val current = loadCurrent() ?: return@serialized SessionResult.LoginRequired(LoginReason.NO_SESSION)
+        if (current.needsReauthentication) return@serialized SessionResult.LoginRequired(LoginReason.NEEDS_REAUTHENTICATION)
+        val now = clock.nowEpochSeconds()
+        val idToken = current.idToken
+        when {
+            idToken != null && idToken != rejectedToken ->
+                if (now < current.expiresAtEpochSeconds - TokenExpiry.refreshSkew(current)) SessionResult.Valid(idToken)
+                else refresh(current, fallback = idToken)
+            idToken != null && now - current.obtainedAtEpochSeconds < MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS ->
+                SessionResult.RejectedByServer
+            // The rejected token must not be handed out again, even if the refresh fails.
+            else -> refresh(current, fallback = null)
+        }
+    }
+
+    /**
+     * Stores the result of an interactive login and clears any needs-re-authentication marker. Validate the ID
+     * token first with [PendingAuthorization.validateIdToken].
+     */
+    public suspend fun storeLogin(tokens: TokenSet): Unit = serialized {
+        unsaved = null
+        lastRefreshAttemptAt = null
+        lastFailure = null
+        persist(tokens)
+    }
+
+    /**
+     * Removes the session and revokes the refresh token at the provider (RFC 7009) when a [TokenRevocation] is
+     * configured. The local session is removed first, so it is gone even when revocation fails.
+     */
+    public suspend fun logout(): LogoutResult = serialized {
+        val tokens = unsaved ?: store.load(identity.key)
+        unsaved = null
+        lastRefreshAttemptAt = null
+        lastFailure = null
+        withContext(NonCancellable) { store.clear(identity.key) }
+        val refreshToken = tokens?.refreshToken ?: return@serialized LogoutResult.NOTHING_TO_REVOKE
+        val revocation = revocation ?: return@serialized LogoutResult.REVOCATION_NOT_SUPPORTED
+        val result = try {
+            withTimeout(callTimeout) { revocation.revoke(identity, refreshToken, TokenTypeHint.REFRESH_TOKEN) }
+        } catch (e: TimeoutCancellationException) {
+            RevocationResult.Failed(TokenEndpointTimeoutException(callTimeout))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            RevocationResult.Failed(e)
+        }
+        when (result) {
+            RevocationResult.Revoked -> LogoutResult.REVOKED
+            RevocationResult.NotSupported -> LogoutResult.REVOCATION_NOT_SUPPORTED
+            is RevocationResult.Failed -> LogoutResult.REVOCATION_FAILED
+        }
+    }
+
+    /**
+     * Runs [block] under the mutex in the registry's scope. The caller only awaits: cancelling it does not cancel
+     * the block, so a refresh that rotated a token always reaches the save.
+     */
+    private suspend fun <T> serialized(block: suspend () -> T): T = scope.async { mutex.withLock { block() } }.await()
+
+    private suspend fun loadCurrent(): TokenSet? {
+        unsaved?.let { pending ->
+            persist(pending)
+            return pending
+        }
+        return store.load(identity.key)
+    }
+
+    private suspend fun persist(tokens: TokenSet) {
+        unsaved = tokens
+        withContext(NonCancellable) { store.save(identity.key, tokens) }
+        unsaved = null
+    }
+
+    private suspend fun refresh(current: TokenSet, fallback: Secret?): SessionResult {
+        val refreshToken = current.refreshToken
+            ?: return usable(current, fallback) ?: SessionResult.LoginRequired(LoginReason.NO_REFRESH_TOKEN)
+        val now = clock.nowEpochSeconds()
+        val last = lastRefreshAttemptAt
+        if (last != null && now - last < REFRESH_COOLDOWN_SECONDS) {
+            return usable(current, fallback) ?: SessionResult.Unavailable(lastFailure)
+        }
+        lastRefreshAttemptAt = now
+        return when (val result = callEndpoint(refreshToken)) {
+            is RefreshResult.Success -> {
+                lastFailure = null
+                accept(current, result.tokens, refreshToken)
+            }
+            is RefreshResult.InvalidGrant -> {
+                unsaved = null
+                withContext(NonCancellable) { store.clear(identity.key) }
+                SessionResult.LoginRequired(LoginReason.REFRESH_REJECTED)
+            }
+            is RefreshResult.TransientFailure -> {
+                lastFailure = result.cause
+                // Inside the skew window the old token still works. Use it and try again later.
+                usable(current, fallback) ?: SessionResult.Unavailable(result.cause)
+            }
+        }
+    }
+
+    private fun usable(current: TokenSet, fallback: Secret?): SessionResult? =
+        fallback?.takeIf { clock.nowEpochSeconds() < current.expiresAtEpochSeconds }?.let { SessionResult.Valid(it) }
+
+    private suspend fun callEndpoint(refreshToken: Secret): RefreshResult = try {
+        withTimeout(callTimeout) { endpoint.refresh(identity, refreshToken) }
+    } catch (e: TimeoutCancellationException) {
+        RefreshResult.TransientFailure(TokenEndpointTimeoutException(callTimeout))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        RefreshResult.TransientFailure(e)
+    }
+
+    private suspend fun accept(current: TokenSet, response: TokenResponse, usedRefreshToken: Secret): SessionResult {
+        val now = clock.nowEpochSeconds()
+        // Providers without rotation return no new refresh token. Keep the old one.
+        val refreshToken = response.refreshToken ?: usedRefreshToken
+        val idToken = response.idToken
+        val claims = idToken?.let(IdTokenClaims::decode)
+        val previous = current.idToken?.let(IdTokenClaims::decode)
+        val acceptable = claims != null &&
+            claims.checkBinding(identity.issuer, identity.clientId) == null &&
+            (previous == null || claims.sameIdentityAs(previous))
+        if (idToken == null || !acceptable) {
+            persist(
+                TokenSet(
+                    idToken = null,
+                    refreshToken = refreshToken,
+                    expiresAtEpochSeconds = now,
+                    obtainedAtEpochSeconds = now,
+                    accessToken = response.accessToken,
+                    needsReauthentication = true,
+                ),
+            )
+            return SessionResult.LoginRequired(if (idToken == null) LoginReason.MISSING_ID_TOKEN else LoginReason.ID_TOKEN_REJECTED)
+        }
+        val next = TokenSet(
+            idToken = idToken,
+            refreshToken = refreshToken,
+            expiresAtEpochSeconds = TokenExpiry.expiresAt(claims.expiresAt, response.expiresInSeconds, now),
+            obtainedAtEpochSeconds = now,
+            accessToken = response.accessToken,
+        )
+        persist(next)
+        return SessionResult.Valid(idToken)
+    }
+
+    public companion object {
+        /** After a refresh attempt, no further attempt for this long. Callers in between share the outcome. */
+        public const val REFRESH_COOLDOWN_SECONDS: Long = 10
+
+        /** A 401 for a token younger than this does not trigger a refresh, see [SessionResult.RejectedByServer]. */
+        public const val MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS: Long = 30
     }
 }

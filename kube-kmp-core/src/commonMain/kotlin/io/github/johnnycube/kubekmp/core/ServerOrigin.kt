@@ -221,7 +221,8 @@ private object UrlSyntax {
         if (host.startsWith("[")) {
             if (!host.endsWith("]") || host.length < 4) return null
             val inner = host.substring(1, host.length - 1)
-            return host.takeIf { inner.count { it == ':' } >= 2 && inner.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' } }
+            val valid = inner.count { it == ':' } >= 2 && inner.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' }
+            return host.takeIf { valid }
         }
         val labels = host.split('.')
         val valid = labels.all { label ->
