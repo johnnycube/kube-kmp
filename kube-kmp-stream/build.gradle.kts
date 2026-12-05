@@ -5,6 +5,7 @@ plugins {
 }
 
 kotlin {
+    // Explicit API mode: every public declaration of a published library is a decision, not an accident.
     explicitApi()
 
     jvm {
@@ -18,6 +19,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":kube-kmp-core"))
+            api(project(":kube-kmp-transport"))
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
