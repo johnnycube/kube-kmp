@@ -1,0 +1,225 @@
+package io.github.johnnycube.kubekmp.testing
+
+import io.github.johnnycube.kubekmp.client.DeleteOptions
+import io.github.johnnycube.kubekmp.client.DeleteResult
+import io.github.johnnycube.kubekmp.client.KubeClient
+import io.github.johnnycube.kubekmp.client.KubeList
+import io.github.johnnycube.kubekmp.client.ListOptions
+import io.github.johnnycube.kubekmp.client.Patch
+import io.github.johnnycube.kubekmp.client.Preconditions
+import io.github.johnnycube.kubekmp.client.RawGet
+import io.github.johnnycube.kubekmp.client.RawResponse
+import io.github.johnnycube.kubekmp.client.informer.InformerOptions
+import io.github.johnnycube.kubekmp.client.informer.InformerSnapshot
+import io.github.johnnycube.kubekmp.client.informer.InformerState
+import io.github.johnnycube.kubekmp.client.informer.informer
+import io.github.johnnycube.kubekmp.client.informer.tableInformer
+import io.github.johnnycube.kubekmp.client.listAll
+import io.github.johnnycube.kubekmp.core.CollectionRef
+import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeObject
+import io.github.johnnycube.kubekmp.core.KubeStatus
+import io.github.johnnycube.kubekmp.core.ResourceRef
+import io.github.johnnycube.kubekmp.core.TableColumn
+import io.github.johnnycube.kubekmp.core.TableRow
+import io.github.johnnycube.kubekmp.core.TableWatchEvent
+import io.github.johnnycube.kubekmp.core.TransportFailure
+import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
+import io.github.johnnycube.kubekmp.core.WatchEvent
+import io.github.johnnycube.kubekmp.transport.Backoff
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+private val podsGvr = GroupVersionResource("", "v1", "pods")
+private val pods = ResourceRef(podsGvr, namespaced = true)
+
+private fun pod(name: String, namespace: String = "shop", labels: String = "{}", extra: String = ""): KubeObject =
+    KubeObject.parse("""{"apiVersion":"v1","kind":"Pod","metadata":{"name":"$name","namespace":"$namespace","labels":$labels$extra}}""")
+
+class FakeKubeClientTest {
+    @Test
+    fun crudRoundTripWithResourceVersionsAndConflicts() = runTest {
+        val client = FakeKubeClient()
+        val created = client.create(pods.inNamespace("shop"), pod("a"))
+        assertEquals("1", created.resourceVersion)
+        assertTrue(created.uid != null)
+        assertEquals("a", client.get(pods.obj("a", "shop")).name)
+        assertFailsWith<KubeException.Api> { client.create(pods.inNamespace("shop"), pod("a")) }.also { assertTrue(it.isAlreadyExists) }
+        val patched = client.patch(pods.obj("a", "shop"), Patch.Merge("""{"metadata":{"labels":{"x":"y"}}}"""))
+        assertEquals(mapOf("x" to "y"), patched.labels)
+        assertEquals(created.uid, patched.uid)
+        val stale = assertFailsWith<KubeException.Api> { client.update(pods.obj("a", "shop"), created) }
+        assertTrue(stale.isConflict)
+        client.update(pods.obj("a", "shop"), patched)
+        assertIs<DeleteResult.Deleted>(client.delete(pods.obj("a", "shop")))
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(pods.obj("a", "shop")) }.isNotFound)
+    }
+
+    @Test
+    fun deleteHonoursPreconditionsAndFinalizers() = runTest {
+        val client = FakeKubeClient()
+        client.put(podsGvr, pod("held", extra = ""","finalizers":["x/y"]"""))
+        assertFailsWith<KubeException.Api> {
+            client.delete(pods.obj("held", "shop"), DeleteOptions(preconditions = Preconditions(uid = "other")))
+        }
+        val pending = assertIs<DeleteResult.Pending>(client.delete(pods.obj("held", "shop")))
+        assertTrue(pending.obj.isTerminating)
+    }
+
+    @Test
+    fun listsPageAndFilterBySelector() = runTest {
+        val client = FakeKubeClient()
+        client.put(podsGvr, pod("a", labels = """{"app":"x"}"""), pod("b", labels = """{"app":"y"}"""), pod("c", namespace = "other"))
+        val page = client.list(pods.allNamespaces(), ListOptions(limit = 2))
+        assertEquals(listOf("a", "b"), page.items.map { it.name })
+        assertEquals(1L, page.remainingItemCount)
+        assertEquals(listOf("a", "b", "c"), client.listAll(pods.allNamespaces(), ListOptions(limit = 1)).items.map { it.name })
+        assertEquals(listOf("a"), client.list(pods.inNamespace("shop"), ListOptions(labelSelector = "app=x")).items.map { it.name })
+        assertEquals(listOf("b"), client.list(pods.inNamespace("shop"), ListOptions(labelSelector = "app!=x")).items.map { it.name })
+        assertEquals("/api/v1/pods?limit=2", client.calls.first().path)
+        val table = client.listTable(pods.inNamespace("other"))
+        assertFalse(table.serverRendered)
+        assertEquals(JsonPrimitive("c"), table.rows.single().cells.first())
+    }
+
+    @Test
+    fun listAllRestartsWhenTheContinueTokenExpires() = runTest {
+        val client = FakeKubeClient()
+        client.put(podsGvr, pod("a"), pod("b"))
+        client.failNext(Verb.LIST, KubeException.Api.fromResponse(410, null))
+        // The first call fails before any page: listAll only restarts on 410 of a continued page.
+        assertFailsWith<KubeException.Api> { client.listAll(pods.allNamespaces(), ListOptions(limit = 1)) }
+        var calls = 0
+        val flaky = object : KubeClient by client {
+            override suspend fun list(target: CollectionRef, options: ListOptions): KubeList {
+                if (options.continueToken != null && calls++ == 0) throw KubeException.Api.fromResponse(410, null)
+                return client.list(target, options)
+            }
+        }
+        assertEquals(listOf("a", "b"), flaky.listAll(pods.allNamespaces(), ListOptions(limit = 1)).items.map { it.name })
+    }
+
+    @Test
+    fun scriptedFailuresRawAnswersAndClose() = runTest {
+        val client = FakeKubeClient()
+        client.failNext(Verb.SERVER_VERSION, KubeException.Transport(TransportFailure.Unreachable))
+        assertFailsWith<KubeException.Transport> { client.serverVersion() }
+        assertEquals("31", client.serverVersion().minor)
+        client.setRaw("/version", RawResponse(200, "application/json", """{"major":"1"}""".encodeToByteArray()))
+        assertEquals("""{"major":"1"}""", client.getRaw(RawGet.of(listOf("version"))).text())
+        assertTrue(assertFailsWith<KubeException.Api> { client.getRaw(RawGet.of(listOf("openapi", "v3"))) }.isNotFound)
+        client.close()
+        assertFailsWith<IllegalStateException> { client.serverVersion() }
+    }
+
+    @Test
+    fun watchesAreFlowsTheTestControls() = runTest {
+        val client = FakeKubeClient()
+        val received = mutableListOf<WatchEvent<KubeObject>>()
+        var failure: Throwable? = null
+        val job = launch {
+            try {
+                client.watch(pods.inNamespace("shop")).collect { received += it }
+            } catch (e: KubeException) {
+                failure = e
+            }
+        }
+        val watch = client.awaitWatch()
+        assertNull(watch.options.resourceVersion)
+        watch.send(WatchEvent.Added(pod("a")))
+        watch.send(WatchEvent.Bookmark("7"))
+        watch.sendError(KubeStatus(code = 410, reason = "Expired"))
+        job.join()
+        assertEquals(2, received.size)
+        assertTrue((failure as KubeException.Api).isGone)
+        assertFalse(watch.isActive)
+    }
+}
+
+class InformerOverFakeClientTest {
+    private val options = InformerOptions(backoff = Backoff(initial = 1.seconds, max = 4.seconds, jitter = 0.0))
+
+    @Test
+    fun informerListsWatchesAndRecoversFromGone() = runTest {
+        val client = FakeKubeClient()
+        client.put(podsGvr, pod("a"), pod("b"))
+        val snapshots = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch { client.informer(pods.inNamespace("shop"), options, Random(3)).snapshots.collect { snapshots += it } }
+        val first = client.awaitWatch()
+        assertEquals("2", first.options.resourceVersion)
+        runCurrent()
+        assertEquals(listOf("a", "b"), snapshots.last().items.map { it.name })
+
+        val created = client.create(pods.inNamespace("shop"), pod("c"))
+        first.send(WatchEvent.Added(created))
+        runCurrent()
+        assertEquals(listOf("a", "b", "c"), snapshots.last().items.map { it.name })
+
+        client.delete(pods.obj("a", "shop"))
+        first.sendError(KubeStatus(code = 410, reason = "Expired"))
+        val second = client.awaitWatch()
+        runCurrent()
+        assertEquals(listOf("b", "c"), snapshots.last().items.map { it.name })
+        assertEquals(client.resourceVersion, second.options.resourceVersion)
+        assertEquals(InformerState.Synced, snapshots.last().state)
+        job.cancel()
+    }
+
+    @Test
+    fun transportFailuresReconnectFromTheLastVersionOnVirtualTime() = runTest {
+        val client = FakeKubeClient()
+        client.put(podsGvr, pod("a"))
+        val snapshots = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch { client.informer(pods.inNamespace("shop"), options, Random(3)).snapshots.collect { snapshots += it } }
+        val first = client.awaitWatch()
+        first.send(WatchEvent.Bookmark("50"))
+        first.fail(KubeException.Transport(TransportFailure.ConnectionLost))
+        runCurrent()
+        assertTrue(snapshots.last().isStale)
+        testScheduler.advanceTimeBy(1.seconds)
+        val second = client.awaitWatch()
+        assertEquals("50", second.options.resourceVersion)
+        assertEquals(1, client.calls.count { it.verb == Verb.LIST })
+        job.cancel()
+    }
+
+    @Test
+    fun tableInformerCarriesColumnsAndSlimsRows() = runTest {
+        val client = FakeKubeClient()
+        client.put(podsGvr, pod("a", extra = ""","managedFields":[{"manager":"x"}]"""))
+        val snapshots = mutableListOf<InformerSnapshot<TableRow>>()
+        val job = launch { client.tableInformer(pods.inNamespace("shop"), options, Random(3)).snapshots.collect { snapshots += it } }
+        val watch = client.awaitTableWatch()
+        assertTrue(client.calls.first { it.verb == Verb.LIST_TABLE }.path.contains("includeObject=Object"))
+        val columns = listOf(TableColumn("Name", "string", "name"), TableColumn("Status", "string"))
+        val row = TableRow(listOf(JsonPrimitive("b"), JsonPrimitive("Running")), pod("b", extra = ""","resourceVersion":"9","uid":"u-b""""))
+        watch.send(TableWatchEvent(columns, WatchEvent.Added(row)))
+        runCurrent()
+        assertEquals(columns, snapshots.last().columns)
+        assertEquals(listOf("a", "b"), snapshots.last().items.map { it.obj?.name })
+        // Listed rows are slimmed by the table source; watched rows by the Table watch decoder of the real client.
+        assertNull(snapshots.last().items.first().obj?.objectAt("metadata")?.get("managedFields"))
+        job.cancel()
+    }
+
+    @Test
+    fun unauthenticatedEndsTheInformer() = runTest {
+        val client = FakeKubeClient()
+        client.failNext(Verb.LIST, KubeException.Unauthenticated(UnauthenticatedReason.LOGIN_REQUIRED))
+        val all = client.informer(pods.allNamespaces(), options).snapshots.toList()
+        assertIs<InformerState.Unauthenticated>(all.last().state)
+    }
+}
