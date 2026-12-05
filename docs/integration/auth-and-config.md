@@ -45,7 +45,7 @@ Tokens and ports
 | `TokenEndpoint.refresh(identity, refreshToken: Secret): RefreshResult` | Contract in KDoc: `InvalidGrant` only for `invalid_grant`; may throw; no redirects; nothing returned or thrown carries tokens or bodies |
 | `RefreshResult.Success(tokens: TokenResponse)`, `InvalidGrant(description)`, `TransientFailure(cause)` | `Success` now wraps a `TokenResponse` |
 | `TokenRevocation.revoke(identity, token: Secret, hint: TokenTypeHint): RevocationResult` | Optional, RFC 7009. `RevocationResult.Revoked`, `NotSupported`, `Failed(cause)` |
-| `IdTokenClaims.decode(idToken: Secret): IdTokenClaims?`, `validate(expectedIssuer, clientId, nonce: Secret?, now, skew = 60)`, `sameIdentityAs(other)` | Payload only, no signature check. `IdTokenProblem` enum |
+| `IdTokenClaims.decode(idToken: Secret): IdTokenClaims?`, `validate(expectedIssuer, clientId, nonce: Secret?, now, skew = 60)`, `sameIdentityAs(other)` | Payload only, no signature check. `IdTokenProblem` enum. `email` and `preferredUsername` are sanitized display values |
 
 Sessions
 
@@ -69,7 +69,7 @@ Login
 | `CallbackResult.Success(code: Secret, codeVerifier: Secret, redirectUri)`, `ProviderError(error, description)`, `Rejected(problem: CallbackProblem)` | |
 | `PkceChallenge(verifier: Secret, challenge)`, `Pkce.fromVerifier(Secret, sha256)`, `Pkce.randomToken(random, bytes = 16): Secret` | `randomToken` requires at least 16 bytes |
 | `AuthorizationRequest.buildUrl(…, state: Secret, nonce: Secret, …)`, `RESERVED_PARAMETERS` | https endpoint without fragment or user info; reserved parameters rejected; `openid` always requested |
-| `ProviderMetadata.fromJson(document, identity)`, `discoveryUrl(issuer)`, `issuerMatches(configured, discovered)` | Exact issuer match, https endpoints, S256. Exposes `authorizationEndpoint`, `tokenEndpoint`, `revocationEndpoint`, `issuerParameterSupported`. Throws `ProviderMetadataException(problem)` |
+| `ProviderMetadata.fromJson(document, identity)`, `discoveryUrl(issuer)`, `issuerMatches(configured, discovered)` | Exact issuer match, https endpoints, S256. Exposes `authorizationEndpoint`, `tokenEndpoint`, `revocationEndpoint`, `issuerParameterSupported`, `tokenEndpointAuthMethodsSupported`. Throws `ProviderMetadataException(problem)` |
 
 ### kube-kmp-config (`io.github.johnnycube.kubekmp.config`)
 
@@ -114,6 +114,9 @@ Import report
 | `Severity`, `ImportStatus` | See the contract below |
 
 ## Login flow
+
+`OidcLoginFlow` in `kube-kmp-auth-ktor` implements this sequence; see "OIDC over HTTP". The diagram shows what it
+does, for a consumer that needs to run the steps itself (for example a future iOS receiver).
 
 ```
 App                                   kube-kmp-auth                         Provider
@@ -170,6 +173,187 @@ Rules:
    may keep the session until the refresh token expires.
 5. Persist the new `TokenSet` fields. The identity key format changed to `oidc1:…`; tokens stored under older keys
    are orphaned (acceptable before the first release).
+
+## OIDC over HTTP (kube-kmp-auth-ktor)
+
+Backlog M2-4 (login with PKCE and loopback redirect) and M2-5 (refresh over HTTP).
+
+### Why a separate module
+
+`kube-kmp-auth` stays pure: no Ktor, no transport, so the session logic and its guarantees are tested without an
+HTTP stack. `kube-kmp-auth-ktor` (package `io.github.johnnycube.kubekmp.auth.http`) holds everything that does
+I/O for OIDC. It depends on auth, transport and `ktor-client-core`, not on `kube-kmp-client`: it takes the
+process's `EnginePool<HttpClientEngine>`, which is `KubeEngines.tls`.
+
+### API
+
+```kotlin
+// common
+class KtorOidcClient(
+    engines: EnginePool<HttpClientEngine>,                       // KubeEngines.tls
+    settings: OidcClientSettingsProvider = OidcClientSettingsProvider.PUBLIC_CLIENTS,
+    config: OidcHttpConfig = OidcHttpConfig(),                   // requestTimeout 30 s, maxBodyBytes 256 KiB, metadataMaxAge 1 h
+    listener: OidcHttpListener? = null,                          // redacted events, no bodies
+    timeSource: TimeSource = TimeSource.Monotonic,
+) : TokenEndpoint, TokenRevocation {
+    suspend fun discover(identity: OidcIdentity): ProviderMetadata          // cached, validated
+    suspend fun forgetMetadata(identity: OidcIdentity)
+    suspend fun exchangeCode(identity: OidcIdentity, metadata: ProviderMetadata, callback: CallbackResult.Success): TokenResponse
+    override suspend fun refresh(identity: OidcIdentity, refreshToken: Secret): RefreshResult
+    override suspend fun revoke(identity: OidcIdentity, token: Secret, hint: TokenTypeHint): RevocationResult
+}
+class OidcClientSettings(trust: TlsTrust = SystemRoots, clientSecret: Secret? = null, clientAuthentication = ClientAuthentication.AUTO)
+fun interface OidcClientSettingsProvider { suspend fun settingsFor(identity: OidcIdentity): OidcClientSettings }
+enum class ClientAuthentication { AUTO, CLIENT_SECRET_BASIC, CLIENT_SECRET_POST }
+class OidcHttpException(operation: OidcOperation, problem: OidcHttpProblem, status, oauthError, errorDescription, transportFailure, metadataProblem)
+enum class OidcOperation { DISCOVERY, CODE_EXCHANGE, REFRESH, REVOCATION }
+enum class OidcHttpProblem { TRANSPORT, TIMEOUT, REDIRECT_REFUSED, RESPONSE_TOO_LARGE, HTTP_STATUS, OAUTH_ERROR, MALFORMED_RESPONSE, METADATA_REJECTED }
+
+class OidcCredentialSource(session: OidcSessionManager, server: ServerOrigin, allowLists: ServerAllowListStore) : CredentialSource
+interface ServerAllowListStore { suspend fun load(identityKey: String): ServerAllowList; suspend fun save(list: ServerAllowList) }
+
+interface RedirectReceiver : AutoCloseable {
+    val redirectUri: String
+    suspend fun awaitCallback(validate: (callbackUri: String) -> CallbackResult): CallbackResult
+}
+fun interface RedirectReceiverFactory { suspend fun open(): RedirectReceiver }
+class RedirectPortUnavailableException(ports: List<Int>)
+class RedirectTimeoutException(timeout: Duration)
+
+class OidcLoginFlow(http: KtorOidcClient, registry: OidcSessionRegistry, random: SecureRandomBytes, sha256: Sha256, clock: EpochClock) {
+    suspend fun login(
+        identity: OidcIdentity,
+        receivers: RedirectReceiverFactory,
+        openBrowser: suspend (authorizationUrl: String) -> Unit,
+        extraParameters: Map<String, String> = emptyMap(),
+    ): LoginResult
+}
+sealed interface LoginResult { Success(loggedIn: LoggedInIdentity); ProviderError(error, description); CallbackRejected(problem); IdTokenRejected(problem) }
+class LoggedInIdentity(identity, issuer, subject, email: String?, preferredUsername: String?) { val displayName: String }
+
+// jvmMain (JVM and Android)
+sealed interface LoopbackPort { Fixed(number); Ephemeral; companion { KUBELOGIN_PRIMARY = 8000; KUBELOGIN_SECONDARY = 18000; KUBELOGIN } }
+class LoopbackRedirectReceiver : RedirectReceiver {
+    val port: Int
+    companion object {
+        fun bind(ports: List<LoopbackPort> = LoopbackPort.KUBELOGIN, timeout: Duration = 5.minutes): LoopbackRedirectReceiver
+        fun factory(ports: List<LoopbackPort> = LoopbackPort.KUBELOGIN, timeout: Duration = 5.minutes): RedirectReceiverFactory
+    }
+}
+```
+
+### Redirect URI (owner decision: loopback only for v0.1.0)
+
+The redirect is RFC 8252 section 7.3 loopback, in kubelogin's form: `http://localhost:8000`, or
+`http://localhost:18000` when 8000 is taken, without path (kubelogin's `oauth2cli` builds
+`http://localhost:<port>` with an empty callback path and accepts the callback on `/`). A client registration made
+for kubelogin therefore works unchanged. `LoopbackPort.Ephemeral` picks a free port; it needs a provider that
+accepts any loopback port, as RFC 8252 requires and Dex does for public clients. App links come later.
+
+The listener binds `127.0.0.1` only, before the browser opens, and fails closed with
+`RedirectPortUnavailableException` when no candidate port is free. It accepts exactly one `GET /` with a
+`Host` of `localhost:<port>` or `127.0.0.1:<port>`, passes it to `PendingAuthorization.validateCallback` (state
+before code), answers with a static page that reflects no input (`no-store`, `no-referrer`, CSP `default-src
+'none'`) and closes. Other paths, methods, hosts and malformed heads get a static error and do not count. Heads
+are limited to 8 KiB and 10 s per connection; the whole wait to 5 minutes (`RedirectTimeoutException`);
+cancellation closes the socket at once.
+
+### HTTP rules
+
+- Every request runs on `engines.engineFor(EngineSpec(TlsConfig(settings.trust), config.engineTimeouts,
+  TransportLimits()))`: system roots, or the provider's own CA (`TlsTrust.CustomCa`, optionally `Pinned`). An
+  `InsecureAcknowledged` trust is refused for providers.
+- No redirects (`REDIRECT_REFUSED`), bodies bounded, every exchange bounded by `requestTimeout`.
+- Discovery: `GET <issuer>/.well-known/openid-configuration`, then `ProviderMetadata.fromJson` (exact issuer, https
+  endpoints, S256). Problems are `METADATA_REJECTED` with `metadataProblem`.
+- Client authentication: a public client sends `client_id` in the body. With a client secret, `AUTO` uses
+  `client_secret_basic` (form-encoded id and secret, RFC 6749 2.3.1) unless the provider lists only
+  `client_secret_post`.
+- Refresh follows the `TokenEndpoint` contract: `invalid_grant` with status 400 or 401 is `InvalidGrant` (sanitized
+  description), everything else `TransientFailure(OidcHttpException)`, including other OAuth errors, discovery
+  failures, timeouts and redirects. `CancellationException` is rethrown.
+- Revocation: RFC 7009 form `token`, `token_type_hint`, client authentication. `NotSupported` without
+  `revocation_endpoint`, `Failed` for anything but 200.
+- `OidcHttpException` carries operation, problem, status, the OAuth error code and the transport failure; never a
+  token, body, header or cause. `errorDescription` is sanitized provider text and not part of the message.
+- `OidcHttpListener` gets operation, host, path, status, problem, time and headers after `SensitiveHeaders.redact`.
+
+### App-side wiring (Android)
+
+1. Once per process, next to `KubeEngines.platformDefault()`:
+
+   ```kotlin
+   val oidc = KtorOidcClient(engines.tls, settings = { identity -> vault.oidcSettings(identity) })
+   val registry = OidcSessionRegistry(VaultTokenStore(vault), endpoint = oidc, clock = { System.currentTimeMillis() / 1000 },
+       scope = applicationScope, revocation = oidc)
+   val loginFlow = OidcLoginFlow(oidc, registry, PlatformCrypto.secureRandom, PlatformCrypto.sha256, clock)
+   ```
+
+   `vault.oidcSettings(identity)` returns `OidcClientSettings(trust, clientSecret)`: the kubeconfig's
+   `client-secret` (from the `CredentialPlanner` `Oidc` plan, kept in the vault) and, for an in-house provider,
+   `TlsTrust.CustomCa(pem)`. Public providers need `OidcClientSettings()`.
+
+2. `TokenStore` on the vault. Persist every field of `TokenSet`, including `obtainedAtEpochSeconds` and
+   `needsReauthentication`; call `reveal()` only to write the encrypted record. `save` must be durable before it
+   returns. Example record: `{idToken, refreshToken, accessToken, expiresAt, obtainedAt, needsReauthentication}`
+   encrypted with a non-exportable Keystore key, under `identity.key`.
+
+3. Identity from a kubeconfig `Oidc(issuerUrl, clientId, clientSecret, extraScopes)` plan:
+   `OidcIdentity(issuerUrl, clientId, extraScopes + "offline_access")` (drop `offline_access` if the provider or
+   the owner decides against offline sessions; finding 19). Spell the issuer exactly as the provider does.
+
+4. Login, from a scope that survives configuration changes (a ViewModel), because the app goes to the background
+   while Custom Tabs is open:
+
+   ```kotlin
+   val result = loginFlow.login(
+       identity,
+       receivers = LoopbackRedirectReceiver.factory(),                      // 8000, then 18000
+       openBrowser = { url -> CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url)) },
+   )
+   ```
+
+   The app needs the `INTERNET` permission for the listener; the network security config does not apply to it,
+   because the browser, not the app, makes the cleartext loopback request. If the process dies while the browser
+   is open, the login is lost and times out; start it again. Never put the authorization URL or anything from it
+   into saved state.
+
+5. Results:
+
+   | Outcome | UI |
+   | --- | --- |
+   | `LoginResult.Success(loggedIn)` | Show `loggedIn.displayName` and the issuer. The login is the consent for the cluster it was started from: persist `allowList.allow(origin with pinned CA)` |
+   | `ProviderError("access_denied", _)` | The user cancelled. Back to the cluster screen |
+   | `ProviderError("login_required" or "interaction_required", _)` after `prompt=none` | Start the interactive login |
+   | `ProviderError(other, description)` | Show the sanitized `error` and `description` |
+   | `CallbackRejected`, `IdTokenRejected` | Generic "login failed"; nothing was stored |
+   | `RedirectPortUnavailableException(ports)` | "Ports 8000 and 18000 are in use by another app"; offer to retry |
+   | `RedirectTimeoutException` | "The login was not completed in time" |
+   | `OidcHttpException` | Map `problem`: `TRANSPORT`/`TIMEOUT` offline, `METADATA_REJECTED` misconfigured issuer, `OAUTH_ERROR` show `oauthError` |
+
+6. Per cluster: `ClusterConnection(endpoint, tls, OidcCredentialSource(registry.session(identity),
+   endpoint.origin.withCaSpkiSha256(pin.hex), allowListStore))`. `ServerAllowListStore` is the app's persisted
+   allow-list per identity key. The source maps session results and bindings as in
+   `transport-and-client.md`, "Mapping the OIDC session onto CredentialSource"; it never throws except
+   cancellation.
+
+7. Logout: `registry.session(identity).logout()`; revocation runs when the provider advertises an endpoint.
+
+8. Provider registration: a public client with redirect URIs `http://localhost:8000` and
+   `http://localhost:18000`, like kubelogin. Confidential clients work too (client secret in the vault).
+
+### Tests
+
+- `commonTest`: `KtorOidcClientTest` (discovery and cache, issuer and https checks, typed failures, no redirects,
+  body limits declared and streamed, code exchange form, basic and post client authentication, refresh parsing,
+  error mapping, timeout on virtual time, cancellation, no secrets in errors or events, provider trust, revocation),
+  `OidcCredentialSourceTest` (the mapping table, binding before every token, after a 401 too),
+  `OidcLoginFlowTest` (whole flow with a fake provider and a fake browser: success, forged state, provider error,
+  nonce mismatch, missing ID token, refused code).
+- `jvmTest`: `LoopbackRedirectReceiverTest` on real sockets (redirect URI form, loopback only, callback page,
+  forged state, wrong path, method, absolute target, oversized head, Host header, taken and wildcard-held ports,
+  fallback port, timeout, cancellation), `LoopbackLoginFlowTest` (fake provider, real loopback, simulated browser).
+- Live: `LiveDexLoginTest`, gated by `KUBEKMP_IT_DEX_ISSUER`; see `kube-kmp-auth-ktor/dex/README.md`.
 
 ## Kubeconfig import
 

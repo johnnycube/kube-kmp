@@ -330,8 +330,8 @@ OIDC session onto CredentialSource". The client calls `credentials()` before eve
 `ServerBinding` when the cluster is opened; the mapping per request is only the safety net.
 
 ```kotlin
-// OidcCredentialSource: the adapter described in that section (app code or the next auth phase).
-val connection = ClusterConnection(endpoint, TlsConfig(trust), OidcCredentialSource(manager, allowList, pinnedOrigin))
+// OidcCredentialSource (kube-kmp-auth-ktor): the adapter described in that section.
+val connection = ClusterConnection(endpoint, TlsConfig(trust), OidcCredentialSource(manager, pinnedOrigin, allowListStore))
 val client = KubeClients.create(connection, engines)
 ```
 
@@ -424,8 +424,9 @@ All three apply the transport rules on top of `WebUrl`'s syntax:
 ## Mapping the OIDC session onto CredentialSource
 
 `kube-kmp-auth` keeps its own result types (`SessionResult`, `LoginReason`, `ServerBinding`). The OIDC
-`CredentialSource` adapter (next phase) is a thin mapping per cluster. It holds the cluster's `OidcSessionManager`,
-the `ServerAllowList` and the cluster's pinned `ServerOrigin`.
+`CredentialSource` adapter, `OidcCredentialSource` in `kube-kmp-auth-ktor`, is a thin mapping per cluster. It holds
+the cluster's `OidcSessionManager`, the cluster's pinned `ServerOrigin` and a `ServerAllowListStore` from which it
+loads the identity's `ServerAllowList` before every token (and saves an `updatedList`).
 
 | Auth result | `credentials()` / `onUnauthorized()` returns | What the client throws |
 | --- | --- | --- |
