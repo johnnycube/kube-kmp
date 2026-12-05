@@ -25,6 +25,11 @@ public class ProviderMetadata private constructor(
     public val revocationEndpoint: String?,
     /** `authorization_response_iss_parameter_supported`, RFC 9207. Pass to [PendingAuthorization.validateCallback]. */
     public val issuerParameterSupported: Boolean,
+    /**
+     * `token_endpoint_auth_methods_supported`, string entries only, or null when the document does not list them
+     * (OAuth 2.0 then means `client_secret_basic`). Decides how a confidential client sends its secret.
+     */
+    public val tokenEndpointAuthMethodsSupported: List<String>?,
 ) {
     override fun toString(): String = "ProviderMetadata(issuer=$issuer)"
 
@@ -49,7 +54,9 @@ public class ProviderMetadata private constructor(
                 throw ProviderMetadataException(ProviderMetadataProblem.S256_NOT_SUPPORTED)
             }
             val issParameter = (document["authorization_response_iss_parameter_supported"] as? JsonPrimitive)?.booleanOrNull ?: false
-            return ProviderMetadata(identity.issuer, authorization, token, revocation, issParameter)
+            val authMethods = (document["token_endpoint_auth_methods_supported"] as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { entry -> entry.isString }?.content }
+            return ProviderMetadata(identity.issuer, authorization, token, revocation, issParameter, authMethods)
         }
 
         private fun requireSecureEndpoint(endpoint: String) {

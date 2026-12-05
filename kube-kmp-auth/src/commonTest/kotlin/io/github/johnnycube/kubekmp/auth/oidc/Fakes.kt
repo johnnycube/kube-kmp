@@ -25,6 +25,7 @@ internal object TestJwt {
         nonce: String? = null,
         azp: String? = null,
         marker: String = "",
+        claims: Map<String, String> = emptyMap(),
     ): Secret {
         val payload = buildJsonObject {
             put("iss", iss)
@@ -35,6 +36,7 @@ internal object TestJwt {
             nonce?.let { put("nonce", it) }
             azp?.let { put("azp", it) }
             if (marker.isNotEmpty()) put("marker", marker)
+            for ((key, value) in claims) put(key, value)
         }
         val header = base64Url.encode("""{"alg":"RS256"}""".encodeToByteArray())
         return Secret("$header.${base64Url.encode(payload.toString().encodeToByteArray())}.c2ln")

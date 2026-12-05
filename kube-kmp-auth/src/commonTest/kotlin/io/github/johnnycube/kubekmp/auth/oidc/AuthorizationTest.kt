@@ -236,6 +236,17 @@ class IdTokenClaimsTest {
     }
 
     @Test
+    fun exposesDisplayClaimsWithUnsafeCharactersReplaced() {
+        val claims = IdTokenClaims.decode(
+            TestJwt.token(exp = now, claims = mapOf("email" to "alice@example.com", "preferred_username" to "al\u202Eice")),
+        )!!
+        assertEquals("alice@example.com", claims.email)
+        assertEquals("al\uFFFDice", claims.preferredUsername)
+        assertNull(IdTokenClaims.decode(TestJwt.token(exp = now))!!.email)
+        assertFalse("alice@example.com" in claims.toString())
+    }
+
+    @Test
     fun malformedTokensDecodeToNull() {
         for (token in listOf("", "a.b", "a.b.c.d.e", "a.!!!.c", "a.${"e30"}x.c", "x".repeat(70_000))) {
             assertNull(IdTokenClaims.decode(Secret(token)), token.take(20))
@@ -333,5 +344,15 @@ class ProviderMetadataTest {
             ProviderMetadata.fromJson(document(extra = ""","code_challenge_methods_supported":["plain"]"""), identity)
         }
         assertEquals(ProviderMetadataProblem.S256_NOT_SUPPORTED, plain.problem)
+    }
+
+    @Test
+    fun exposesTheClientAuthenticationMethods() {
+        assertNull(ProviderMetadata.fromJson(document(), identity).tokenEndpointAuthMethodsSupported)
+        val metadata = ProviderMetadata.fromJson(
+            document(extra = ""","token_endpoint_auth_methods_supported":["client_secret_post",7,"private_key_jwt"]"""),
+            identity,
+        )
+        assertEquals(listOf("client_secret_post", "private_key_jwt"), metadata.tokenEndpointAuthMethodsSupported)
     }
 }

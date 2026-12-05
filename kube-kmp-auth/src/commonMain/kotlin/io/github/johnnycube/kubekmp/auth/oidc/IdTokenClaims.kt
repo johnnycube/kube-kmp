@@ -33,6 +33,13 @@ public class IdTokenClaims private constructor(
     public val issuedAt: Long?,
     /** `nonce`. */
     public val nonce: String?,
+    /**
+     * `email`, for display only (for example on the consent screen after a login). Provider text: control, bidi
+     * and zero-width characters are replaced and the length is capped. Never use it to decide anything.
+     */
+    public val email: String?,
+    /** `preferred_username`, for display only, sanitized like [email]. */
+    public val preferredUsername: String?,
 ) {
     /**
      * Checks the claims after a login, OpenID Connect Core 3.1.3.7. Returns null when the token is acceptable.
@@ -80,6 +87,7 @@ public class IdTokenClaims private constructor(
         public const val DEFAULT_SKEW_SECONDS: Long = 60
 
         private const val MAX_TOKEN_LENGTH = 64 * 1024
+        private const val MAX_DISPLAY_CLAIM_LENGTH = 256
         private val base64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
 
         /**
@@ -111,6 +119,8 @@ public class IdTokenClaims private constructor(
                 expiresAt = payload.number("exp"),
                 issuedAt = payload.number("iat"),
                 nonce = payload.text("nonce"),
+                email = payload.text("email")?.let { OidcText.display(it, MAX_DISPLAY_CLAIM_LENGTH) },
+                preferredUsername = payload.text("preferred_username")?.let { OidcText.display(it, MAX_DISPLAY_CLAIM_LENGTH) },
             )
         }
 
