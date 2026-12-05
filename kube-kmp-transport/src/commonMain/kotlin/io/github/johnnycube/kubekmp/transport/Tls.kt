@@ -133,9 +133,10 @@ public data class TlsConfig(
 }
 
 /**
- * The pure part of CA pinning. The engine computes the SHA-256 of the SPKI of every CA certificate in the
- * chain it verified (platform crypto) and asks [check]. Keeping the decision here makes it the same on every
- * platform and testable without a TLS stack.
+ * The pure part of CA pinning: a comparison of pin values, no crypto. The engine computes the SHA-256 of the
+ * SPKI of every CA certificate in the chain it verified, with `Spki.pinSha256` and the `Sha256` port of
+ * `kube-kmp-crypto`, and asks [check]. Keeping the decision here makes it the same on every platform and
+ * testable without a TLS stack. This module defines no crypto ports of its own.
  */
 public object CaPinning {
     /**

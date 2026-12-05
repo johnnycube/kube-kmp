@@ -22,7 +22,10 @@ public object KubeLimits {
     /** Largest WebSocket frame of exec, attach and port-forward: 4 MiB. */
     public const val MAX_WEBSOCKET_FRAME_BYTES: Int = 4 * 1024 * 1024
 
-    /** Deepest JSON nesting kept. Deeper subtrees are replaced by a placeholder. Deep CRD schemas stay intact. */
+    /**
+     * Deepest JSON nesting kept: 256, the same as the YAML adapter's maxDepth. Deeper subtrees are replaced by a
+     * placeholder. Deep CRD schemas stay intact.
+     */
     public const val MAX_JSON_DEPTH: Int = 256
 
     /** Most JSON elements kept per document. Elements past the limit are replaced by placeholders. */
