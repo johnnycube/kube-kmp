@@ -1,0 +1,116 @@
+package io.github.johnnycube.kubekmp.transport
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Everything one cluster connection needs: where, how to verify, how to authenticate.
+ *
+ * Construction rejects combinations that would leak credentials: an `http://` endpoint with a client
+ * certificate, or with a TLS trust other than [TlsTrust.SystemRoots] (which is then meaningless). A bearer
+ * token for an `http://` endpoint is refused per request by [CredentialExecutor].
+ */
+public class ClusterConnection(
+    /** The API server. */
+    public val endpoint: ServerEndpoint,
+    /** TLS settings. Ignored for `http` endpoints, which must use the defaults. */
+    public val tls: TlsConfig,
+    /** Where credentials come from. */
+    public val credentials: CredentialSource,
+) {
+    init {
+        if (!endpoint.isHttps) {
+            require(tls.clientIdentity == null) { "A client certificate is never used over http" }
+            require(tls.trust == TlsTrust.SystemRoots && tls.serverName == null) { "TLS settings make no sense for an http server" }
+        }
+    }
+
+    override fun toString(): String = "ClusterConnection($endpoint, ${tls.trust})"
+}
+
+/**
+ * What an engine is configured with. Engines are shared by all clusters with equal [key]s, and never across
+ * different keys, so a client certificate or a custom CA can never be used for another cluster
+ * (transport requirements 2, 7 and 8).
+ */
+public data class EngineSpec(
+    /** TLS settings. */
+    val tls: TlsConfig,
+    /** Timeouts. */
+    val timeouts: Timeouts,
+    /** Size limits; the WebSocket frame limit is an engine setting. */
+    val limits: TransportLimits,
+) {
+    /** The identity of this configuration. The client identity counts by its [ClientIdentity.id]. */
+    val key: EngineKey get() = EngineKey(tls.trust, tls.serverName, tls.clientIdentity?.id, timeouts, limits)
+}
+
+/** Equality key of an [EngineSpec]. */
+public data class EngineKey(
+    /** Trust. */
+    val trust: TlsTrust,
+    /** SNI and verification name override. */
+    val serverName: String?,
+    /** Id of the client identity, or null. */
+    val clientIdentityId: String?,
+    /** Timeouts. */
+    val timeouts: Timeouts,
+    /** Limits. */
+    val limits: TransportLimits,
+)
+
+/**
+ * Creates HTTP engines, one per [EngineSpec]. The Ktor implementation is `EngineFactory<HttpClientEngine>`
+ * (OkHttp on JVM and Android, Darwin on iOS). This module stays free of Ktor so its contracts are usable and
+ * testable without an HTTP stack.
+ *
+ * An engine created here must meet the transport requirements of the security review:
+ * 1. Verify certificates always, unless the trust is [TlsTrust.InsecureAcknowledged].
+ * 2. [TlsTrust.CustomCa] replaces the system roots for this engine only; never touch global trust.
+ * 3. Never trust user-installed CAs.
+ * 4. Use [TlsConfig.serverName] for SNI and hostname verification; never disable hostname verification.
+ * 5. Verify IP-address servers against IP SANs.
+ * 6. For [TlsTrust.Pinned], call [CaPinning.check] on every handshake, including WebSocket upgrades and
+ *    reconnects, and fail with its exception.
+ * 7. Present [TlsConfig.clientIdentity] only on connections of this engine.
+ * 8. Use the same TLS setup for WebSockets as for REST.
+ * 9. Do not follow redirects; a 3xx is `TransportFailure.RedirectRefused`.
+ * 10. Apply [Timeouts.connect] and [TransportLimits.maxWebSocketFrameBytes] at the engine level.
+ */
+public fun interface EngineFactory<out E : AutoCloseable> {
+    /** A new engine for [spec]. Throws [IllegalArgumentException] for an unsupported [ClientIdentity] type. */
+    public fun create(spec: EngineSpec): E
+}
+
+/**
+ * Keeps one engine per [EngineKey] for the whole process, so connection pools are shared where it is safe and
+ * separated where it is not. Thread-safe.
+ */
+public class EnginePool<E : AutoCloseable>(private val factory: EngineFactory<E>) {
+    private val mutex = Mutex()
+    private val engines = LinkedHashMap<EngineKey, E>()
+    private var closed = false
+
+    /** The engine for [spec], created on first use. Throws [IllegalStateException] after [close]. */
+    public suspend fun engineFor(spec: EngineSpec): E = mutex.withLock {
+        check(!closed) { "The engine pool is closed" }
+        engines.getOrPut(spec.key) { factory.create(spec) }
+    }
+
+    /** Number of engines alive. */
+    public suspend fun size(): Int = mutex.withLock { engines.size }
+
+    /** Closes and forgets the engine of [spec], for example after a CA change was confirmed. */
+    public suspend fun evict(spec: EngineSpec) {
+        mutex.withLock { engines.remove(spec.key) }?.close()
+    }
+
+    /** Closes every engine. Later calls of [engineFor] fail. */
+    public suspend fun close() {
+        val toClose = mutex.withLock {
+            closed = true
+            engines.values.toList().also { engines.clear() }
+        }
+        toClose.forEach { it.close() }
+    }
+}

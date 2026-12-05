@@ -15,6 +15,7 @@ rootProject.name = "kube-kmp"
 
 include(
     ":kube-kmp-core",
+    ":kube-kmp-transport",
     ":kube-kmp-client",
     ":kube-kmp-stream",
     ":kube-kmp-auth",
