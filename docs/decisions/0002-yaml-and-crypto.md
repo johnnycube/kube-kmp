@@ -1,6 +1,7 @@
 # 0002: YAML library and crypto library (spike M0-5)
 
-Date: 5 December 2026. Status: proposed.
+Date: 5 December 2026. Status: accepted, implemented in `kube-kmp-yaml` and `kube-kmp-crypto` (and
+`Kubeconfig.fromYaml` in `kube-kmp-config`). Deviations from the proposal below are listed under "Implementation".
 Inputs: `docs/decisions/0001-review-decisions.md`, `docs/reviews/2026-12-05-security-review.md` (findings 12, 13,
 17), the app's spec (kubeconfig import by paste and QR, descriptors, YAML viewer M3-7, descriptor errors
 with line and reason M6-1, PKCE, CA pinning, backup crypto).
@@ -359,6 +360,25 @@ parameters on a mid-range phone) before the backup format is fixed.
 ./gradlew :spike-yaml:probe -PprobeArgs=dump               # writes fixtures for regenerating the kubectl goldens
 ```
 
+## Implementation
+
+Implemented on 5 December 2026 as proposed, with these differences:
+
+- `YamlDecodeException` never names a duplicate key or a tag: both are input text. The reason is
+  `duplicate mapping key` or `unsupported tag`; the line and column identify the place. Parser messages are mapped
+  from a list of known prefixes to fixed text; anything unknown becomes `malformed YAML`.
+- Floats are formatted as Go's `encoding/json` does (`1e3` and `1.0` become `1000` and `1`, `1e-7` stays), so
+  decoded trees equal kubectl's JSON. `!!binary` stays base64 text (go-yaml decodes it to raw bytes, which a JSON
+  string cannot hold).
+- `KubeYaml.decode` returns `JsonNull` for an empty stream and rejects more than one document.
+- `YamlEncodeOptions` has `maxDepth` (default 256) because the emitter recurses; a string at the document root is
+  always quoted; keys longer than an implicit key allows use the explicit `? key` form; non-string primitives must be
+  JSON numbers or booleans.
+- `Spki.pinSha256Hex` gives the hex form `ServerOrigin.caSpkiSha256` stores; `CertificateFormatException` carries a
+  fixed reason only.
+- `Kubeconfig.fromYaml` maps YAML errors to `KubeconfigException` (`MALFORMED`, `DUPLICATE_KEY`, `TOO_LARGE`,
+  `UNSUPPORTED_YAML`, `MULTIPLE_DOCUMENTS`) with a `line L, column C` location and a `detail`.
+
 ## Open points
 
 - Run the common tests on an iOS simulator (Mac) and measure parse and emit on a mid-range Android phone and on iOS.
@@ -366,4 +386,4 @@ parameters on a mid-range phone) before the backup format is fixed.
 - Confirm `maxDepth` 256 against the deepest real CRD schemas in the descriptor packs (Flux, Argo CD,
   CloudNativePG, cert-manager, Cilium) and align it with the transport's JSON depth limit.
 - Viewer outline (folding ranges) from the emitter; Secret masking on the tree in the app.
-- Delete `spike-yaml`, `spike-yaml-kaml` and `spike-crypto` once `kube-kmp-yaml` and `kube-kmp-crypto` exist.
+- The spike modules were never merged; branch `spike/m0-5-yaml-crypto` can be deleted.

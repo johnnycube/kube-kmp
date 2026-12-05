@@ -16,6 +16,13 @@ One new file, `ServerOrigin.kt`, shared by auth, config and the coming transport
 | `WebUrl.parse(text)` / `WebUrl.parseOrNull(text)` | Strict absolute http(s) URL. Rejects whitespace, control and non-ASCII characters, backslashes, bad escapes and dot segments. Keeps `path`, `query`, `fragment`; user info only as `hasUserInfo`, never its value |
 | `InvalidUrlException(problem: UrlProblem)` | Carries the problem only, never the input |
 
+### kube-kmp-crypto (`io.github.johnnycube.kubekmp.crypto`)
+
+`Sha256` and `SecureRandomBytes` moved here from `kube-kmp-auth` (update imports; auth exposes the module through
+`api`). `PlatformCrypto.sha256` and `PlatformCrypto.secureRandom` are the platform implementations to pass to
+`PendingAuthorization.create` and `Pkce`. `Spki.certificatesFromPem`, `Spki.fromCertificate`, `Spki.pinSha256` and
+`Spki.pinSha256Hex` compute CA pins; the hex form goes into `ServerOrigin.withCaSpkiSha256`.
+
 ### kube-kmp-auth (`io.github.johnnycube.kubekmp.auth.oidc`)
 
 Identity and binding
@@ -75,8 +82,10 @@ Model and parsing
 | `ExecConfig(command, args, env: Map<String, Secret>, apiVersion)` | Now a class; `toString` shows command, arg count, env names |
 | `AuthProviderConfig(name, config)` | Now a class; `toString` shows keys only |
 | `Kubeconfig.fromJson(root)` | Rejects duplicate cluster, user and context names. Lists skipped entries in `skippedEntries` |
+| `Kubeconfig.fromYaml(text)` | Reads a kubeconfig file (YAML or JSON) through `KubeYaml` with `YamlLimits.Kubeconfig` and kubectl's scalar semantics. One document |
+| `Kubeconfig.fromYamlAll(text)` | Reads a `---` separated paste of several files, one `Kubeconfig` each; empty documents are skipped |
 | `Kubeconfig.parseJson(text)` | For JSON kubeconfigs |
-| `KubeconfigException(problem: KubeconfigProblem, location)` | `MALFORMED` (location `offset N`), `NOT_AN_OBJECT`, `DUPLICATE_NAME` (location like `users[3]`). Never carries content |
+| `KubeconfigException(problem: KubeconfigProblem, location, detail = null)` | `MALFORMED` (location `offset N` or `line L, column C`), `NOT_AN_OBJECT`, `DUPLICATE_NAME` (location like `users[3]`, in `fromYamlAll` `document 2, users[3]`), `DUPLICATE_KEY` (a second `server:` and the like), `TOO_LARGE`, `UNSUPPORTED_YAML`, `MULTIPLE_DOCUMENTS`. `detail` is a fixed YAML reason. Never carries content |
 
 Credential plans (`CredentialPlanner.plan(user)`)
 
@@ -164,8 +173,9 @@ Rules:
 
 ## Kubeconfig import
 
-1. Parse: YAML through the chosen YAML library into a `JsonObject`, then `Kubeconfig.fromJson`; JSON files through
-   `Kubeconfig.parseJson`. On `KubeconfigException` show the problem and location; never log the input.
+1. Parse with `Kubeconfig.fromYaml(text)` (it reads JSON too). For a paste that may hold several files use
+   `Kubeconfig.fromYamlAll(text)` and let the user pick. On `KubeconfigException` show the problem, location and
+   detail; never log the input. Parse on `Dispatchers.Default`; the input limit is 1 MiB.
 2. `ImportReport.of(config)` and build the review screen from it. Do not re-derive TLS or credential decisions.
 3. Show per context: name, `server.url`, `tls`, `auth`, `issuerHost`, `namespace`, `isCurrent`, and every finding.
 4. Apply the user's choices per cluster (opt-ins, provided files, replacement credentials). Contexts with status
