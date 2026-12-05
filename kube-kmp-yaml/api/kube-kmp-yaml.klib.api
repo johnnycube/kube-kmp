@@ -1,0 +1,133 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.johnnycube:kube-kmp-yaml>
+final enum class io.github.johnnycube.kubekmp.yaml/YamlSchema : kotlin/Enum<io.github.johnnycube.kubekmp.yaml/YamlSchema> { // io.github.johnnycube.kubekmp.yaml/YamlSchema|null[0]
+    enum entry Core // io.github.johnnycube.kubekmp.yaml/YamlSchema.Core|null[0]
+    enum entry Kubernetes // io.github.johnnycube.kubekmp.yaml/YamlSchema.Kubernetes|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.yaml/YamlSchema.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.yaml/YamlSchema> // io.github.johnnycube.kubekmp.yaml/YamlSchema.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.yaml/YamlSchema // io.github.johnnycube.kubekmp.yaml/YamlSchema.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.yaml/YamlSchema> // io.github.johnnycube.kubekmp.yaml/YamlSchema.values|values#static(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.yaml/YamlDecodeException : kotlin/Exception { // io.github.johnnycube.kubekmp.yaml/YamlDecodeException|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind, kotlin/Int, kotlin/Int, kotlin/String) // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.<init>|<init>(io.github.johnnycube.kubekmp.yaml.YamlDecodeException.Kind;kotlin.Int;kotlin.Int;kotlin.String){}[0]
+
+    final val column // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.column|{}column[0]
+        final fun <get-column>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.column.<get-column>|<get-column>(){}[0]
+    final val kind // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.kind|{}kind[0]
+        final fun <get-kind>(): io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.kind.<get-kind>|<get-kind>(){}[0]
+    final val line // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.line|{}line[0]
+        final fun <get-line>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.line.<get-line>|<get-line>(){}[0]
+    final val reason // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.reason|{}reason[0]
+        final fun <get-reason>(): kotlin/String // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.reason.<get-reason>|<get-reason>(){}[0]
+
+    final enum class Kind : kotlin/Enum<io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind> { // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind|null[0]
+        enum entry DuplicateKey // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.DuplicateKey|null[0]
+        enum entry InvalidValue // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.InvalidValue|null[0]
+        enum entry Limit // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.Limit|null[0]
+        enum entry Syntax // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.Syntax|null[0]
+        enum entry Unsupported // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.Unsupported|null[0]
+
+        final val entries // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind> // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind> // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.values|values#static(){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.yaml/YamlDocument { // io.github.johnnycube.kubekmp.yaml/YamlDocument|null[0]
+    constructor <init>(kotlinx.serialization.json/JsonElement, kotlin.collections/Map<kotlin/String, io.github.johnnycube.kubekmp.yaml/YamlPosition>) // io.github.johnnycube.kubekmp.yaml/YamlDocument.<init>|<init>(kotlinx.serialization.json.JsonElement;kotlin.collections.Map<kotlin.String,io.github.johnnycube.kubekmp.yaml.YamlPosition>){}[0]
+
+    final val element // io.github.johnnycube.kubekmp.yaml/YamlDocument.element|{}element[0]
+        final fun <get-element>(): kotlinx.serialization.json/JsonElement // io.github.johnnycube.kubekmp.yaml/YamlDocument.element.<get-element>|<get-element>(){}[0]
+    final val positions // io.github.johnnycube.kubekmp.yaml/YamlDocument.positions|{}positions[0]
+        final fun <get-positions>(): kotlin.collections/Map<kotlin/String, io.github.johnnycube.kubekmp.yaml/YamlPosition> // io.github.johnnycube.kubekmp.yaml/YamlDocument.positions.<get-positions>|<get-positions>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.yaml/YamlDocument.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions { // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions|null[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ...) // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.<init>|<init>(kotlin.Boolean;kotlin.Int){}[0]
+
+    final val maxDepth // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.maxDepth|{}maxDepth[0]
+        final fun <get-maxDepth>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.maxDepth.<get-maxDepth>|<get-maxDepth>(){}[0]
+    final val sortKeys // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.sortKeys|{}sortKeys[0]
+        final fun <get-sortKeys>(): kotlin/Boolean // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.sortKeys.<get-sortKeys>|<get-sortKeys>(){}[0]
+
+    final fun component1(): kotlin/Boolean // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.component2|component2(){}[0]
+    final fun copy(kotlin/Boolean = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.copy|copy(kotlin.Boolean;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.yaml/YamlLimits { // io.github.johnnycube.kubekmp.yaml/YamlLimits|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int) // io.github.johnnycube.kubekmp.yaml/YamlLimits.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val maxAliasExpandedNodes // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxAliasExpandedNodes|{}maxAliasExpandedNodes[0]
+        final fun <get-maxAliasExpandedNodes>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxAliasExpandedNodes.<get-maxAliasExpandedNodes>|<get-maxAliasExpandedNodes>(){}[0]
+    final val maxDepth // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxDepth|{}maxDepth[0]
+        final fun <get-maxDepth>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxDepth.<get-maxDepth>|<get-maxDepth>(){}[0]
+    final val maxDocuments // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxDocuments|{}maxDocuments[0]
+        final fun <get-maxDocuments>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxDocuments.<get-maxDocuments>|<get-maxDocuments>(){}[0]
+    final val maxInputChars // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxInputChars|{}maxInputChars[0]
+        final fun <get-maxInputChars>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxInputChars.<get-maxInputChars>|<get-maxInputChars>(){}[0]
+    final val maxKeyChars // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxKeyChars|{}maxKeyChars[0]
+        final fun <get-maxKeyChars>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxKeyChars.<get-maxKeyChars>|<get-maxKeyChars>(){}[0]
+    final val maxNodes // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxNodes|{}maxNodes[0]
+        final fun <get-maxNodes>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxNodes.<get-maxNodes>|<get-maxNodes>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component4|component4(){}[0]
+    final fun component5(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component5|component5(){}[0]
+    final fun component6(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component6|component6(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.yaml/YamlLimits // io.github.johnnycube.kubekmp.yaml/YamlLimits.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.yaml/YamlLimits.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.yaml/YamlLimits.toString|toString(){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion|null[0]
+        final val Descriptor // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Descriptor|{}Descriptor[0]
+            final fun <get-Descriptor>(): io.github.johnnycube.kubekmp.yaml/YamlLimits // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Descriptor.<get-Descriptor>|<get-Descriptor>(){}[0]
+        final val Kubeconfig // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Kubeconfig|{}Kubeconfig[0]
+            final fun <get-Kubeconfig>(): io.github.johnnycube.kubekmp.yaml/YamlLimits // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Kubeconfig.<get-Kubeconfig>|<get-Kubeconfig>(){}[0]
+        final val Manifests // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Manifests|{}Manifests[0]
+            final fun <get-Manifests>(): io.github.johnnycube.kubekmp.yaml/YamlLimits // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Manifests.<get-Manifests>|<get-Manifests>(){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.yaml/YamlPosition { // io.github.johnnycube.kubekmp.yaml/YamlPosition|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int) // io.github.johnnycube.kubekmp.yaml/YamlPosition.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val column // io.github.johnnycube.kubekmp.yaml/YamlPosition.column|{}column[0]
+        final fun <get-column>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlPosition.column.<get-column>|<get-column>(){}[0]
+    final val line // io.github.johnnycube.kubekmp.yaml/YamlPosition.line|{}line[0]
+        final fun <get-line>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlPosition.line.<get-line>|<get-line>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlPosition.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlPosition.component2|component2(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.yaml/YamlPosition // io.github.johnnycube.kubekmp.yaml/YamlPosition.copy|copy(kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.yaml/YamlPosition.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlPosition.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.yaml/YamlPosition.toString|toString(){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.yaml/KubeYaml { // io.github.johnnycube.kubekmp.yaml/KubeYaml|null[0]
+    final fun decode(kotlin/String, io.github.johnnycube.kubekmp.yaml/YamlLimits = ..., io.github.johnnycube.kubekmp.yaml/YamlSchema = ...): kotlinx.serialization.json/JsonElement // io.github.johnnycube.kubekmp.yaml/KubeYaml.decode|decode(kotlin.String;io.github.johnnycube.kubekmp.yaml.YamlLimits;io.github.johnnycube.kubekmp.yaml.YamlSchema){}[0]
+    final fun decodeAll(kotlin/String, io.github.johnnycube.kubekmp.yaml/YamlLimits = ..., io.github.johnnycube.kubekmp.yaml/YamlSchema = ...): kotlin.collections/List<kotlinx.serialization.json/JsonElement> // io.github.johnnycube.kubekmp.yaml/KubeYaml.decodeAll|decodeAll(kotlin.String;io.github.johnnycube.kubekmp.yaml.YamlLimits;io.github.johnnycube.kubekmp.yaml.YamlSchema){}[0]
+    final fun decodeAllWithPositions(kotlin/String, io.github.johnnycube.kubekmp.yaml/YamlLimits = ..., io.github.johnnycube.kubekmp.yaml/YamlSchema = ...): kotlin.collections/List<io.github.johnnycube.kubekmp.yaml/YamlDocument> // io.github.johnnycube.kubekmp.yaml/KubeYaml.decodeAllWithPositions|decodeAllWithPositions(kotlin.String;io.github.johnnycube.kubekmp.yaml.YamlLimits;io.github.johnnycube.kubekmp.yaml.YamlSchema){}[0]
+    final fun encode(kotlinx.serialization.json/JsonElement, io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions = ...): kotlin/String // io.github.johnnycube.kubekmp.yaml/KubeYaml.encode|encode(kotlinx.serialization.json.JsonElement;io.github.johnnycube.kubekmp.yaml.YamlEncodeOptions){}[0]
+    final fun encodeAll(kotlin.collections/List<kotlinx.serialization.json/JsonElement>, io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions = ...): kotlin/String // io.github.johnnycube.kubekmp.yaml/KubeYaml.encodeAll|encodeAll(kotlin.collections.List<kotlinx.serialization.json.JsonElement>;io.github.johnnycube.kubekmp.yaml.YamlEncodeOptions){}[0]
+}

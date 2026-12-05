@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform) apply false
@@ -23,6 +24,18 @@ val sharesInternals = setOf(
 subprojects {
     plugins.withId("org.jetbrains.kotlin.multiplatform") {
         extensions.configure<KotlinMultiplatformExtension> {
+            // Kotlin's built-in ABI validation: the public API of every module is recorded in api/ (a JVM dump and
+            // a klib dump for the iOS targets) and `check` fails when it changes. After a deliberate API change, run
+            // `./gradlew updateKotlinAbi` and commit the dumps. Plumbing marked InternalKubeKmpApi is not public API
+            // for consumers, so it stays out of the dumps.
+            @OptIn(ExperimentalAbiValidation::class)
+            abiValidation {
+                filters {
+                    exclude {
+                        annotatedWith.add("io.github.johnnycube.kubekmp.core.InternalKubeKmpApi")
+                    }
+                }
+            }
             if (project.name in sharesInternals) {
                 compilerOptions {
                     optIn.add("io.github.johnnycube.kubekmp.core.InternalKubeKmpApi")
