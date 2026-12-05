@@ -9,6 +9,8 @@ import io.github.johnnycube.kubekmp.client.KubeClient
 import io.github.johnnycube.kubekmp.client.KubeList
 import io.github.johnnycube.kubekmp.client.KubeRequests
 import io.github.johnnycube.kubekmp.client.ListOptions
+import io.github.johnnycube.kubekmp.client.LogLine
+import io.github.johnnycube.kubekmp.client.LogOptions
 import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.PatchOptions
 import io.github.johnnycube.kubekmp.client.RawGet
@@ -33,6 +35,7 @@ import io.github.johnnycube.kubekmp.core.WatchEvent
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
@@ -40,6 +43,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.time.Instant
 
 /** The verbs of [KubeClient], for scripting failures and reading [FakeKubeClient.calls]. */
 public enum class Verb {
@@ -81,6 +85,9 @@ public enum class Verb {
 
     /** [KubeClient.getRaw]. */
     GET_RAW,
+
+    /** [KubeClient.logs]. */
+    LOGS,
 }
 
 /** One recorded call: the verb, the request path with query as the real client would send it, and the options object. */
@@ -135,6 +142,85 @@ public class FakeWatch<E> internal constructor(
 }
 
 /**
+ * One log stream a [FakeKubeClient] opened for [KubeClient.logs]. The test feeds it with [send], ends it normally with
+ * [close] (the container stopped, or a log without follow reached its end), or breaks it with [fail], the way a lost
+ * connection does. The API server never sends an error after the log started, so there is no in-stream error.
+ *
+ * Lines are delivered as sent, except that their timestamp is dropped when [options] did not ask for timestamps.
+ */
+public class FakeLogStream internal constructor(
+    /** The pod whose log was asked for. */
+    public val pod: ObjectRef,
+    /** Options of the call: container, follow, previous, tail, since, timestamps, limit. */
+    public val options: LogOptions,
+) {
+    internal val channel = Channel<Any>(Channel.UNLIMITED)
+
+    /** True until the collector stopped or the stream was ended. */
+    public var isActive: Boolean = true
+        internal set
+
+    /** Delivers [line] to the collector. */
+    public suspend fun send(line: LogLine) {
+        channel.send(FakeWatch.Holder(line))
+    }
+
+    /** Delivers a line of [text] without timestamp. */
+    public suspend fun send(text: String) {
+        send(LogLine(text))
+    }
+
+    /** Ends the flow with [error], for example `KubeException.Transport(TransportFailure.ConnectionLost)`. */
+    public suspend fun fail(error: Throwable) {
+        channel.send(error)
+    }
+
+    /** Ends the flow normally. */
+    public fun close() {
+        channel.close()
+    }
+
+    override fun toString(): String = "FakeLogStream(${pod.key}, $options)"
+}
+
+/**
+ * The errors the API server answers when there is no log to stream, with the server's own messages, so that
+ * `KubeException.Api.logUnavailableReason` classifies them as it classifies the real ones. Script them with
+ * [FakeKubeClient.failLogs] or [FakeKubeClient.failNext].
+ */
+public object FakeLogErrors {
+    /** 400: the container has not started; [reason] is the waiting reason, for example `PodInitializing`. */
+    public fun containerNotStarted(pod: String, container: String, reason: String = "ContainerCreating"): KubeException.Api =
+        badRequest("container \"$container\" in pod \"$pod\" is waiting to start: $reason")
+
+    /** 400: `previous` was asked for, but the container never terminated before. */
+    public fun noPreviousContainer(pod: String, container: String): KubeException.Api =
+        badRequest("previous terminated container \"$container\" in pod \"$pod\" not found")
+
+    /** 400: the pod has several [containers] and the call named none. */
+    public fun containerNameRequired(pod: String, containers: List<String>): KubeException.Api =
+        badRequest("a container name must be specified for pod $pod, choose one of: [${containers.joinToString(" ")}]")
+
+    /** 400: the pod has no container named [container]. */
+    public fun unknownContainer(pod: String, container: String): KubeException.Api =
+        badRequest("container $container is not valid for pod $pod")
+
+    /** 404: the pod does not exist. */
+    public fun podNotFound(pod: String): KubeException.Api = KubeException.Api(
+        KubeStatus(
+            code = 404,
+            status = "Failure",
+            reason = "NotFound",
+            message = "pods \"$pod\" not found",
+            details = StatusDetails(name = pod, kind = "pods"),
+        ),
+    )
+
+    private fun badRequest(message: String): KubeException.Api =
+        KubeException.Api(KubeStatus(code = 400, status = "Failure", reason = "BadRequest", message = message))
+}
+
+/**
  * A scriptable, in-memory [KubeClient] for tests of code that uses the library. Hand-written, no mocking.
  *
  * - Objects are kept per resource: seed them with [put]; writes change them. Every write bumps a global
@@ -144,6 +230,11 @@ public class FakeWatch<E> internal constructor(
  * - [listTable] returns a table set with [setTable], else a synthesized table of the stored objects.
  * - Watches are flows the test controls: [awaitWatch] / [awaitTableWatch] return the next opened watch,
  *   whose [FakeWatch.send] delivers events. Writes do not emit events by themselves.
+ * - Logs: every [logs] call opens a [FakeLogStream]; [awaitLogStream] returns it, with the options the call sent.
+ *   [setLogs] scripts canned lines, [failLogs] an error (see [FakeLogErrors]), per pod, container and `previous`.
+ *   Canned lines honour `tailLines`, `sinceTime` and `timestamps`; `sinceSeconds` and `limitBytes` are recorded but
+ *   not applied. Without follow, a scripted stream ends after its lines; with follow, or without script, the stream
+ *   stays open until the test ends it. The fake does not apply the line limit, and does not look at stored pods.
  * - [failNext] scripts failures per verb, consumed in order; [calls] records every call.
  * - Merge, strategic merge and apply patches are applied as JSON merge patches (RFC 7386); JSON patches
  *   are not supported and throw [UnsupportedOperationException].
@@ -162,6 +253,9 @@ public class FakeKubeClient(
     private val recorded = ArrayList<FakeCall>()
     private val watches = MutableStateFlow<List<FakeWatch<*>>>(emptyList())
     private val handedOut = HashSet<FakeWatch<*>>()
+    private val logScripts = HashMap<LogKey, LogScript>()
+    private val logStreams = MutableStateFlow<List<FakeLogStream>>(emptyList())
+    private val handedOutLogs = HashSet<FakeLogStream>()
     private var counter = 0L
     private var closed = false
 
@@ -170,6 +264,9 @@ public class FakeKubeClient(
 
     /** Every watch opened so far, including ended ones. */
     public val openedWatches: List<FakeWatch<*>> get() = watches.value
+
+    /** Every log stream opened so far, including ended ones. */
+    public val openedLogStreams: List<FakeLogStream> get() = logStreams.value
 
     /** The current resource version counter. */
     public val resourceVersion: String get() = counter.toString()
@@ -196,6 +293,22 @@ public class FakeKubeClient(
         raw[path] = response
     }
 
+    /**
+     * Canned [lines] for the log of [pod]: of [container], or of any container without a script of its own when null;
+     * of the [previous] container instance when true. Replaces the script for the same key, including a failure.
+     */
+    public fun setLogs(pod: ObjectRef, lines: List<LogLine>, container: String? = null, previous: Boolean = false) {
+        logScripts[LogKey(pod.namespace, pod.name, container, previous)] = LogScript(lines, null)
+    }
+
+    /**
+     * Every log call for [pod] (and [container], [previous], matched as for [setLogs]) fails with [error] before any
+     * line, as the server does with an error status. Replaces the script for the same key.
+     */
+    public fun failLogs(pod: ObjectRef, error: Throwable, container: String? = null, previous: Boolean = false) {
+        logScripts[LogKey(pod.namespace, pod.name, container, previous)] = LogScript(emptyList(), error)
+    }
+
     /** The next call of [verb] throws [error]. Several calls queue up. */
     public fun failNext(verb: Verb, error: Throwable) {
         failures.getOrPut(verb) { ArrayDeque() }.addLast(error)
@@ -210,6 +323,14 @@ public class FakeKubeClient(
     @Suppress("UNCHECKED_CAST")
     public suspend fun awaitTableWatch(predicate: (FakeWatch<TableWatchEvent>) -> Boolean = { true }): FakeWatch<TableWatchEvent> =
         awaitAny { it.table && predicate(it as FakeWatch<TableWatchEvent>) } as FakeWatch<TableWatchEvent>
+
+    /** The next log stream opened that matches [predicate] and was not returned before. Suspends until there is one. */
+    public suspend fun awaitLogStream(predicate: (FakeLogStream) -> Boolean = { true }): FakeLogStream {
+        val found = logStreams.first { list -> list.any { it !in handedOutLogs && predicate(it) } }
+            .first { it !in handedOutLogs && predicate(it) }
+        handedOutLogs += found
+        return found
+    }
 
     private suspend fun awaitAny(predicate: (FakeWatch<*>) -> Boolean): FakeWatch<*> {
         val found = watches.first { list -> list.any { it !in handedOut && predicate(it) } }.first { it !in handedOut && predicate(it) }
@@ -247,6 +368,51 @@ public class FakeKubeClient(
         watchFlow(Verb.WATCH_TABLE, KubeRequests.watchTable(target, options, table).pathAndQuery) {
             FakeWatch(target, options, table = true)
         }
+
+    override fun logs(pod: ObjectRef, options: LogOptions): Flow<LogLine> {
+        // Built now, like the real client, so a wrong reference fails at the call.
+        val path = KubeRequests.logs(pod, options).pathAndQuery
+        return flow { emitAll(openLog(pod, options, path)) }
+    }
+
+    /**
+     * The part of [logs] that happens when the server receives the request: records the call, throws scripted
+     * failures, opens the stream. `FakeApiServer` answers errors from here with their status before it streams.
+     */
+    internal fun openLog(pod: ObjectRef, options: LogOptions, path: String = KubeRequests.logs(pod, options).pathAndQuery): Flow<LogLine> {
+        val script = call(Verb.LOGS, path, options) {
+            val found = logScripts[LogKey(pod.namespace, pod.name, options.container, options.previous)]
+                ?: logScripts[LogKey(pod.namespace, pod.name, null, options.previous)]
+            found?.failure?.let { throw it }
+            found
+        }
+        val stream = FakeLogStream(pod, options)
+        logStreams.update { it + stream }
+        val canned = script?.let { cannedLines(it.lines, options) }
+        return flow {
+            try {
+                canned?.forEach { emit(asSent(it, options)) }
+                if (canned != null && !options.follow) return@flow
+                for (item in stream.channel) {
+                    when (item) {
+                        is FakeWatch.Holder -> emit(asSent(item.value as LogLine, options))
+                        is Throwable -> throw item
+                    }
+                }
+            } finally {
+                stream.isActive = false
+            }
+        }
+    }
+
+    private fun cannedLines(lines: List<LogLine>, options: LogOptions): List<LogLine> {
+        // The kubelet compares sinceTime with whole seconds.
+        val since = options.sinceTime?.let { Instant.fromEpochSeconds(it.epochSeconds) }
+        val recent = if (since == null) lines else lines.filter { line -> line.timestamp.let { it == null || it >= since } }
+        return options.tailLines?.let { recent.takeLast(it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) } ?: recent
+    }
+
+    private fun asSent(line: LogLine, options: LogOptions): LogLine = if (options.timestamps) line else line.copy(timestamp = null)
 
     override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
         call(Verb.CREATE, KubeRequests.create(target, obj, options).pathAndQuery, options) {
@@ -317,6 +483,7 @@ public class FakeKubeClient(
     override fun close() {
         closed = true
         watches.value.forEach { it.close() }
+        logStreams.value.forEach { it.close() }
     }
 
     private inline fun <R> call(verb: Verb, path: String, options: Any? = null, block: () -> R): R {
@@ -392,6 +559,10 @@ public class FakeKubeClient(
 
     private fun apiError(code: Int, reason: String, message: String): KubeException.Api =
         KubeException.Api(KubeStatus(code = code, status = "Failure", reason = reason, message = message))
+
+    private data class LogKey(val namespace: String?, val name: String, val container: String?, val previous: Boolean)
+
+    private class LogScript(val lines: List<LogLine>, val failure: Throwable?)
 
     private data class Requirement(val key: String, val value: String, val equal: Boolean)
 

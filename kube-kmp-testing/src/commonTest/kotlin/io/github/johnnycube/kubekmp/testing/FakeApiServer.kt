@@ -7,6 +7,7 @@ import io.github.johnnycube.kubekmp.client.GetOptions
 import io.github.johnnycube.kubekmp.client.IncludeObject
 import io.github.johnnycube.kubekmp.client.KubeList
 import io.github.johnnycube.kubekmp.client.ListOptions
+import io.github.johnnycube.kubekmp.client.LogOptions
 import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.PatchOptions
 import io.github.johnnycube.kubekmp.client.Preconditions
@@ -23,6 +24,7 @@ import io.github.johnnycube.kubekmp.core.KubeJson
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.KubeTable
+import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.TableColumn
 import io.github.johnnycube.kubekmp.core.TableRow
@@ -57,6 +59,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.time.Instant
 
 /**
  * An API server on Ktor's MockEngine whose state and semantics are those of a [FakeKubeClient]: each HTTP
@@ -142,6 +145,7 @@ internal class FakeApiServer(
                 else -> json("""{"kind":"Status","code":405}""", METHOD_NOT_ALLOWED)
             }
         }
+        if (tail.getOrNull(2) == "log" && method == "GET") return log(resource.obj(name, namespace), query)
         val target = resource.obj(name, namespace).let { ref -> tail.getOrNull(2)?.let { ref.subresource(it) } ?: ref }
         return when (method) {
             "GET" -> json(backing.get(target, GetOptions(query["resourceVersion"])).raw.toString())
@@ -188,6 +192,38 @@ internal class FakeApiServer(
             }
         }
         return respond(channel, HttpStatusCode.OK, headersOf("Content-Type", "application/json"))
+    }
+
+    /**
+     * The log subresource: errors of the fake's script answer with their status before anything is streamed; then
+     * each line is written as the kubelet does, with the RFC 3339 timestamp in front when there is one. A failure of
+     * the fake's stream breaks the connection.
+     */
+    private fun MockRequestHandleScope.log(pod: ObjectRef, query: Parameters): HttpResponseData {
+        val options = LogOptions(
+            container = query["container"],
+            follow = query["follow"] == "true",
+            previous = query["previous"] == "true",
+            tailLines = query["tailLines"]?.toLong(),
+            sinceSeconds = query["sinceSeconds"]?.toLong(),
+            sinceTime = query["sinceTime"]?.let { Instant.parse(it) },
+            timestamps = query["timestamps"] == "true",
+            limitBytes = query["limitBytes"]?.toLong(),
+        )
+        val lines = backing.openLog(pod, options)
+        val channel = ByteChannel(autoFlush = true)
+        scope.backgroundScope.launch {
+            try {
+                lines.collect { line -> channel.writeStringUtf8((line.timestamp?.let { "$it " } ?: "") + line.text + "\n") }
+                channel.flushAndClose()
+            } catch (e: CancellationException) {
+                channel.cancel(e)
+                throw e
+            } catch (e: Exception) {
+                channel.cancel(e)
+            }
+        }
+        return respond(channel, HttpStatusCode.OK, headersOf("Content-Type", "text/plain"))
     }
 
     private fun <E> mapLines(flow: Flow<E>, encode: (E) -> String): Flow<String> = flow.map(encode)

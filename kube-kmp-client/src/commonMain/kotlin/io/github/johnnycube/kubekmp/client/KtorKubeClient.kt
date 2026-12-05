@@ -57,6 +57,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
+import kotlin.time.Duration
 import kotlin.time.TimeSource
 
 /**
@@ -80,6 +81,10 @@ import kotlin.time.TimeSource
  * Watches ([watch], [watchTable]) run without a request timeout. Lines are framed with the watch line limit and
  * decoded one by one into a plain cold flow, so a slow collector suspends reading from the network. When no
  * byte arrives for `Timeouts.watchIdle` the flow fails with `Timeout(WATCH_IDLE)`.
+ *
+ * Logs ([logs]) stream the same way, framed by `LogLineFramer` with the log line limit. Without follow, silence
+ * longer than `Timeouts.read` fails with `Timeout(READ)`; a followed log has no timeout after the connection is
+ * made.
  *
  * [close] cancels calls in flight (they fail with [IllegalStateException]) and releases the Ktor client; the
  * engine belongs to the pool and stays open for other clusters with the same TLS settings.
@@ -147,6 +152,21 @@ public class KtorKubeClient(
             val decoder = TableWatchDecoder(slim = table.includeObject == IncludeObject.OBJECT, limits = limits.json)
             streamLines(response) { line ->
                 for (event in decoder.decode(line)) emitDownstream(event)
+            }
+        }
+    }
+
+    override fun logs(pod: ObjectRef, options: LogOptions): Flow<LogLine> {
+        // Built now, so a wrong reference fails at the call, before anyone collects.
+        val spec = KubeRequests.logs(pod, options)
+        return flow {
+            exchange(spec) { response ->
+                val framer = LogLineFramer(limits.maxLogLineBytes, options.timestamps)
+                val idle = if (spec.stream == StreamKind.LOG_FOLLOW) null else transport.timeouts.read
+                readStream(response, idle, TimeoutPhase.READ, "The log stream was silent too long") { buffer, count ->
+                    for (line in framer.push(buffer, 0, count)) emitDownstream(line)
+                }
+                framer.finish()?.let { emitDownstream(it) }
             }
         }
     }
@@ -277,30 +297,60 @@ public class KtorKubeClient(
         val timeouts = transport.timeouts
         timeout {
             connectTimeoutMillis = timeouts.connect.inWholeMilliseconds
-            if (spec.streaming) {
-                // The watch idle timer replaces both; a watch lives as long as the server keeps it open.
-                socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
-                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
-            } else {
-                socketTimeoutMillis = timeouts.read.inWholeMilliseconds
-                requestTimeoutMillis = timeouts.request.inWholeMilliseconds
+            when (spec.stream) {
+                StreamKind.NONE -> {
+                    socketTimeoutMillis = timeouts.read.inWholeMilliseconds
+                    requestTimeoutMillis = timeouts.request.inWholeMilliseconds
+                }
+                // A log without follow may take long as a whole, but it must not stall.
+                StreamKind.LOG -> {
+                    socketTimeoutMillis = timeouts.read.inWholeMilliseconds
+                    requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                }
+                // The watch idle timer replaces both; a watch lives as long as the server keeps it open, a followed
+                // log as long as the container runs.
+                StreamKind.WATCH, StreamKind.LOG_FOLLOW -> {
+                    socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                    requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                }
             }
         }
     }
 
     /** Reads a watch body line by line, failing with `Timeout(WATCH_IDLE)` after `watchIdle` without bytes. */
     private suspend fun streamLines(response: HttpResponse, onLine: suspend (String) -> Unit) {
-        val channel: ByteReadChannel = response.bodyAsChannel()
         val framer = WatchLineFramer(limits.maxWatchLineBytes)
-        val buffer = ByteArray(WATCH_CHUNK)
+        readStream(response, transport.timeouts.watchIdle, TimeoutPhase.WATCH_IDLE, "The watch was silent too long") { buffer, count ->
+            for (line in framer.push(buffer, 0, count)) onLine(line)
+        }
+        framer.finish()?.let { onLine(it) }
+    }
+
+    /**
+     * Reads a streaming body chunk by chunk until the server ends it. [onChunk] gets the buffer and the number of bytes
+     * read; it runs outside the idle timer, so a slow collector is never mistaken for a silent server. [idle] bounds
+     * the wait for the next bytes and fails with `Timeout([phase])`; null waits as long as the stream stays open.
+     */
+    private suspend fun readStream(
+        response: HttpResponse,
+        idle: Duration?,
+        phase: TimeoutPhase,
+        silentMessage: String,
+        onChunk: suspend (ByteArray, Int) -> Unit,
+    ) {
+        val channel: ByteReadChannel = response.bodyAsChannel()
+        val buffer = ByteArray(STREAM_CHUNK)
         while (true) {
-            val read = withTimeoutOrNull(transport.timeouts.watchIdle) { channel.readAvailable(buffer) }
-                ?: throw KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE), "The watch was silent too long")
+            val read = if (idle == null) {
+                channel.readAvailable(buffer)
+            } else {
+                withTimeoutOrNull(idle) { channel.readAvailable(buffer) }
+                    ?: throw KubeException.Transport(TransportFailure.Timeout(phase), silentMessage)
+            }
             if (read < 0) break
-            for (line in framer.push(buffer, 0, read)) onLine(line)
+            onChunk(buffer, read)
         }
         channel.closedCause?.let { throw it }
-        framer.finish()?.let { onLine(it) }
     }
 
     /** Emits to the collector; its exceptions pass through the engine error mapping untouched. */
@@ -381,7 +431,7 @@ public class KtorKubeClient(
     private companion object {
         const val UNAUTHORIZED = 401
         const val NOT_MODIFIED = 304
-        const val WATCH_CHUNK = 16 * 1024
+        const val STREAM_CHUNK = 16 * 1024
         val REDIRECTS = 300..399
         val SUCCESS = 200..299
     }

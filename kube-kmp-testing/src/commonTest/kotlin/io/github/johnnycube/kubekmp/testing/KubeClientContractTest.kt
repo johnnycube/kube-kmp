@@ -6,6 +6,9 @@ import io.github.johnnycube.kubekmp.client.KtorKubeClient
 import io.github.johnnycube.kubekmp.client.KubeClient
 import io.github.johnnycube.kubekmp.client.KubeClientConfig
 import io.github.johnnycube.kubekmp.client.ListOptions
+import io.github.johnnycube.kubekmp.client.LogLine
+import io.github.johnnycube.kubekmp.client.LogOptions
+import io.github.johnnycube.kubekmp.client.LogUnavailableReason
 import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.Preconditions
 import io.github.johnnycube.kubekmp.client.RawGet
@@ -19,7 +22,9 @@ import io.github.johnnycube.kubekmp.client.informer.InformerState
 import io.github.johnnycube.kubekmp.client.informer.informer
 import io.github.johnnycube.kubekmp.client.informer.tableInformer
 import io.github.johnnycube.kubekmp.client.listAll
+import io.github.johnnycube.kubekmp.client.logUnavailableReason
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.InvalidPathException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
@@ -29,6 +34,7 @@ import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.TableColumn
 import io.github.johnnycube.kubekmp.core.TableRow
 import io.github.johnnycube.kubekmp.core.TableWatchEvent
+import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.transport.Backoff
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
@@ -37,6 +43,7 @@ import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -50,11 +57,14 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private val podsGvr = GroupVersionResource("", "v1", "pods")
 private val pods = ResourceRef(podsGvr, namespaced = true)
 private val widgetsGvr = GroupVersionResource("example.com", "v1alpha1", "widgets")
 private val widgets = ResourceRef(widgetsGvr, namespaced = false)
+private val web = pods.obj("web-1", "shop")
+private val t0 = Instant.parse("2026-12-05T19:37:29.681598799Z")
 
 private fun pod(name: String, namespace: String = "shop", labels: String = "{}", extra: String = ""): KubeObject =
     KubeObject.parse("""{"apiVersion":"v1","kind":"Pod","metadata":{"name":"$name","namespace":"$namespace","labels":$labels$extra}}""")
@@ -261,6 +271,93 @@ abstract class KubeClientContract {
         assertTrue(error.isForbidden)
         assertEquals("rbac says no", error.status.message)
         assertEquals("a", client.get(pods.obj("a", "shop")).name)
+    }
+
+    @Test
+    fun logsServeTheirLinesWithTailAndTimestamps() = runTest {
+        val backing = FakeKubeClient()
+        val lines = listOf(LogLine("one", t0), LogLine("", t0 + 1.seconds), LogLine("  grüße 🚀", t0 + 2.seconds))
+        backing.setLogs(web, lines)
+        val client = connect(backing)
+        assertEquals(lines.drop(1), client.logs(web, LogOptions(container = "nginx", tailLines = 2, timestamps = true)).toList())
+        assertEquals(listOf(LogLine("one"), LogLine(""), LogLine("  grüße 🚀")), client.logs(web).toList())
+        val call = backing.calls.first { it.verb == Verb.LOGS }
+        assertEquals("/api/v1/namespaces/shop/pods/web-1/log?container=nginx&tailLines=2&timestamps=true", call.path)
+        assertEquals(LogOptions(container = "nginx", tailLines = 2, timestamps = true), call.options)
+    }
+
+    @Test
+    fun aFollowedLogDeliversLinesUntilTheServerEndsIt() = runTest {
+        val backing = FakeKubeClient()
+        val client = connect(backing)
+        val received = mutableListOf<LogLine>()
+        val job = launch { client.logs(web, LogOptions(container = "nginx", follow = true, timestamps = true)).collect { received += it } }
+        val stream = backing.awaitLogStream()
+        assertEquals(web, stream.pod)
+        assertEquals(LogOptions(container = "nginx", follow = true, timestamps = true), stream.options)
+        stream.send(LogLine("started", t0))
+        stream.send("without timestamp")
+        runCurrent()
+        assertEquals(listOf(LogLine("started", t0), LogLine("without timestamp")), received)
+        // The container stopped: the server ends the stream and the flow completes; reconnecting is the caller's call.
+        stream.close()
+        job.join()
+        assertFalse(job.isCancelled)
+        assertFalse(stream.isActive)
+    }
+
+    @Test
+    fun logErrorsTellWhyThereIsNoLog() = runTest {
+        val backing = FakeKubeClient()
+        backing.failLogs(web, FakeLogErrors.containerNotStarted("web-1", "nginx"), container = "nginx")
+        backing.failLogs(web, FakeLogErrors.noPreviousContainer("web-1", "nginx"), container = "nginx", previous = true)
+        backing.failLogs(pods.obj("gone", "shop"), FakeLogErrors.podNotFound("gone"))
+        backing.failNext(Verb.LOGS, KubeException.Api(KubeStatus(code = 403, reason = "Forbidden", message = "cannot get pods/log")))
+        val client = connect(backing)
+        assertTrue(assertFailsWith<KubeException.Api> { client.logs(web).toList() }.isForbidden)
+        val waiting = assertFailsWith<KubeException.Api> { client.logs(web, LogOptions(container = "nginx")).toList() }
+        assertEquals(400, waiting.code)
+        assertEquals(LogUnavailableReason.CONTAINER_NOT_STARTED, waiting.logUnavailableReason)
+        val previous = assertFailsWith<KubeException.Api> { client.logs(web, LogOptions(container = "nginx", previous = true)).toList() }
+        assertEquals(LogUnavailableReason.NO_PREVIOUS_CONTAINER, previous.logUnavailableReason)
+        assertTrue(assertFailsWith<KubeException.Api> { client.logs(pods.obj("gone", "shop")).toList() }.isNotFound)
+        assertFailsWith<InvalidPathException> { client.logs(widgets.obj("w1")) }
+    }
+
+    @Test
+    fun aBrokenLogStreamFailsAfterTheLinesBeforeIt() = runTest {
+        val backing = FakeKubeClient()
+        val client = connect(backing)
+        val received = mutableListOf<LogLine>()
+        var failure: Throwable? = null
+        val job = launch {
+            try {
+                client.logs(web, LogOptions(follow = true)).collect { received += it }
+            } catch (e: KubeException) {
+                failure = e
+            }
+        }
+        val stream = backing.awaitLogStream()
+        stream.send("before")
+        runCurrent()
+        stream.fail(KubeException.Transport(TransportFailure.ConnectionLost))
+        job.join()
+        assertEquals(listOf(LogLine("before")), received)
+        assertEquals(TransportFailure.ConnectionLost, assertIs<KubeException.Transport>(failure).failure)
+    }
+
+    @Test
+    fun stoppingTheCollectorEndsTheLogStreamOnTheServer() = runTest {
+        val backing = FakeKubeClient()
+        val client = connect(backing)
+        val first = async { client.logs(web, LogOptions(follow = true)).first() }
+        val stream = backing.awaitLogStream()
+        stream.send("a")
+        assertEquals("a", first.await().text)
+        // Like an API server, the HTTP side notices the closed connection at its next write.
+        stream.send("b")
+        runCurrent()
+        assertFalse(stream.isActive)
     }
 
     @Test

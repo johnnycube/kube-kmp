@@ -94,8 +94,8 @@ public data class ServerVersion(
 }
 
 /**
- * A raw GET: the escape hatch for `/version`, `/openapi/v3`, text subresources such as logs without follow,
- * and anything else the typed calls do not cover. The path is built from validated segments, never from a
+ * A raw GET: the escape hatch for `/version`, `/openapi/v3`, text subresources, and anything else the typed calls
+ * do not cover. Pod logs have their own call, [KubeClient.logs]. The path is built from validated segments, never from a
  * free string.
  */
 public class RawGet private constructor(
@@ -168,17 +168,21 @@ public data class KubeClientConfig(
  * - Credentials: attached to every request; on 401 the client calls `CredentialSource.onUnauthorized` once and
  *   retries once, never loops (see `CredentialExecutor`). Never sent over `http://`. Redirects are never followed.
  * - Timeouts: connect, read and request timeouts of [KubeClientConfig.transport] apply to every call except
- *   watches, which use the watch idle timeout instead.
+ *   watches, which use the watch idle timeout instead, and [logs], which have no request timeout: a log without
+ *   follow keeps the read timeout between bytes, a followed log only the connect timeout.
  * - Retries: single requests are retried by `RetryPolicy` (connect failures and 429 for every method,
- *   other transient failures for GET only). Watches are never retried by the client.
+ *   other transient failures for GET only). Watches and logs are never retried by the client.
  * - Cancellation: cancelling the calling coroutine aborts the HTTP request and releases the connection.
  * - Flows: [watch] and [watchTable] are cold. Each collection opens one HTTP watch, which is closed when the
  *   collector stops or is cancelled. The flow completes when the server ends the watch normally (timeout);
  *   it fails with [KubeException.Api] on an in-stream `ERROR` (for example 410 Gone) and with
  *   [KubeException.Transport] when the connection breaks or stays idle too long. Unknown event types are
  *   skipped. Reconnecting and relisting is the informer's job.
- * - Backpressure: the watch flow suspends reading from the network while the collector is busy; a slow
- *   collector delays, it never drops events. Lines longer than the watch line limit fail the flow.
+ * - Logs: [logs] is cold too, one HTTP request per collection, closed when the collector stops or is cancelled.
+ *   It completes when the server ends the stream and fails with [KubeException.Transport] when the connection
+ *   breaks. Lines longer than the log line limit are cut and flagged, never fatal.
+ * - Backpressure: watch and log flows suspend reading from the network while the collector is busy; a slow
+ *   collector delays, it never drops events or lines. Lines longer than the watch line limit fail a watch.
  * - Limits: bodies larger than the body limit fail with `ResponseTooLarge`; JSON depth and element limits are
  *   applied before objects are built.
  * - Lists use [KubeLimits.DEFAULT_PAGE_LIMIT] per page unless the options say otherwise.
@@ -219,6 +223,43 @@ public interface KubeClient : AutoCloseable {
         options: WatchOptions = WatchOptions(),
         table: TableOptions = TableOptions(IncludeObject.OBJECT),
     ): Flow<TableWatchEvent>
+
+    /**
+     * The log of one container of [pod], as a cold flow of lines: `GET /api/v1/namespaces/{ns}/pods/{name}/log`.
+     *
+     * [pod] must be the pod itself, an [ObjectRef] of the core `v1` `pods` resource without subresource. Anything
+     * else throws [InvalidPathException] from this call, before any I/O; [LogOptions] validates the options when
+     * built. One flow reads one container; an app shows all containers of a pod, or all pods of a workload, by
+     * merging several flows and tagging each line with its source.
+     *
+     * Lines: split at `\n`, one `\r` before it dropped, empty lines kept, decoded as UTF-8; a last line without
+     * `\n` is emitted when the stream ends. With [LogOptions.timestamps] the kubelet's prefix becomes
+     * [LogLine.timestamp]. Lines longer than `TransportLimits.maxLogLineBytes` are cut and flagged
+     * [LogLine.truncated]. The text is untrusted cluster content, passed on unchanged including ANSI escapes and
+     * other control characters: callers escape it for display.
+     *
+     * Completion: the flow completes normally when the server ends the stream: without follow at the end of the
+     * log (or of [LogOptions.limitBytes]), with follow when the container stops or restarts, or when the server
+     * closes a long stream. The flow never reconnects; the caller decides whether and when to follow again, for
+     * example with [LogOptions.sinceTime] from the last line's timestamp. A pod that is not scheduled to a node yet
+     * has no log: the server answers 204 and the flow completes at once without lines, also with follow, so a
+     * caller that reconnects on completion must back off or watch the pod first.
+     *
+     * Cancellation: when the collector stops or is cancelled, the HTTP request is cancelled and the connection
+     * released at once.
+     *
+     * Timeouts: no request timeout. Without follow the read timeout bounds silence between bytes; with follow only
+     * the connect timeout applies, because a container may be quiet for hours.
+     *
+     * Errors: [KubeException.Api] for error answers, before any line: 400 when the log does not exist (see
+     * [logUnavailableReason] for container not started, no previous container, container name missing or unknown),
+     * 403 without `get` on `pods/log`, 404 for a missing pod. [KubeException.Transport] when the connection fails or
+     * breaks mid-stream, after the lines before it were emitted. No exception carries log content. One kubelet
+     * failure cannot be detected: when the kubelet fails after it has started its answer, for example because the
+     * container and its log were just removed, its error text (`unable to retrieve container logs for ...`) arrives
+     * as an ordinary last line of a successful answer.
+     */
+    public fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine>
 
     /** Creates [obj] in [target], which must be one namespace or cluster scope, never all namespaces. */
     public suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions = CreateOptions()): KubeObject
