@@ -14,12 +14,12 @@ Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`). Web 
 
 ## Status
 
-Version 0.1.0, the first release, made for the pock8s app as its first consumer. The API is not stable yet:
+Version 0.1.1, made for the pock8s app as its first consumer. 0.1.1 adds pod log streaming. The API is not stable yet:
 it may change in any 0.x release, and `api/` in each module records it. Not published to a Maven repository;
 consume it as an included build.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
-`KtorKubeClient` with discovery and informers, the exec and attach channel codec, OIDC session logic and the
+`KtorKubeClient` with discovery, informers and pod log streaming, the exec and attach channel codec, OIDC session logic and the
 OIDC HTTP client and login flow, kubeconfig parsing and mapping, safe YAML, platform crypto, and a fake client
 for consumers' tests.
 
