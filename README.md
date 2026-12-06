@@ -14,8 +14,8 @@ Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`). Web 
 
 ## Status
 
-Version 0.1.2, made for the pock8s app as its first consumer. 0.1.1 added pod log streaming; 0.1.2 has no library
-changes and keeps the version in step with the app. The API is not stable yet:
+Version 0.1.3, made for the pock8s app as its first consumer. 0.1.1 added pod log streaming; 0.1.3 keeps a login
+waiting when a callback with another login's state reaches the loopback receiver. The API is not stable yet:
 it may change in any 0.x release, and `api/` in each module records it. Not published to a Maven repository;
 consume it as an included build.
 
