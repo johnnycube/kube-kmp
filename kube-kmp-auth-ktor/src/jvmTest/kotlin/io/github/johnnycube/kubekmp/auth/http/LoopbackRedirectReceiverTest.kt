@@ -117,16 +117,38 @@ class LoopbackRedirectReceiverTest {
         assertTrue(refused(receiver.port), "A second request must find the port closed")
     }
 
+    /**
+     * A callback with another login's state (a browser tab of an earlier login reloading its callback page, or
+     * another app on the device) is refused without using its code and does not end this login: the real callback
+     * that follows still completes it. Before, the stale callback ended the login and the user had to start again.
+     */
     @Test
-    fun aForgedStateEndsTheReceiverWithoutUsingTheCode(): Unit = runBlocking {
+    fun aForeignStateIsRefusedAndTheLoginStillCompletes(): Unit = runBlocking {
         val receiver = receiver()
         val pending = pending(receiver)
         val result = await(receiver, pending.validator())
-        val response = get(receiver.port, "/?code=stolen&state=%3Cscript%3Eforged")
-        assertEquals(CallbackResult.Rejected(CallbackProblem.STATE_MISMATCH), result.await())
-        assertEquals(400, status(response))
-        assertFalse("script" in response || "stolen" in response)
+        val forged = get(receiver.port, "/?code=stolen&state=%3Cscript%3Eforged")
+        assertEquals(400, status(forged))
+        assertFalse("script" in forged || "stolen" in forged)
+        val stale = get(receiver.port, "/?code=old-code&state=state-of-an-earlier-login")
+        assertEquals(400, status(stale))
+        assertFalse(result.isCompleted, "A foreign callback must not end the login")
+
+        val response = get(receiver.port, "/?code=secret-code&state=${pending.state.reveal()}")
+        assertEquals(200, status(response))
+        assertEquals(Secret("secret-code"), assertIs<CallbackResult.Success>(result.await()).code)
         assertTrue(refused(receiver.port))
+    }
+
+    @Test
+    fun aMissingStateIsRefusedLikeAForeignOne(): Unit = runBlocking {
+        val receiver = receiver()
+        val pending = pending(receiver)
+        val result = await(receiver, pending.validator())
+        assertEquals(400, status(get(receiver.port, "/?code=no-state")))
+        assertFalse(result.isCompleted)
+        assertEquals(200, status(get(receiver.port, "/?code=c&state=${pending.state.reveal()}")))
+        assertIs<CallbackResult.Success>(result.await())
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.github.johnnycube.kubekmp.auth.http
 
+import io.github.johnnycube.kubekmp.auth.oidc.CallbackProblem
 import io.github.johnnycube.kubekmp.auth.oidc.CallbackResult
 import kotlin.time.Duration
 
@@ -13,9 +14,11 @@ import kotlin.time.Duration
  * Contract:
  * - The receiver is ready before [redirectUri] is read: a loopback listener is bound when the receiver exists, so
  *   the browser is never sent to a port another process holds.
- * - [awaitCallback] hands the first callback that arrives at exactly [redirectUri] to `validate` and returns its
- *   result. `validate` is `PendingAuthorization.validateCallback`, so the state is checked before anyone sees the
- *   code. Any later callback is refused.
+ * - [awaitCallback] hands every callback that arrives at exactly [redirectUri] to `validate` and returns the first
+ *   result that is not [CallbackProblem.STATE_MISMATCH]. `validate` is `PendingAuthorization.validateCallback`, so
+ *   the state is checked before anyone sees the code. A callback with another state (a browser tab of an earlier
+ *   login reloading its page, another app) is refused and does not end the login: it can never complete it, and
+ *   ending the login for it made the user start again. Any callback after the result is refused.
  * - [awaitCallback] throws [RedirectTimeoutException] after the receiver's timeout and honours cancellation.
  * - [close] releases everything and is idempotent. [awaitCallback] closes the receiver when it returns or fails.
  */
