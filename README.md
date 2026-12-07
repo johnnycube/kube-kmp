@@ -32,9 +32,10 @@ What is tested, and where:
 - iOS: every module compiles for both iOS targets in CI on Linux. The common tests have not run on the iOS
   simulator yet, so the iOS crypto actuals are untested.
 - Not run anywhere yet: the Darwin HTTP engine (compiled, never exercised against a server).
-- Live tests: `LiveConformanceTest` and `LiveApplyTest` need a real cluster (a throwaway k3d cluster, via
-  `KUBEKMP_IT_KUBECONFIG`) and `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). They are skipped unless
-  their variables are set, so CI skips them.
+- Live tests: `LiveConformanceTest`, `LiveApplyTest` and `LiveWriteContractTest`, the write contract of the fake
+  client run against a real API server, need a real cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`)
+  and `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). They are skipped unless their variables are
+  set, so CI skips them.
 
 Not there yet: the WebSocket session for exec, attach and port-forward, cloud provider logins, typed models.
 

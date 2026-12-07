@@ -74,6 +74,17 @@ public sealed interface Patch {
      * - A field that another manager owns with a different value fails the apply with a 409 whose
      *   [KubeException.Api.fieldManagerConflicts] name each field and owner. [force] takes those fields over instead.
      *   Setting a field to the value it already has never conflicts; the field is then owned by both.
+     * - An apply removes only what the same manager applied before and now leaves out. A field of another manager
+     *   that the configuration leaves out stays, and the apply succeeds: an apply cannot delete a field its manager
+     *   does not own. To remove such a field, use [Json], [Merge] or [KubeClient.update].
+     * - Every owner counts, whatever it wrote with. An object made with `kubectl create`, or by an update of any
+     *   client, belongs to that manager field by field, so changing one of its values is a conflict every time: for
+     *   an edit of an object this manager did not create, [force] is the ordinary path, not the exception.
+     * - The manager comes to own every field of the configuration, the unchanged ones too. When the whole live
+     *   object is the configuration, this manager co-owns all of it afterwards, and a field that its first owner
+     *   later stops applying is no longer removed, because this manager still holds it. This follows from the rules
+     *   of server-side apply; send only the fields that are meant to be owned where that matters.
+     * - RBAC: an apply needs the `patch` verb, and the `create` verb as well when the object does not exist yet.
      * - The target may be a subresource. `status` takes a configuration of the kind itself with only `status` set;
      *   `scale` takes an `autoscaling/v1` `Scale` (`{"apiVersion":"autoscaling/v1","kind":"Scale","metadata":{"name":..},
      *   "spec":{"replicas":..}}`). The object must exist then.

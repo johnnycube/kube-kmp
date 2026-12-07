@@ -23,7 +23,7 @@ the tested window, and nothing is promised for them. Below the floor the state i
 | 0.1.1 | best effort (expected down to the floor below) | expected | expected | expected | expected (1) |
 | 0.1.2 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
 | 0.1.3 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
-| next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected |
+| next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected (3) |
 
 No cell is "tested": no live run has been recorded so far.
 
@@ -41,6 +41,11 @@ machine. Whether a newer minor exists was not checked.
    not recorded.
 2. No run was made for 0.1.2 and 0.1.3. 0.1.2 changed the README and the version only. 0.1.3 changed the loopback
    redirect receiver of `kube-kmp-auth-ktor`. `kube-kmp-client` is the code of 0.1.1 in both.
+3. The live suite was run by hand on 7 December 2026 while server-side apply and dry run were written:
+   `LiveConformanceTest`, `LiveApplyTest` and `LiveWriteContractTest` against the throwaway k3d cluster
+   `k3d-test`, which answered `v1.37.3+k3s1`. The run is not recorded as "tested" demands: no result per test is
+   kept, and the commit that holds this line is later than the one that ran. What the code and its documentation
+   say about the wording of the server's answers ("observed on Kubernetes 1.37") comes from that one cluster, a k3s.
 
 CI sets neither `KUBEKMP_IT_KUBECONFIG` nor `KUBEKMP_IT_DEX_ISSUER`, so it skips the live tests
 (`.github/workflows/ci.yml`).
@@ -59,9 +64,10 @@ feature is on by default.
 | Watch bookmarks (`allowWatchBookmarks`) | Every informer watch asks for them | On by default in 1.16, stable in 1.17 | A server may send none; the informer works without them |
 | WatchList (`sendInitialEvents`) | Informers only with `useWatchList = true`; off by default | On by default in 1.32 (?) | Falls back to list then watch when the server answers 400 or 422 |
 | `410 Gone` on an old resource version | Informers relist | Every version in the table | No fallback needed |
-| Dry run (`dryRun=All`) | Write and delete options | Stable in 1.18 | No fallback |
+| Dry run (`dryRun=All`) | Write and delete options, in the query of every write; a delete names it in its body too | Stable in 1.18 | No fallback |
 | Field validation (`fieldValidation`) | Write options, optional | On by default in 1.25, stable in 1.27 | Optional, off unless the caller sets it |
-| Server-side apply (`application/apply-patch+yaml`, `fieldManager`, `force`) | `Patch.Apply` | Stable in 1.22 | No fallback |
+| Server-side apply (`application/apply-patch+yaml`, `fieldManager`, `force`) | `Patch.Apply`, `serverSideApply`, also through the `status` and `scale` subresources | Stable in 1.22 | No fallback |
+| Wording of the server's apply errors | `fieldManagerConflicts` reads the owner of a conflict from the cause message (`conflict with "<manager>" ...`); `isApplySchemaError` knows a configuration that does not fit the schema by the start of the message of a 500 | Seen on 1.37 only (?) | A conflict keeps its field and message, with `manager` null; a schema error is an ordinary 500, and then counts as retryable |
 | OpenAPI v3 (`/openapi/v3`) | No call of its own; consumers read it through `getRaw` | On by default in 1.24, stable in 1.27 | Consumers have no schemas |
 | `SelfSubjectAccessReview`, `SelfSubjectRulesReview` (`authorization.k8s.io/v1`) | No call of its own; consumers create them as dynamic objects | 1.6 and 1.8 | No fallback |
 | `SelfSubjectReview` (`authentication.k8s.io/v1`) | As above | Stable in 1.28 | Consumers cannot name the session |

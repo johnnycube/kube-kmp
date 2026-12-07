@@ -8,10 +8,10 @@ app's roadmap and tasks are kept with the app.
 | Item | State today | Open |
 | --- | --- | --- |
 | Exec and port-forward over WebSocket | `kube-kmp-stream` has the channel codec for `v5.channel.k8s.io` and `v4.channel.k8s.io` | The WebSocket session with resize and exit code (M5-2), port-forward (M5-4, spike M0-7) |
-| Server-side apply and dry run | `Patch.Apply` with field manager and `force`, `dryRun` and `fieldValidation` are in the request builders | The conflict and field manager cases of M1-6, and a live test |
+| Server-side apply and dry run | `serverSideApply` and `Patch.Apply` with field manager and `force`, dry run on every write, field manager conflicts and validation errors as data (M1-6). `FakeKubeClient` models field managers; its write contract also runs against a real cluster, by hand | The API questions under "Open". The live tests against each supported minor come with the test matrix |
 | Informer loop with 410 recovery | `Informer`, its state machine and runner, unit-tested; the live test asks for a 410 | The acceptance test of M1-5: the store stays consistent through forced disconnects |
 | YAML | `kube-kmp-yaml` decodes and emits; `Kubeconfig.fromYaml` | Nothing known |
-| Conformance | `LiveConformanceTest`, by hand, against one k3d cluster; no run is recorded | The live suite against a cluster of each of the four newest Kubernetes minors, in CI. The window is decided; tool and workflow are proposed, see `docs/COMPATIBILITY.md`, "Plan" |
+| Conformance | `LiveConformanceTest`, `LiveApplyTest` and `LiveWriteContractTest`, by hand, against one k3d cluster; no run is recorded | The live suite against a cluster of each of the four newest Kubernetes minors, in CI. The window is decided; tool and workflow are proposed, see `docs/COMPATIBILITY.md`, "Plan" |
 | Frozen API | Explicit API mode, `api/` dumps and `checkKotlinAbi` in every module; the API may change in any 0.x release | The freeze: from 1.0 a breaking change needs a new major version |
 | Publication to Maven Central | Not published; consumers use a composite (included) build | Published with 1.0, not earlier |
 
@@ -75,3 +75,16 @@ The reports go to `docs/reviews/`, beside the reviews of the first scaffold, whi
   the two move together. A kube-kmp 1.0 before pock8s 1.0 needs the library to have version numbers of its own, as
   talos-kmp has for poctos, or "before" to mean "tagged first, on the same day". Not decided.
 - **The test matrix:** tool, workflow and what a run records, see `docs/COMPATIBILITY.md`, "Plan".
+- **API questions from the review of server-side apply,** for the owner and the API review before 1.0. Not
+  decided:
+  - Data classes in the public API (`ApplyOptions`, `DeleteOptions`, `FieldManagerConflict`, `Patch.*`,
+    `DeleteResult.*` and others): their constructors and `copy` are part of the ABI, so a new property is a
+    breaking change once the API is frozen.
+  - The field manager lives in four places: `WriteOptions.fieldManager`, `ApplyOptions.fieldManager`,
+    `Patch.Apply.fieldManager` and `KubeClientConfig.defaultFieldManager`. With it: `ApplyOptions` is flat, where
+    the options of the other writes nest a `WriteOptions`.
+  - `FieldManagerConflict.time` is a `String`; an `Instant` would be the type the rest of the library uses for
+    times.
+  - The edit pipeline of the app: apply the edited object, or `update` with its resource version. The library
+    offers both and describes what each does to the fields of others
+    (`docs/integration/transport-and-client.md`, "Saving an edit"); which one pock8s uses is the app's decision.

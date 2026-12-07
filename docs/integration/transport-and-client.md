@@ -55,12 +55,12 @@ interface KubeClient : AutoCloseable {
     suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions = CreateOptions()): KubeObject
     suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions = UpdateOptions()): KubeObject
     suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions = PatchOptions()): KubeObject
-    suspend fun delete(target: ObjectRef, options: DeleteOptions = DeleteOptions()): DeleteResult // Deleted | Pending
+    suspend fun delete(target: ObjectRef, options: DeleteOptions = DeleteOptions()): DeleteResult // Deleted | Object
     suspend fun deleteCollection(
         target: CollectionRef,
-        list: ListOptions = ListOptions(limit = null),
+        list: ListOptions = ListOptions(limit = null), // selectors only: limit and continue are never sent
         options: DeleteOptions = DeleteOptions(),
-    ): KubeList // the deleted objects; with dry run, the ones that would go
+    ): DeleteCollectionResult // Objects(items, resourceVersion) | Unlisted(status)
     suspend fun getRaw(request: RawGet): RawResponse
     override fun close()
 }
@@ -80,7 +80,8 @@ Per-verb options:
 - `GetOptions`.
 - `CreateOptions`, `UpdateOptions` and `PatchOptions` each carry `WriteOptions(dryRun, fieldManager, fieldValidation)`.
 - `ApplyOptions(fieldManager, force, dryRun, fieldValidation)` for `serverSideApply`; the field manager is required.
-- `DeleteOptions(gracePeriodSeconds, propagationPolicy, preconditions, dryRun)`, sent as the request body.
+- `DeleteOptions(gracePeriodSeconds, propagationPolicy, preconditions, dryRun)`, sent as the request body; a dry
+  run is named in the query as well.
 - Writes, dry run and their errors are described in "Writes: server-side apply, dry run, conflicts" below.
 - `TableOptions(includeObject)`.
 - `LogOptions(container, follow, previous, tailLines, sinceSeconds, sinceTime, timestamps, limitBytes)`, validated
@@ -429,6 +430,10 @@ TLS sessions.
 - `kube-kmp-client` `commonTest`: `KtorWritesTest` for apply, dry run, delete options and write errors on the wire.
 - `kube-kmp-testing` `commonTest`: `KubeClientContract` and `WriteContract`, run against `FakeKubeClient` and against
   `KtorKubeClient` over `FakeApiServer`, a MockEngine API server backed by a `FakeKubeClient`.
+- Live: `LiveWriteContractTest` (`kube-kmp-testing` `jvmTest`) runs the scenarios of `WriteContract` a third time,
+  against the real API server, gated like the live tests below. Each scenario works in a `kk-apply-*` namespace of
+  its own and deletes it. This run is what holds the fake to the server: a scenario that passes on the fake and
+  fails there is a bug in the fake.
 - Live: `LiveConformanceTest` (`kube-kmp-client` `jvmTest`) runs when `KUBEKMP_IT_KUBECONFIG` names a kubeconfig
   of a local throwaway cluster, and is skipped otherwise:
 
@@ -440,8 +445,9 @@ TLS sessions.
   up its `kubekmp-it-*` namespace and the `widgets.kubekmp.test` CRD. The log tests read the sample workloads of
   `.k3d/samples.yaml` (`shop/web`, `payments/api`, `payments/batch-worker`) and are skipped when they are missing.
 - Live: `LiveApplyTest`, gated the same way, covers apply with two field managers, force, dry run on every verb,
-  invalid objects, the scale and status subresources, delete options and the standard actions. It works in a
-  `kk-apply-*` namespace and deletes it; its only request outside is a dry-run patch of a node.
+  invalid objects, the scale and status subresources, delete options, a Job deleted without a propagation policy,
+  and the standard actions as listed under "Standard actions". It works in a `kk-apply-*` namespace and deletes it;
+  its only request outside is a dry-run patch of a node.
 
 ## Core URL types and ServerEndpoint
 
@@ -587,16 +593,19 @@ describes what was built.
 ### Calls
 
 ```kotlin
-sealed interface Patch { Json(body); Merge(body); StrategicMerge(body); Apply(body, fieldManager, force = false) }
+sealed interface Patch { Json(body); Merge(body); StrategicMerge(body); Apply(body, fieldManager, force = false) } // toString hides body
 fun Patch.Apply.Companion.of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Patch.Apply
 data class ApplyOptions(fieldManager: String, force: Boolean = false, dryRun: Boolean = false, fieldValidation: FieldValidation? = null)
 suspend fun KubeClient.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
+sealed interface DeleteResult { Deleted(status); Object(obj) { val isTerminating: Boolean } }
+sealed interface DeleteCollectionResult { Objects(items, resourceVersion); Unlisted(status) }
 
 // Errors as data, on KubeException.Api
 val causes: List<StatusCause>                              // StatusCause(reason, message, field)
 val fieldManagerConflicts: List<FieldManagerConflict>      // FieldManagerConflict(field, manager, subresource, apiVersion, time, message)
-val isFieldManagerConflict: Boolean
-val KubeException.Api.isApplySchemaError: Boolean          // kube-kmp-client
+val isFieldManagerConflict: Boolean                        // a 409 of server-side apply: retrying cannot help
+val isStaleConflict: Boolean                               // any other 409 Conflict: read again, then retry
+val isApplySchemaError: Boolean                            // never retryable
 object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_VALUE_REQUIRED; ... }
 ```
 
@@ -607,31 +616,57 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
   sends the caller's JSON tree as it is, because the tree that was validated and compared is then the tree the
   server reads; the server's YAML parser has its own rules for unquoted scalars. A caller with YAML text decodes it
   with `KubeYaml` first. `Patch.Apply(body, ...)` still takes any text, YAML included.
-- **The configuration** needs `apiVersion`, `kind` and the name of the target. `Patch.Apply.of` leaves out
+- **The configuration** needs the `apiVersion` and `kind` of the target and its name. `Patch.Apply.of` leaves out
   `metadata.managedFields`, which the server refuses in a configuration. A `metadata.resourceVersion` in it turns
   the apply into a compare-and-swap. An object read from the cluster can be edited and applied as a whole: a field
-  that keeps its value never conflicts, it becomes shared with its owner.
+  that keeps its value never conflicts, it becomes shared with its owner. "Saving an edit" below says what that
+  costs.
+- **A truncated object is never written.** `create`, `update`, `serverSideApply` and `Patch.Apply.of` throw
+  `IllegalArgumentException` for a `KubeObject` with `truncated = true`: the JSON limits cut parts of it when it
+  was read, and writing it back would delete them. Read it again with limits that fit.
+- **Permissions.** An apply needs the `patch` verb, and `create` as well when the object does not exist yet. An
+  app that hides actions by RBAC checks both.
+- **Field manager names.** The library refuses, before the request, a name that is blank, longer than 128 bytes of
+  UTF-8, or that holds a character which is not printable. That follows what a Kubernetes 1.37 server answered when
+  asked; the one difference is a name of spaces only, which that server accepts and the library does not.
 - **Subresources** are addressed with `ObjectRef.subresource`. `status` takes a configuration of the kind itself,
   of which only `status` is used. `scale` takes an `autoscaling/v1` `Scale` and returns one. The object must exist.
-- **Dry run** is `dryRun=All` on create, update, every patch and apply (`WriteOptions.dryRun`,
-  `ApplyOptions.dryRun`), and `dryRun: ["All"]` in the body of delete and delete collection
-  (`DeleteOptions.dryRun`). The server runs defaulting, validation and admission and answers as for the real call,
-  errors included; the result is the object to compare with the live one. Nothing is stored. The answer for an
-  object that would be created has a uid and no resource version; for an existing object it keeps the live version.
-- **Delete** answers `DeleteResult.Deleted` with the server's `Status` (its details carry the uid), or
-  `DeleteResult.Pending` with the object when it waits for finalizers, a grace period or foreground deletion. A dry
-  run answers in the same two shapes. `deleteCollection` returns the objects it deleted, or would delete.
+- **Dry run** is `dryRun=All` in the query of every write (`WriteOptions.dryRun`, `ApplyOptions.dryRun`,
+  `DeleteOptions.dryRun`). Delete and delete collection also carry `dryRun: ["All"]` in their body; the query is
+  there so that a server or proxy that does not read the body of a DELETE cannot turn a preview into a delete. The
+  server runs defaulting, validation and admission and answers as for the real call, errors included; the result is
+  the object to compare with the live one. Nothing is stored. Observed on Kubernetes 1.37: the answer for an object
+  that would be created has a uid and no resource version, and for an existing object it keeps the live version.
+- **Delete** answers in one of two shapes, and neither says by itself whether the object is gone:
+  - `DeleteResult.Deleted` with the server's `Status` (its details carry the uid): the object is gone.
+  - `DeleteResult.Object` with the object as the server sent it. It may be gone already, or terminating.
+    `isTerminating` reads the answer: true when the object has a deletion timestamp and still has finalizers or a
+    grace period above zero. What stays open after that, the watch or a `get` tells.
+  - Observed on Kubernetes 1.37: ConfigMaps and Secrets answer with a `Status`; Services and ServiceAccounts with
+    the object as it was, without a deletion timestamp, and are gone; a Pod with the object, its deletion timestamp
+    and its grace period, and is gone at once only when the period is 0; an object with finalizers, or deleted with
+    the foreground or orphan policy, with the object and those finalizers. A dry run answers in the same shapes.
+- **Always pass a propagation policy**, as kubectl does (`Background`). Without one each resource applies its own
+  default, and that default is not always background: a `batch/v1` Job deleted without a policy leaves its pods
+  behind, orphaned (observed on Kubernetes 1.37; the server says so in a `Warning` header, which the client does
+  not surface).
+- **Delete collection** deletes every object the selectors of its `ListOptions` match. `limit` and `continue` are
+  never sent: a server that got a page size would delete one page and stop. It answers
+  `DeleteCollectionResult.Objects` with what it deleted, or would delete, which is an empty list when nothing
+  matched; a 1.37 server always answers so for its built-in resources. `Unlisted` is an answer without a list, as an
+  aggregated API may give: the request succeeded, and what was deleted is not known. A `ResponseTooLarge` on this
+  call arrives after the delete has happened.
 
 ### Errors
 
 | Answer | Read it with | Meaning |
 | --- | --- | --- |
 | 409 `Conflict` with `FieldManagerConflict` causes | `isFieldManagerConflict`, `fieldManagerConflicts` | An apply changes fields other managers own. One entry per field and owner. Apply again with `force`, or leave the fields out |
-| 409 `Conflict` without causes | `isConflict` | The object changed: stale `metadata.resourceVersion` on update or apply, or a delete precondition failed. Read again |
+| 409 `Conflict` without causes | `isStaleConflict` | The object changed: stale `metadata.resourceVersion` on update or apply, or a delete precondition failed. Read again, then retry |
 | 409 `AlreadyExists` | `isAlreadyExists` | Create of an existing name |
 | 422 `Invalid` | `isInvalid`, `causes` | Validation refused the object, or an option of the request. One cause per field |
 | 500 without reason, message `failed to create typed patch object ...` | `isApplySchemaError` | An apply configuration with a field the kind does not have, or a value of the wrong type. `fieldValidation` does not change it |
-| 400 `BadRequest` | `isBadRequest` | Unknown field on create, update or a JSON or merge patch with `FieldValidation.STRICT`; an apply configuration without `apiVersion` or `kind`, with another name than the target, or with `managedFields` |
+| 400 `BadRequest` | `isBadRequest` | Unknown field on create, update or a JSON or merge patch with `FieldValidation.STRICT`; an apply configuration without `apiVersion` or `kind`, of another version or kind than its target (`invalid object type: ...`), with another name than the target, or with `managedFields` |
 
 - The server does not send the owner of a conflicting field as data. It writes `conflict with "<manager>"`, then
   ` with subresource "<name>"` and ` using <apiVersion>` where they apply, into the cause message.
@@ -640,10 +675,18 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
 - Field paths come in two notations. Conflicts use `.spec.replicas` and
   `.spec.template.spec.containers[name="web"].image`; validation uses `spec.replicas` and
   `spec.template.spec.containers[0].name`.
-- `isRetryable` is true for an apply schema error, because of its code: ask `isApplySchemaError` first. The client
-  itself never repeats a write the server answered, except after a 429.
-- An empty map in a configuration (`labels: {}`) is a field of its own. The server stores nothing for it, so a
-  second manager that applies the same empty map conflicts with the first. Leave empty maps out.
+- `isConflict` is true for both kinds of 409 `Conflict`. A retry-on-conflict loop must ask `isStaleConflict`, and
+  be bounded: a field manager conflict comes back unchanged on every attempt. A conflict answer too large to read
+  as a `Status` arrives without causes and counts as stale, one more reason for the bound.
+- `isRetryable` is false for an apply schema error although its code is 500: it is recognised by the wording of
+  the message, as observed on Kubernetes 1.37. The client itself never repeats a write the server answered, except
+  after a 429.
+- An immutable field mostly arrives as `FieldValueInvalid` with the message `field is immutable`, not as
+  `FieldValueForbidden`.
+- `FieldManagerConflict.field` is null when the server names none, like `StatusCause.field`.
+- An empty map in a configuration (`labels: {}`) is a field of its own. Observed on Kubernetes 1.37: the server
+  stores nothing for it, so a second manager that applies the same empty map conflicts with the first. Leave empty
+  maps out.
 - An update of a `Scale` carries the resource version of the workload, which its controller bumps with every status
   it writes. Scale with a merge patch of the subresource, or expect the 409 and retry.
 
@@ -673,12 +716,49 @@ An item of a keyed list is one more segment in the server's own spelling, for ex
 `"f:containers", """k:{"name":"web"}""", "f:image"` below `f:spec`, `f:template`, `f:spec`.
 
 A manager name is untrusted text, like every string from the cluster. A write without `fieldManager` is recorded
-under the first word of the `User-Agent`, `kube-kmp` by default; `KubeClientConfig.defaultFieldManager` names the
-create, update and patch calls of a client that set none.
+under the `User-Agent` up to its first `/` (observed on Kubernetes 1.37), `kube-kmp` by default;
+`KubeClientConfig.defaultFieldManager` names the create, update and patch calls of a client that set none.
+
+### Saving an edit
+
+An editor reads an object, lets the user change it, and writes it back. There are two ways to write it, and the
+library does not choose between them. `WriteContract.anEditOfSomeoneElsesObjectConflictsKeepsWhatItDroppedAndSharesWhatItSent`
+and `aSharedFieldSurvivesItsFirstOwnerLettingGo` show both, on the fake and on a real cluster.
+
+**Apply the edited object** (`serverSideApply`, with `dryRun` first for the preview). Three rules of server-side
+apply decide what the save does:
+
+1. A key the edit removed stays, unless this manager applied it before. An apply removes only its own manager's
+   fields; leaving out a field of somebody else removes nothing, and the apply succeeds without a word. (Probed.)
+2. A changed value of a field somebody else wrote is a conflict, whatever that owner wrote with. An object made
+   with `kubectl create` belongs to `kubectl-create` field by field, so every edit of it conflicts: for objects the
+   app did not create, `force` is the ordinary path, and the conflict list is the confirmation dialog. (Probed.)
+3. The applier comes to own every field it sent, the unchanged ones as co-owner. After one save of the whole
+   object the app co-owns all of it, and a GitOps owner that later drops a field from its manifest no longer
+   removes it, because the app still holds it. (This follows from the upstream rules of server-side apply and the
+   contract test shows it with two apply managers; it was not probed with a GitOps controller.)
+
+A `metadata.resourceVersion` left in the configuration also refuses the apply when the object changed in between.
+
+**Update the edited object** (`update`, with the `metadata.resourceVersion` it was read with). The object becomes
+exactly what was sent, so a removed key is removed. There are no field manager conflicts: the resource version
+alone protects the changes of others, and a stale one is `isStaleConflict` (read again, edit again). The manager
+takes only the fields it changed, so the owners of the rest keep them, and a GitOps owner goes on removing what it
+drops. In turn nothing warns the user that a field belongs to a controller that will put its value back.
+
+Sending only the fields the user changed as the apply configuration avoids rule 3, and keeps rule 1: such an apply
+cannot remove a field either.
 
 ### Standard actions
 
-The actions of an admin app are these calls. `LiveApplyTest` runs each against a real cluster.
+The actions of an admin app are these calls. `LiveApplyTest.theStandardActionsMapOntoTheVerbs` holds them against
+a real cluster, as far as this goes:
+
+- For real, on a Deployment: scale, rollout restart, pause and resume, rollout undo, and delete after a dry run of
+  the same delete. For real: trigger a CronJob.
+- As a dry run only: cordon and uncordon, because a node is not the test's to change.
+- Not run: rollout undo of a StatefulSet or DaemonSet from its ControllerRevisions, and the actions on custom
+  resources. The other live tests cover delete collection, grace periods, preconditions and propagation policies.
 
 | Action | Call |
 | --- | --- |
@@ -687,9 +767,9 @@ The actions of an admin app are these calls. `LiveApplyTest` runs each against a
 | Rollout undo | `list` the ReplicaSets of the Deployment, take `spec.template` of the one with the wanted `deployment.kubernetes.io/revision`, remove its `pod-template-hash` label, and `patch(ref, Patch.Json("""[{"op":"replace","path":"/spec/template","value":...}]"""))`. StatefulSets and DaemonSets keep their history in ControllerRevisions, whose `data` is the patch to send |
 | Pause, resume | `patch(ref, Patch.Merge("""{"spec":{"paused":true}}"""))`, and `null` to resume |
 | Cordon, uncordon | `patch(node, Patch.StrategicMerge("""{"spec":{"unschedulable":true}}"""))`, and `null` to uncordon |
-| Delete | `delete(ref, DeleteOptions(propagationPolicy, gracePeriodSeconds, preconditions))`; `Preconditions(uid)` keeps a recreated object safe. With `dryRun` for the preview; `deleteCollection` for a selection |
+| Delete | `delete(ref, DeleteOptions(propagationPolicy = PropagationPolicy.BACKGROUND, gracePeriodSeconds, preconditions))`. Always pass a policy: without one a Job leaves its pods behind. `Preconditions(uid)` keeps a recreated object safe. With `dryRun` for the preview; `deleteCollection` for a selection. The answer does not say that the object is gone: see "Delete" above |
 | Trigger a CronJob | `get` the CronJob, then `create` a Job in its namespace from `spec.jobTemplate` (its labels, annotations and `spec`), with the annotation `cronjob.kubernetes.io/instantiate: manual` and an owner reference to the CronJob |
-| Apply an edit | `serverSideApply` with `dryRun`, compare, then without; on a conflict show `fieldManagerConflicts` and offer `force` |
+| Apply an edit | `serverSideApply` with `dryRun`, compare, then without; on a conflict show `fieldManagerConflicts` and offer `force`. Or `update` with the resource version. The two differ in what they do to the fields of others: see "Saving an edit" |
 
 Each of them takes `dryRun = true` in its options for a preview. Suspend and resume of a CronJob, or of a Flux or
 Argo CD object, are merge patches of the same shape as pause.
@@ -734,9 +814,13 @@ fun showsAnErrorWhenTheServerIsUnreachable() = runTest {
 
 `podJson(name)` stands for any helper that returns a Pod manifest as JSON text.
 
+The KDoc of `FakeKubeClient` lists, in one place, every known difference between the fake and an API server. Read
+it before trusting a green test for a behaviour that depends on the server.
+
 What the fake models:
 - Objects per resource, a global resource version counter, uids, `AlreadyExists`, and `Conflict` on a stale
-  `resourceVersion`.
+  `resourceVersion`. A write that changes nothing keeps the resource version. `metadata.generation` counts the
+  changes of `spec`.
 - Dry run on every write: the answer of the real call, nothing stored, the version counter untouched.
 - Field managers:
   - every write records its owner and writes `metadata.managedFields` in the server's form, without times;
@@ -748,15 +832,29 @@ What the fake models:
   - an object seeded with `put` keeps the owners its `managedFields` name, so a manifest copied from a cluster
     conflicts with its real managers;
   - there is no schema: ownership is per leaf field and a list is one leaf, where the server tracks the items of
-    keyed lists. An empty map stays in the object, where the server would drop it.
+    keyed lists. An empty map stays in the object, where the server would drop it;
+  - an apply configuration of another version or kind than its target is the server's 400.
 - Subresources: `scale` reads and writes a `Scale` over `spec.replicas` and `status.replicas` and refuses negative
-  replicas; a write to `status` changes only `status`.
+  replicas; a write to `status` changes only `status`, and a write to the object itself never changes or owns
+  `status`.
 - Validation only where the test asks for it: `setValidator(resource) { obj -> causes }` fails create, update,
   patch and apply with the server's 422, dry run included. A create without a name is always invalid.
 - `FakeWriteErrors` builds the server's write errors for `failNext`: `fieldManagerConflict`, `invalid`, `modified`,
   `applySchemaError`.
-- Delete preconditions, and finalizers: `delete` returns `DeleteResult.Pending` with a deletion timestamp set.
-  `deleteCollection` returns what it deleted. Propagation policy and grace period are recorded, not acted on.
+- Delete, in the shapes of a 1.37 server:
+  - preconditions fail with a 409;
+  - an object with finalizers answers `DeleteResult.Object` with a deletion timestamp and stays until a write
+    removes its last finalizer;
+  - a pod answers with the object and its grace period, and stays, terminating, until it is deleted again with
+    `gracePeriodSeconds = 0`: there is no kubelet. Code under test that deletes a pod and expects it gone needs that
+    second delete in the test, or `gracePeriodSeconds = 0` in the first;
+  - services and service accounts answer with the object and are gone; `setDeleteAnswersWithObject(resource, true)`
+    makes another resource answer so;
+  - a foreground or orphan policy answers with the object and the policy's finalizer; nothing is done to
+    dependents;
+  - everything else answers `DeleteResult.Deleted`;
+  - `deleteCollection` deletes every match and answers `DeleteCollectionResult.Objects`.
+- `calls` and `Patch` do not print bodies: `FakeCall.toString` and `Patch.toString` name the length only.
 - `list` honours scope, `limit`, `continue` and equality label selectors (`a=b,c!=d`). Other selector forms and
   field selectors are ignored.
 - `listTable` returns a table set with `setTable`, or else a synthesized Name/Age table (`serverRendered = false`).

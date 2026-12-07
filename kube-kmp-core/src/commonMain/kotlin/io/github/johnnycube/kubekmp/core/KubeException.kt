@@ -124,9 +124,8 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
          *
          * It is the caller's configuration that is wrong, but a 1.37 server reports it as a 500 without reason or
          * causes, whatever `fieldValidation` says. Only the wording tells it apart from a server failure: the message
-         * starts with `failed to create typed patch object`. Observed on Kubernetes 1.37; the text is in the server
-         * since server-side apply exists. A server that words it differently is not recognised, and the answer is
-         * then an ordinary 500.
+         * starts with `failed to create typed patch object`. Observed on Kubernetes 1.37 only: a server that words
+         * it differently is not recognised, and the answer is then an ordinary 500.
          */
         public val isApplySchemaError: Boolean
             get() = code in SCHEMA_ERROR_CODES && status.message?.startsWith(TYPED_PATCH_FAILED) == true
@@ -142,7 +141,7 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
             private const val CONFLICT = 409
             private val RETRYABLE_CODES = setOf(500, 502, 503)
 
-            // 500 is what servers up to 1.37 answer; 400 and 422 are what such an error should be, should a server change.
+            // 500 is what a 1.37 server answers; 400 and 422 are what such an error should be, should a server change.
             private val SCHEMA_ERROR_CODES = setOf(400, 422, 500)
             private const val TYPED_PATCH_FAILED = "failed to create typed patch object"
             private val REASONS = mapOf(
