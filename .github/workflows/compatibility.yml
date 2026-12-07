@@ -1,0 +1,312 @@
+name: Compatibility
+
+# The live tests against one throwaway kind cluster per supported Kubernetes minor. compatibility/versions.json names
+# the minors, the kind release and the node images; docs/COMPATIBILITY.md shows the same and says how to read a
+# result. Each minor uploads its result file and test reports as the artifact compatibility-<minor>-attempt-<n>, n the
+# run attempt; the job "Summary" prints one row per minor from its newest attempt. Nothing is committed.
+#
+# Not on pull requests: a run takes about 10 minutes per minor on four runners (an estimate until the first run).
+# ci.yml runs the build on every pull request; this workflow runs weekly, on pushes to main that change the library,
+# and by hand.
+
+on:
+  schedule:
+    # Mondays, 04:23 UTC. A schedule runs on the default branch. GitHub disables
+    # it in a public repository after 60 days without activity.
+    - cron: '23 4 * * 1'
+  push:
+    branches: [main]
+    paths:
+      - 'kube-kmp-*/src/**'
+      - 'kube-kmp-*/build.gradle.kts'
+      - build.gradle.kts
+      - settings.gradle.kts
+      - gradle.properties
+      - 'gradle/**'
+      - 'compatibility/**'
+      - .github/workflows/compatibility.yml
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: >-
+          Branch, tag or commit to test; empty means the commit the run starts from. Only a commit on a branch or tag
+          of this repository runs; pull request refs are refused.
+        required: false
+        type: string
+        default: ''
+  # For a future release workflow: the gate before a tag is a green run for the commit that gets the tag.
+  workflow_call:
+    inputs:
+      ref:
+        description: >-
+          Branch, tag or commit to test; empty means the commit the run starts from. Only a commit on a branch or tag
+          of this repository runs; pull request refs are refused.
+        required: false
+        type: string
+        default: ''
+
+# Every job only reads the repository. Nothing here needs a secret.
+permissions:
+  contents: read
+
+# Its own prefix: a called workflow sees the caller's github.workflow, and equal groups would wait for each other.
+concurrency:
+  group: compatibility-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+# Actions are pinned by commit, the same pins as ci.yml. kind is pinned by version and SHA-256, the node images by
+# digest, all in compatibility/versions.json.
+
+jobs:
+  versions:
+    name: Read the supported versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.read.outputs.commit }}
+      kubernetes: ${{ steps.read.outputs.kubernetes }}
+      minors: ${{ steps.read.outputs.minors }}
+    steps:
+      # All branches and tags, for the check below.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A ref input can name any commit GitHub serves for this repository, a fork's pull request included. That code
+      # would run here and could write to the cache scope of the branch the run was dispatched on. Only a commit that
+      # a branch or tag of this repository contains runs.
+      - name: Refuse a commit from outside this repository
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          case "$REF" in
+            refs/pull/* | pull/*)
+              echo "::error::Pull request refs are refused: $REF"
+              exit 1
+              ;;
+          esac
+          if ! git for-each-ref --contains HEAD refs/remotes/origin refs/tags | grep -q .; then
+            echo "::error::Commit $(git rev-parse HEAD) is on no branch or tag of this repository"
+            exit 1
+          fi
+
+      # Every job of the run tests this one commit, also when the branch moves on meanwhile. The file is checked
+      # first: at least one minor, every minor a plain "1.37", kind and every node image pinned by SHA-256.
+      - name: Read compatibility/versions.json
+        id: read
+        run: |
+          if ! jq -e '
+              (.kind.version | type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+              and (.kind.sha256 | type == "string" and test("^[0-9a-f]{64}$"))
+              and (.kubernetes | type == "array" and length > 0)
+              and all(.kubernetes[];
+                (.minor | type == "string" and test("^[0-9]+\\.[0-9]+$"))
+                and (.nodeImage | type == "string" and test("^kindest/node:v[0-9.]+@sha256:[0-9a-f]{64}$")))
+            ' compatibility/versions.json > /dev/null; then
+            echo "::error::compatibility/versions.json is invalid"
+            exit 1
+          fi
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "kubernetes=$(jq -c '.kubernetes' compatibility/versions.json)"
+            echo "minors=$(jq -r '[.kubernetes[].minor] | join(" ")' compatibility/versions.json)"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      # Never fails the run: a warning when a Kubernetes minor newer than the window's newest is released. Only release
+      # tags vX.Y.Z count, no alpha, beta or rc.
+      - name: Look for a newer Kubernetes minor
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          newest=$(jq -r '[.kubernetes[].minor] | sort_by(split(".") | map(tonumber)) | last' compatibility/versions.json)
+          released=$(git ls-remote --tags --refs https://github.com/kubernetes/kubernetes 'refs/tags/v*' \
+            | sed -n 's|.*refs/tags/v\([0-9]*\.[0-9]*\)\.[0-9]*$|\1|p' | sort -t. -k1,1n -k2,2n | tail -n 1)
+          echo "Newest minor of the window: $newest. Newest released minor: ${released:-unknown}."
+          if [ -n "$released" ] && [ "$(printf '%s\n%s\n' "$newest" "$released" | sort -t. -k1,1n -k2,2n | tail -n 1)" != "$newest" ]; then
+            echo "::warning::Kubernetes $released is released; the window ends at $newest. Move it in compatibility/versions.json once kind publishes a node image for $released."
+          fi
+
+  live:
+    name: Kubernetes ${{ matrix.kubernetes.minor }}
+    needs: versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        kubernetes: ${{ fromJSON(needs.versions.outputs.kubernetes) }}
+    env:
+      MINOR: ${{ matrix.kubernetes.minor }}
+      NODE_IMAGE: ${{ matrix.kubernetes.nodeImage }}
+      COMMIT: ${{ needs.versions.outputs.commit }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.versions.outputs.commit }}
+          persist-credentials: false
+
+      - name: Set up JDK 27
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '27'
+          verify-signature: true
+
+      # Also validates gradle/wrapper/gradle-wrapper.jar. Reads the cache ci.yml writes on main and never writes one.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-read-only: true
+
+      # A standard runner of a private repository has 2 cores, about 7 GB of memory and a small disk. Here the kind
+      # node (API server, etcd, kubelet, the sample pods: about 1 GB) runs beside the Gradle daemon and the test JVM, so
+      # the daemon gets 3 GB instead of the 4 GB of pock8s's CI. Kotlin compiles inside the Gradle daemon (no separate
+      # Kotlin daemon sits idle with its own heap), a JVM that runs out of memory exits instead of thrashing, and the
+      # preinstalled toolchains this run never uses make room on the disk for the node image. The user home's
+      # gradle.properties takes precedence over the repository's.
+      - name: Fit the build into the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"
+          gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_home"
+          {
+            echo 'org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8'
+            echo 'kotlin.compiler.execution.strategy=in-process'
+            echo 'org.gradle.workers.max=2'
+          } >> "$gradle_home/gradle.properties"
+          nproc
+          free -m
+          df -h / "$RUNNER_TEMP"
+
+      - name: Install kind
+        timeout-minutes: 5
+        run: |
+          version=$(jq -r '.kind.version' compatibility/versions.json)
+          sha256=$(jq -r '.kind.sha256' compatibility/versions.json)
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 --max-time 120 -o "$RUNNER_TEMP/bin/kind" \
+            "https://github.com/kubernetes-sigs/kind/releases/download/$version/kind-linux-amd64"
+          echo "$sha256  $RUNNER_TEMP/bin/kind" | sha256sum --check --strict
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "KIND_VERSION=$version" >> "$GITHUB_ENV"
+
+      # The kubeconfig goes to its own file; the API server listens on 127.0.0.1, which the live tests insist on. The
+      # server's own gitVersion is recorded, and its minor must be the column's.
+      - name: Create the cluster
+        id: cluster
+        timeout-minutes: 10
+        run: |
+          cluster="matrix-${MINOR//./-}"
+          kind create cluster --name "$cluster" --image "$NODE_IMAGE" --kubeconfig "$RUNNER_TEMP/kubeconfig" --wait 3m
+          server=$(docker exec "$cluster-control-plane" kubectl --kubeconfig /etc/kubernetes/admin.conf get --raw /version \
+            | jq -r '.gitVersion')
+          echo "Server version: $server"
+          case "$server" in
+            "v$MINOR".*) ;;
+            *) echo "::error::The node image of $MINOR answers $server"; exit 1 ;;
+          esac
+          {
+            echo "NODE=$cluster-control-plane"
+            echo "SERVER_VERSION=$server"
+          } >> "$GITHUB_ENV"
+
+      # The images of the sample workloads and of the pods the tests create, all pinned by digest, are pulled into the
+      # node here, with retries, so that no test waits for a registry: anonymous pulls from Docker Hub are slow and
+      # rate-limited on hosted runners.
+      - name: Pull the images of the samples and the tests
+        timeout-minutes: 15
+        run: compatibility/images.sh "$NODE"
+
+      - name: Apply the sample workloads
+        timeout-minutes: 10
+        run: compatibility/samples.sh "$NODE"
+
+      # The build cache is off and the test tasks rerun: the kubeconfig is no input of a test task, so a cached result
+      # of another cluster would otherwise count.
+      - name: Run the live tests
+        id: tests
+        timeout-minutes: 30
+        env:
+          KUBEKMP_IT_KUBECONFIG: ${{ runner.temp }}/kubeconfig
+        run: |
+          ./gradlew --no-build-cache --continue --stacktrace \
+            :kube-kmp-client:jvmTest --rerun --tests '*.LiveConformanceTest' --tests '*.LiveApplyTest' \
+            :kube-kmp-testing:jvmTest --rerun --tests '*.LiveWriteContractTest'
+
+      # Fails unless every test class ran and every test passed: a skipped test, for example a log test without its
+      # sample workload, never counts as tested. The file names the run attempt (GITHUB_RUN_ATTEMPT). It is also
+      # written when an earlier step failed and the tests never ran: no test, every class missing, which the summary
+      # shows as "no result" of this attempt instead of an older attempt's result.
+      - name: Record the result
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -B compatibility/results.py record --minor "$MINOR" --out "build/compatibility/$MINOR.json" \
+            --expect LiveConformanceTest --expect LiveApplyTest --expect LiveWriteContractTest \
+            --set "commit=$COMMIT" --set "kind=$KIND_VERSION" --set "nodeImage=$NODE_IMAGE" --set "server=$SERVER_VERSION" \
+            kube-kmp-client/build/test-results/jvmTest kube-kmp-testing/build/test-results/jvmTest
+
+      - name: Show memory and disk after the tests
+        if: always()
+        timeout-minutes: 1
+        run: |
+          free -m
+          df -h / "$RUNNER_TEMP"
+
+      # One artifact per attempt: "Re-run failed jobs" adds the rerun's result beside the failed one, and the summary
+      # takes the newest. An artifact of an earlier attempt keeps its name and stays, with the reports of the failure.
+      - name: Upload the result and the test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compatibility-${{ matrix.kubernetes.minor }}-attempt-${{ github.run_attempt }}
+          path: |
+            build/compatibility/
+            kube-kmp-client/build/test-results/jvmTest/
+            kube-kmp-client/build/reports/tests/jvmTest/
+            kube-kmp-testing/build/test-results/jvmTest/
+            kube-kmp-testing/build/reports/tests/jvmTest/
+          if-no-files-found: warn
+          retention-days: 90
+
+  summary:
+    name: Summary
+    needs: [versions, live]
+    if: ${{ !cancelled() && needs.versions.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      COMMIT: ${{ needs.versions.outputs.commit }}
+      MINORS: ${{ needs.versions.outputs.minors }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.versions.outputs.commit }}
+          persist-credentials: false
+
+      # Every attempt's artifacts: a rerun of failed jobs reruns this job too, and the jobs that passed before keep
+      # their earlier attempt.
+      - name: Download the results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: compatibility-*
+          path: results
+
+      # One row per minor in the job summary, from its newest attempt, which the row names. Fails unless every minor
+      # was tested.
+      - name: Print the matrix
+        run: |
+          read -ra minors <<< "$MINORS"
+          python3 -B compatibility/results.py summary --title "Kubernetes compatibility" --results results \
+            --commit "$COMMIT" "${minors[@]}"

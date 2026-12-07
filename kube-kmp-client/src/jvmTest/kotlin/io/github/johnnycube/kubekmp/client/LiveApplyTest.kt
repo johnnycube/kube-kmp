@@ -41,7 +41,8 @@ private val replicaSets = ResourceRef(GroupVersionResource("apps", "v1", "replic
 private val cronJobs = ResourceRef(GroupVersionResource("batch", "v1", "cronjobs"), namespaced = true)
 private val jobs = ResourceRef(GroupVersionResource("batch", "v1", "jobs"), namespaced = true)
 
-private const val IMAGE = "registry.k8s.io/pause:3.10"
+// Pinned by digest; the compatibility workflow pulls it into the node before the tests (compatibility/images.sh).
+private const val IMAGE = "registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a"
 private const val MANAGER = "kube-kmp-it"
 
 /**

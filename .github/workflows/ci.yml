@@ -24,8 +24,9 @@ defaults:
 # comment in step.
 #
 # The live tests (LiveConformanceTest in kube-kmp-client, LiveDexLoginTest in kube-kmp-auth-ktor) run only when
-# KUBEKMP_IT_KUBECONFIG or KUBEKMP_IT_DEX_ISSUER is set. This workflow sets neither, so they are skipped here: they
-# need a throwaway k3d cluster or Dex container on a developer machine.
+# KUBEKMP_IT_KUBECONFIG or KUBEKMP_IT_DEX_ISSUER is set. This workflow sets neither, so they are skipped here.
+# compatibility.yml runs the cluster tests against one kind cluster per supported Kubernetes minor; the Dex test needs
+# a Dex container on a developer machine.
 #
 # Linux only for now: the project focuses on Android. Linux compiles the iOS klibs; running them on a macOS runner
 # comes back with the iOS app.

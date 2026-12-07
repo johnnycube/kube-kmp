@@ -30,7 +30,8 @@ No cell is "tested": no live run has been recorded so far.
 The four numbered columns are the four newest Kubernetes minors: the window kube-kmp tests, decided by the owner on
 7 December 2026. Older versions are best effort down to the floor the feature list gives: "expected", never
 promised. 1.37 is the newest minor this repository has met: kubectl v1.37.3 and k3s v1.37.3+k3s1 on the development
-machine. Whether a newer minor exists was not checked.
+machine. On 7 December 2026 it is also the newest Kubernetes minor released (release tags of the upstream
+repository); the workflow warns when a newer one appears.
 
 1. The live suite was run by hand before the tag; the run and the server version were not recorded.
    `LiveConformanceTest` (`kube-kmp-client`, `jvmTest`) ran against the throwaway k3d cluster `k3d-test` while
@@ -47,8 +48,91 @@ machine. Whether a newer minor exists was not checked.
    kept, and the commit that holds this line is later than the one that ran. What the code and its documentation
    say about the wording of the server's answers ("observed on Kubernetes 1.37") comes from that one cluster, a k3s.
 
-CI sets neither `KUBEKMP_IT_KUBECONFIG` nor `KUBEKMP_IT_DEX_ISSUER`, so it skips the live tests
-(`.github/workflows/ci.yml`).
+`ci.yml` sets neither `KUBEKMP_IT_KUBECONFIG` nor `KUBEKMP_IT_DEX_ISSUER`, so the build skips the live tests. The
+workflow `compatibility.yml` runs them against every supported minor, see "The test matrix".
+
+## The test matrix
+
+`.github/workflows/compatibility.yml` creates one throwaway kind cluster per minor of the table below, applies the
+sample workloads of `compatibility/samples.yaml` and runs the live suite against it: `LiveConformanceTest` (with the
+informer and the 410 test) and `LiveApplyTest` in `kube-kmp-client`, `LiveWriteContractTest` in `kube-kmp-testing`.
+`LiveDexLoginTest` is not part of it: it tests a login against Dex and says nothing about a Kubernetes version.
+
+It runs every Monday on `main`, on every push to `main` that changes the library, its build or the test setup, and by
+hand ("Run workflow", with an optional branch, tag or commit). Not on pull requests: one run takes about 10 minutes
+on four runners at once, an estimate from the steps run by hand until the first run on GitHub. GitHub disables a
+scheduled workflow of a public repository after 60 days without activity in it; a push or "Enable workflow" turns
+it back on.
+
+### Supported versions
+
+`compatibility/versions.json` is the single source: the workflow builds its matrix from it, and the table below
+shows it. `./gradlew build` fails when the two disagree (the task `checkCompatibilityDoc` compares this table and
+the minors of the matrix header above with the file). To move the window, change the file, then this table and the
+matrix header, as the failing check prints them.
+
+<!-- compatibility/versions.json: begin -->
+| Kubernetes | kind node image |
+| --- | --- |
+| 1.34 | `kindest/node:v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d` |
+| 1.35 | `kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0` |
+| 1.36 | `kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed` |
+| 1.37 | `kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5` |
+
+kind `v0.33.0`, `kind-linux-amd64` with SHA-256 `aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d`.
+<!-- compatibility/versions.json: end -->
+
+The node images are the ones the kind release names in its notes, pinned by digest, as kind asks; a kind release
+builds its images for itself, so kind and the images move together; the Kubernetes components and CoreDNS come
+inside the node image. The images of the sample workloads are pinned by digest in `compatibility/samples.yaml`, and
+so are the images of the pods the tests create themselves, `registry.k8s.io/pause:3.10` and
+`docker.io/library/busybox:1.37`. `compatibility/images.sh` pulls all of them into the node before the samples are
+applied, with retries: no test waits for a registry, and an anonymous pull from Docker Hub, slow and rate-limited on
+hosted runners, happens before the tests or fails the job as "no result". It fails on every image field of those
+files that is not a fully qualified reference pinned by digest, or a constant of the same file that is one: an
+unqualified, tag-only or computed name. `compatibility/images.sh --check` runs only that check.
+
+### Reading a result
+
+The latest results are on the Actions tab of the repository, workflow "Compatibility": open a run, and its job
+"Summary" shows one row per minor; each job "Kubernetes 1.x" shows every test. The artifact
+`compatibility-<minor>-attempt-<n>` of a run holds the result file `build/compatibility/<minor>.json` of the run
+attempt `n` and the test reports; GitHub keeps it 90 days. Nothing is committed by the workflow.
+
+| Result | Meaning |
+| --- | --- |
+| **tested** | Every test of the suite ran against that minor and passed |
+| **incomplete** | No test failed, but at least one was skipped, for example a log test without its sample workload. Not "tested", and the job fails |
+| **failed** | A test failed, or a test class did not run at all |
+| **no result** | The job stopped before its tests ran: kind, the node image, the image pulls or the sample workloads. It still records a result file without tests, and the row says "stopped before the tests"; "no result file" means the job did not get that far. The job's log says which |
+
+A result file names the library commit, the kind version, the node image and the server's own `gitVersion` as
+`/version` answers it; the job fails when that minor is not the column's. A green run is "tested" for that commit
+only. The matrix above stays as it is until results are committed at a release, see "Plan", part 2.
+
+**A rerun.** "Re-run failed jobs" runs the failed minors and the job "Summary" again, as attempt 2 (3, ...) of the
+same run, for the same commit. Each attempt uploads its own artifact, and the summary takes the newest attempt of
+each minor that recorded a result: a minor that passed before keeps its attempt 1, a rerun minor shows its rerun.
+So a minor that fails once and passes on the rerun is shown as **tested**, and its row says in the column "Attempt"
+which attempt passed; below the table the summary lists every earlier attempt that was not tested, with its failed
+tests. A pass that needed a rerun points to a flaky test or runner, and stays visible as such. The artifact of the
+failed attempt is kept, with its test reports. A job records its result file and uploads it unless the run is
+cancelled, also when it stopped before its tests; so after "Re-run all jobs" every minor's row is that of the new
+attempt, and a job that stopped early shows "no result" there instead of an older attempt's result. A result file
+that names no attempt, or two files of the same attempt, count as failed, as a file of another minor or commit
+does.
+
+To run the same by hand against a throwaway cluster (needs docker and kind):
+
+```
+kind create cluster --name matrix-1-37 --image <node image of the table> --kubeconfig /tmp/matrix-1-37.yaml
+compatibility/images.sh matrix-1-37-control-plane
+compatibility/samples.sh matrix-1-37-control-plane
+KUBEKMP_IT_KUBECONFIG=/tmp/matrix-1-37.yaml ./gradlew --no-build-cache \
+  :kube-kmp-client:jvmTest --rerun --tests '*.LiveConformanceTest' --tests '*.LiveApplyTest' \
+  :kube-kmp-testing:jvmTest --rerun --tests '*.LiveWriteContractTest'
+kind delete cluster --name matrix-1-37
+```
 
 ## What decides compatibility
 
@@ -88,42 +172,36 @@ the cluster is set up, and `docs/integration/` describes them.
 
 ## Plan
 
-The support policy in part 3 is decided. Parts 1 and 2 are PROPOSED: they are the plan for an implementation step
-and change with what that step finds.
+The support policy in part 3 is decided. Part 1 is built. Part 2 is PROPOSED: it is the plan for an implementation
+step and changes with what that step finds.
 
 ### 1. A version test matrix
 
-Its own implementation step, planned as the one after the step in work (server-side apply and dry run).
+Built, see "The test matrix" above: `compatibility.yml` with kind, one job per minor, `fail-fast` off, triggered
+weekly, by pushes to `main` that touch the library, by hand with a `ref`, and by `workflow_call`. Choices the step
+made, and why:
 
-- **Scope:** one throwaway cluster per supported Kubernetes minor, the whole live suite against each.
-- **Tool: kind,** with the `kindest/node` image of each minor, kind and the images pinned together. kind runs the
-  upstream API server on etcd, which is what a column "1.36" should mean; k3s is a distribution with its own
-  datastore layer. The pock8s spec names kind for the conformance suite, and kind publishes the API server on
-  loopback, which `LiveConformanceTest` insists on. The k3d cluster `k3d-test` stays the cluster for work by
-  hand.
-- **Workflow:** `.github/workflows/compatibility.yml`, one job per minor, `fail-fast` off. Triggers: a weekly
-  `schedule` on `main`, `workflow_dispatch` with a `ref` input, and `workflow_call`.
+- **kind, not k3d:** kind runs the upstream API server on etcd, which is what a column "1.36" should mean; k3s is a
+  distribution with its own datastore layer. The k3d cluster `k3d-test` stays the cluster for work by hand.
+- **What the first runs found,** by hand against kind on the development machine on 7 December 2026: two tests
+  of `LiveConformanceTest` held only on a long-lived k3s cluster. One expected more than one deployment in `kube-system`, where kind has only CoreDNS; it
+  now pages through namespaces. The other asked for a 410 with a ConfigMap watch from version 1, which a cluster
+  minutes old answers by replaying every object from its watch cache; it now watches a custom resource whose
+  definition it has just created. After that the suite passed against all four node images of the table, with the
+  steps of the workflow run by hand; those runs are not recorded as "tested".
+- **Fixtures:** the three workloads the log tests read are in `compatibility/samples.yaml` (a subset of the
+  manifest in the pock8s workspace); `compatibility/samples.sh` applies them and waits until `web` is ready, `api`
+  has restarted once and `batch-worker` is unschedulable. A missing workload still skips the test locally; in the
+  matrix a skipped test fails the job instead.
 - **The gate before a tag:** kube-kmp has no release workflow. Its tags are made by hand, in step 2 of
   the app's release guide. Until the library has a release workflow that calls `compatibility.yml`, the gate
   is a line in those steps: a green run of the workflow for the commit that gets the tag. Nothing enforces it
   until then.
-- **Fixtures:** the three log tests read the workloads `shop/web`, `payments/api` and `payments/batch-worker`. Their
-  manifest, `.k3d/samples.yaml`, lives in the pock8s workspace, outside this repository, and the tests are skipped
-  when the workloads are missing. For the matrix the manifest moves into this repository, the workflow applies it
-  to the fresh cluster and waits until `web` is ready, `api` has restarted once and `batch-worker` is
-  unschedulable. In the matrix a missing workload fails the run instead of skipping the test.
-- **`LiveDexLoginTest` is out.** It tests the login against Dex, an identity provider, and says nothing about a
-  Kubernetes version. It stays a test by hand.
-- **What a run records,** one file per minor: the library commit, the kind version and the node image digest, the
-  server's `gitVersion` as `/version` answers it (not the image tag), and per test passed, failed or skipped. The
-  files are kept as workflow artifacts.
-- **A skipped test never yields "tested".** A minor is "tested" for a library version only if every test of the
-  suite ran and passed there.
 
 ### 2. The matrix is generated
 
-- A script in this repository (`scripts/compatibility-matrix`, name proposed) reads the result files and rewrites
-  the table of this file between two markers. With `--check` it fails when the committed table differs; CI runs
+- A script in this repository (`scripts/compatibility-matrix`, name proposed) reads the result files that
+  `compatibility/results.py record` writes in every run and rewrites the table of this file between two markers. With `--check` it fails when the committed table differs; CI runs
   that.
 - At a release the result files of the run for the release candidate are committed under
   `docs/compatibility/<version>/`, in the release commit, together with the regenerated table. The files name the
@@ -141,4 +219,5 @@ Decided by the owner on 7 December 2026:
 - A Kubernetes version is dropped only in a minor release of the library.
 - The supported range is part of the 1.0 promise.
 
-Until step 1 is done, read "expected" as "not yet tested".
+Until results are committed at a release (part 2), the matrix says "expected"; the latest run of
+`compatibility.yml` says what is tested for the commit it ran on.

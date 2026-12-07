@@ -56,11 +56,19 @@ private val deployments = ResourceRef(deploymentsGvr, namespaced = true)
 private val services = ResourceRef(GroupVersionResource("", "v1", "services"), namespaced = true)
 private val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
 private val namespaces = ResourceRef(GroupVersionResource("", "v1", "namespaces"), namespaced = false)
-private const val IMAGE = "registry.k8s.io/pause:3.10"
+
+// Pinned by digest; the compatibility workflow pulls it into the node before the tests (compatibility/images.sh).
+private const val IMAGE = "registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a"
 private const val WAIT_ATTEMPTS = 150
 private val WAIT_PAUSE = 200.milliseconds
 private const val TMP = ""","labels":{"tmp":"1"}"""
 private val background = DeleteOptions(propagationPolicy = PropagationPolicy.BACKGROUND)
+
+/**
+ * A copy of a Deployment of [World.deployment] whose container runs [image]. Only for scenarios of the fake: no pod of
+ * a cluster may start an image that compatibility/images.sh does not pull.
+ */
+private fun KubeObject.withImage(image: String): KubeObject = KubeObject.parse(raw.toString().replace(IMAGE, image))
 
 private fun managedFields(obj: KubeObject): List<JsonObject> =
     obj.arrayAt("metadata", "managedFields").orEmpty().mapNotNull { it.asObjectOrNull() }
@@ -102,11 +110,11 @@ internal class World(val client: KubeClient, val namespace: String, val backing:
         )
 
     /** A Deployment a real server accepts. Its pods are pause containers. */
-    fun deployment(replicas: Int, image: String = IMAGE, extra: String = ""): KubeObject = KubeObject.parse(
+    fun deployment(replicas: Int, extra: String = ""): KubeObject = KubeObject.parse(
         """
         {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web","namespace":"$namespace"},
          "spec":{"replicas":$replicas,"selector":{"matchLabels":{"app":"web"}},
-          "template":{"metadata":{"labels":{"app":"web"}},"spec":{"containers":[{"name":"web","image":"$image"}]}}}$extra}
+          "template":{"metadata":{"labels":{"app":"web"}},"spec":{"containers":[{"name":"web","image":"$IMAGE"}]}}}$extra}
         """.trimIndent(),
     )
 
@@ -875,7 +883,7 @@ abstract class FakeBackedWriteContract : WriteContract() {
         // Unchanged fields are shared, so the edited copy of a live object applies cleanly.
         client.serverSideApply(web, deployment(2), ApplyOptions("pock8s", dryRun = true))
         val error =
-            assertFailsWith<KubeException.Api> { client.serverSideApply(web, deployment(5, image = "web:2"), ApplyOptions("pock8s")) }
+            assertFailsWith<KubeException.Api> { client.serverSideApply(web, deployment(5).withImage("web:2"), ApplyOptions("pock8s")) }
         assertEquals(
             listOf(".spec.replicas" to "kubectl-client-side-apply", ".spec.template.spec.containers" to "kubectl-client-side-apply"),
             error.fieldManagerConflicts.map { it.field to it.manager },

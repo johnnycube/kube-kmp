@@ -59,9 +59,11 @@ private val secrets = ResourceRef(GroupVersionResource("", "v1", "secrets"), nam
 private val serviceAccounts = ResourceRef(GroupVersionResource("", "v1", "serviceaccounts"), namespaced = true)
 private val roleBindings = ResourceRef(GroupVersionResource("rbac.authorization.k8s.io", "v1", "rolebindings"), namespaced = true)
 private val crds = ResourceRef(GroupVersionResource("apiextensions.k8s.io", "v1", "customresourcedefinitions"), namespaced = false)
-private val widgets = ResourceRef(GroupVersionResource("kubekmp.test", "v1", "widgets"), namespaced = true)
-private val ancients = ResourceRef(GroupVersionResource("kubekmp.test", "v1", "ancients"), namespaced = true)
 private val RFC3339_START = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}""")
+
+// Pinned by digest, the digest of compatibility/samples.yaml. The compatibility workflow pulls it into the node before
+// the tests (compatibility/images.sh), so no test waits for a registry.
+private const val BUSYBOX = "docker.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
 
 /**
  * Conformance smoke test against a real, throwaway cluster. Runs only when `KUBEKMP_IT_KUBECONFIG` names a
@@ -69,11 +71,13 @@ private val RFC3339_START = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}""")
  *
  * Safety: the test uses the current context of that file only, and refuses to run unless the server is on a
  * loopback address (a local k3d or kind cluster). It never reads the default kubeconfig. Everything it creates
- * lives in a namespace named `kubekmp-it-<random>` plus the CRDs `widgets.kubekmp.test` and `ancients.kubekmp.test`,
- * all deleted afterwards.
+ * lives in a namespace named `kubekmp-it-<random>` plus the CRDs of `widgets` and `ancients` in the group
+ * `kubekmp-it-<random>.kubekmp.test`, all deleted afterwards. The group is the run's own, so two runs never share a
+ * definition.
  *
- * The log tests read the sample workloads of `.k3d/samples.yaml` in the pock8s workspace (`shop/web`,
- * `payments/api`, `payments/batch-worker`) and are skipped when they are missing.
+ * The log tests read the sample workloads of `compatibility/samples.yaml` (`shop/web`, `payments/api`,
+ * `payments/batch-worker`; `compatibility/samples.sh` applies them and waits until they are usable) and are skipped
+ * when they are missing. The compatibility workflow fails a run with a skipped test.
  *
  * Run: `KUBEKMP_IT_KUBECONFIG=/path/to/kubeconfig.yaml ./gradlew :kube-kmp-client:jvmTest --tests '*LiveConformanceTest*'`
  */
@@ -81,6 +85,9 @@ class LiveConformanceTest {
     private lateinit var cluster: LiveCluster
     private val engines = KubeEngines(EnginePool(OkHttpEngineFactory()))
     private val namespace = "kubekmp-it-" + (100_000..999_999).random()
+    private val group = "$namespace.kubekmp.test"
+    private val widgets = ResourceRef(GroupVersionResource(group, "v1", "widgets"), namespaced = true)
+    private val ancients = ResourceRef(GroupVersionResource(group, "v1", "ancients"), namespaced = true)
 
     @BeforeTest
     fun setUp() {
@@ -152,13 +159,13 @@ class LiveConformanceTest {
     fun customResourcesAreDiscoveredAndPaged() = runBlocking<Unit> {
         val client = admin()
         val crd = obj(
-            """{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"widgets.kubekmp.test"},
-            "spec":{"group":"kubekmp.test","scope":"Namespaced",
+            """{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"widgets.$group"},
+            "spec":{"group":"$group","scope":"Namespaced",
             "names":{"plural":"widgets","singular":"widget","kind":"Widget","shortNames":["wdg"]},
             "versions":[{"name":"v1","served":true,"storage":true,
             "schema":{"openAPIV3Schema":{"type":"object","x-kubernetes-preserve-unknown-fields":true}}}]}}""",
         )
-        runCatching { client.create(crds.clusterWide(), crd) }
+        createDefinition(client, crd)
         try {
             val resolved = eventually { (client as KtorKubeClient).discoveryCache.resolve("wdg") }
             assertEquals(widgets.resource, resolved.resource)
@@ -166,7 +173,7 @@ class LiveConformanceTest {
                 // The CRD may need a moment before its resource accepts writes.
                 val created: KubeObject = eventually {
                     runCatching {
-                        val widget = obj("""{"apiVersion":"kubekmp.test/v1","kind":"Widget","metadata":{"name":"w$index"}}""")
+                        val widget = obj("""{"apiVersion":"$group/v1","kind":"Widget","metadata":{"name":"w$index"}}""")
                         client.create(widgets.inNamespace(namespace), widget)
                     }.getOrNull() ?: runCatching { client.get(widgets.obj("w$index", namespace)) }.getOrNull()
                 }
@@ -176,7 +183,7 @@ class LiveConformanceTest {
             assertEquals((0..4).map { "w$it" }, all.items.map { it.name })
             assertTrue(client.listTable(widgets.inNamespace(namespace)).rows.size == 5)
         } finally {
-            runCatching { client.delete(crds.obj("widgets.kubekmp.test")) }
+            runCatching { client.delete(crds.obj("widgets.$group")) }
         }
     }
 
@@ -207,12 +214,12 @@ class LiveConformanceTest {
         // cache of a custom resource starts when its definition is established, so on every server a version older
         // than the definition is gone.
         val crd = obj(
-            """{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"ancients.kubekmp.test"},
-            "spec":{"group":"kubekmp.test","scope":"Namespaced","names":{"plural":"ancients","singular":"ancient","kind":"Ancient"},
+            """{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"ancients.$group"},
+            "spec":{"group":"$group","scope":"Namespaced","names":{"plural":"ancients","singular":"ancient","kind":"Ancient"},
             "versions":[{"name":"v1","served":true,"storage":true,
             "schema":{"openAPIV3Schema":{"type":"object","x-kubernetes-preserve-unknown-fields":true}}}]}}""",
         )
-        runCatching { client.create(crds.clusterWide(), crd) }
+        createDefinition(client, crd)
         val error = try {
             // Until the definition is established its resource is not found, and while its cache fills the server
             // answers 429.
@@ -225,7 +232,7 @@ class LiveConformanceTest {
                 }
             }
         } finally {
-            runCatching { client.delete(crds.obj("ancients.kubekmp.test")) }
+            runCatching { client.delete(crds.obj("ancients.$group")) }
         }
         assertTrue(error.isGone, error.toString())
         // A watch from the current version works and sees a write.
@@ -357,9 +364,9 @@ class LiveConformanceTest {
             pods.inNamespace(namespace),
             obj(
                 """{"apiVersion":"v1","kind":"Pod","metadata":{"name":"held"},"spec":{"terminationGracePeriodSeconds":0,
-                "initContainers":[{"name":"gate","image":"docker.io/library/busybox:1.37","command":["sleep","3600"]}],
-                "containers":[{"name":"main","image":"docker.io/library/busybox:1.37","command":["sleep","3600"]},
-                {"name":"side","image":"docker.io/library/busybox:1.37","command":["sleep","3600"]}]}}""",
+                "initContainers":[{"name":"gate","image":"$BUSYBOX","command":["sleep","3600"]}],
+                "containers":[{"name":"main","image":"$BUSYBOX","command":["sleep","3600"]},
+                {"name":"side","image":"$BUSYBOX","command":["sleep","3600"]}]}}""",
             ),
         )
         val held = pods.obj("held", namespace)
@@ -379,10 +386,19 @@ class LiveConformanceTest {
         assertTrue(assertFailsWith<KubeException.Api> { client.logs(pods.obj("not-there", namespace)).toList() }.isNotFound)
     }
 
+    /** Creates [crd]. Only a definition that is already there, from an earlier try, is no failure. */
+    private suspend fun createDefinition(client: KubeClient, crd: KubeObject) {
+        try {
+            client.create(crds.clusterWide(), crd)
+        } catch (e: KubeException.Api) {
+            if (!e.isAlreadyExists) throw e
+        }
+    }
+
     /** A pod of the sample workloads matching [selector] and [predicate]; skips the test when the samples are missing. */
     private suspend fun samplePod(client: KubeClient, namespace: String, selector: String, predicate: (KubeObject) -> Boolean): ObjectRef {
         val items = client.list(pods.inNamespace(namespace), ListOptions(labelSelector = selector)).items
-        assumeTrue("The sample workloads are missing: apply .k3d/samples.yaml", items.isNotEmpty())
+        assumeTrue("The sample workloads are missing: apply compatibility/samples.yaml", items.isNotEmpty())
         val pod =
             eventually { client.list(pods.inNamespace(namespace), ListOptions(labelSelector = selector)).items.firstOrNull(predicate) }
         return pods.of(pod)

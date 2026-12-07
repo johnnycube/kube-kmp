@@ -101,3 +101,75 @@ tasks.register<JavaExec>("ktlintFormat") {
 tasks.named("check") {
     dependsOn(ktlintCheck)
 }
+
+/**
+ * docs/COMPATIBILITY.md shows the supported Kubernetes minors and the pins of compatibility/versions.json, the file
+ * the compatibility workflow builds its matrix from. Fails when they disagree: the minors of the matrix header, or
+ * the block between the markers, which the failure prints as it should read.
+ */
+abstract class CheckCompatibilityDoc : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val versions: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val doc: RegularFileProperty
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    @Suppress("UNCHECKED_CAST")
+    fun check() {
+        val json = groovy.json.JsonSlurper().parse(versions.get().asFile) as Map<String, Any?>
+        val kind = json["kind"] as Map<String, String>
+        val kubernetes = json["kubernetes"] as List<Map<String, String>>
+        val minors = kubernetes.map { it.getValue("minor") }
+        val expected = buildList {
+            add(BEGIN)
+            add("| Kubernetes | kind node image |")
+            add("| --- | --- |")
+            kubernetes.forEach { add("| ${it.getValue("minor")} | `${it.getValue("nodeImage")}` |") }
+            add("")
+            add("kind `${kind.getValue("version")}`, `kind-linux-amd64` with SHA-256 `${kind.getValue("sha256")}`.")
+            add(END)
+        }.joinToString("\n")
+
+        val text = doc.get().asFile.readText()
+        val problems = mutableListOf<String>()
+        val start = text.indexOf(BEGIN)
+        val end = text.indexOf(END)
+        if (start < 0 || end < start) {
+            problems += "The markers `$BEGIN` and `$END` are missing."
+        } else if (text.substring(start, end + END.length) != expected) {
+            problems += "The supported versions differ from compatibility/versions.json. They should read:\n\n$expected"
+        }
+        val header = text.lineSequence().firstOrNull { it.startsWith("| kube-kmp | older |") }
+        val columns = header?.split("|")?.map { it.trim() }?.filter { it.isNotEmpty() }?.drop(2)
+        if (columns != minors) {
+            problems += "The matrix header names $columns, compatibility/versions.json $minors."
+        }
+        if (problems.isNotEmpty()) {
+            throw GradleException("docs/COMPATIBILITY.md and compatibility/versions.json disagree.\n" + problems.joinToString("\n"))
+        }
+        report.get().asFile.writeText("docs/COMPATIBILITY.md matches compatibility/versions.json: $minors\n")
+    }
+
+    private companion object {
+        const val BEGIN = "<!-- compatibility/versions.json: begin -->"
+        const val END = "<!-- compatibility/versions.json: end -->"
+    }
+}
+
+val checkCompatibilityDoc = tasks.register<CheckCompatibilityDoc>("checkCompatibilityDoc") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Checks that docs/COMPATIBILITY.md shows the versions of compatibility/versions.json."
+    versions.set(layout.projectDirectory.file("compatibility/versions.json"))
+    doc.set(layout.projectDirectory.file("docs/COMPATIBILITY.md"))
+    report.set(layout.buildDirectory.file("reports/compatibility/check.txt"))
+}
+
+tasks.named("check") {
+    dependsOn(checkCompatibilityDoc)
+}

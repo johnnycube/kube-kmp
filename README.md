@@ -38,12 +38,13 @@ What is tested, and where:
 - Live tests: `LiveConformanceTest`, `LiveApplyTest` and `LiveWriteContractTest`, the write contract of the fake
   client run against a real API server, need a real cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`)
   and `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). They are skipped unless their variables are
-  set, so CI skips them.
+  set, so the build skips them. The workflow `compatibility.yml` runs the first three against a kind cluster of each
+  of the four newest Kubernetes minors, weekly and on changes to `main`.
 
 Not there yet: the WebSocket session for exec, attach and port-forward, cloud provider logins, typed models.
 
-What 1.0 needs is in [docs/ROADMAP.md](docs/ROADMAP.md). Which Kubernetes versions each release was tested against
-is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+What 1.0 needs is in [docs/ROADMAP.md](docs/ROADMAP.md). Which Kubernetes versions each release was tested against,
+and where to see the latest run of the test matrix, is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Security
 

@@ -11,7 +11,7 @@ app's roadmap and tasks are kept with the app.
 | Server-side apply and dry run | `serverSideApply` and `Patch.Apply` with field manager and `force`, dry run on every write, field manager conflicts and validation errors as data (M1-6). `FakeKubeClient` models field managers; its write contract also runs against a real cluster, by hand | The API questions under "Open". The live tests against each supported minor come with the test matrix |
 | Informer loop with 410 recovery | `Informer`, its state machine and runner, unit-tested; the live test asks for a 410 | The acceptance test of M1-5: the store stays consistent through forced disconnects |
 | YAML | `kube-kmp-yaml` decodes and emits; `Kubeconfig.fromYaml` | Nothing known |
-| Conformance | `LiveConformanceTest`, `LiveApplyTest` and `LiveWriteContractTest`, by hand, against one k3d cluster; no run is recorded | The live suite against a cluster of each of the four newest Kubernetes minors, in CI. The window is decided; tool and workflow are proposed, see `docs/COMPATIBILITY.md`, "Plan" |
+| Conformance | `LiveConformanceTest`, `LiveApplyTest` and `LiveWriteContractTest` in CI against a kind cluster of each of the four newest Kubernetes minors (`compatibility.yml`: weekly, on pushes to `main` that change the library, by hand), with pinned kind and node images from `compatibility/versions.json`; each run records its result per minor as an artifact and in its job summary. Runs by hand against all four node images passed; no run on GitHub yet | A green run on GitHub for every minor; results committed at a release and the matrix generated from them (`docs/COMPATIBILITY.md`, "Plan", part 2); a release workflow that calls the matrix as its gate |
 | Frozen API | Explicit API mode, `api/` dumps and `checkKotlinAbi` in every module; the API may change in any 0.x release | The freeze: from 1.0 a breaking change needs a new major version |
 | Publication to Maven Central | Not published; consumers use a composite (included) build | Published with 1.0, not earlier |
 
@@ -42,12 +42,12 @@ Decided by the owner on 7 December 2026: kube-kmp tests the four newest Kubernet
 effort down to the floor the feature list gives: "expected", never promised. A Kubernetes version is dropped only in
 a minor release of the library, and the supported range is part of the 1.0 promise.
 
-Proposed, as the plan for the test matrix:
+Built: the version test matrix, `.github/workflows/compatibility.yml`, runs the live suite against one kind cluster
+per supported Kubernetes minor, weekly, on pushes to `main` that change the library, and by hand.
+`compatibility/versions.json` names the minors and the pins; `docs/COMPATIBILITY.md` says how to read a result.
 
-- A version test matrix as the implementation step after server-side apply: the live suite against one kind
-  cluster per supported Kubernetes minor, in a workflow that runs on a schedule and for the commit of every tag.
-- The matrix in `docs/COMPATIBILITY.md` is generated from the recorded results, rows of released versions are
-  frozen, and every release's notes state the tested range.
+Proposed: the matrix in `docs/COMPATIBILITY.md` is generated from the results committed at a release, rows of
+released versions are frozen, and every release's notes state the tested range.
 
 ## The gate for 1.0
 
@@ -74,7 +74,8 @@ The reports go to `docs/reviews/`, beside the reviews of the first scaffold, whi
 - **Versions.** Today a pock8s release tags kube-kmp with the app's own version, so
   the two move together. A kube-kmp 1.0 before pock8s 1.0 needs the library to have version numbers of its own, as
   talos-kmp has for poctos, or "before" to mean "tagged first, on the same day". Not decided.
-- **The test matrix:** tool, workflow and what a run records, see `docs/COMPATIBILITY.md`, "Plan".
+- **The test matrix:** built; open are the committed results and the generated table (`docs/COMPATIBILITY.md`,
+  "Plan", part 2) and whether the gate before a tag becomes a release workflow.
 - **API questions from the review of server-side apply,** for the owner and the API review before 1.0. Not
   decided:
   - Data classes in the public API (`ApplyOptions`, `DeleteOptions`, `FieldManagerConflict`, `Patch.*`,
