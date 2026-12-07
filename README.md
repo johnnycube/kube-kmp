@@ -37,6 +37,9 @@ What is tested, and where:
 
 Not there yet: the WebSocket session for exec, attach and port-forward, cloud provider logins, typed models.
 
+What 1.0 needs is in [docs/ROADMAP.md](docs/ROADMAP.md). Which Kubernetes versions each release was tested against
+is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+
 ## Security
 
 Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).

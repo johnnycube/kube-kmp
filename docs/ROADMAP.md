@@ -1,0 +1,68 @@
+# Roadmap to 1.0
+
+What kube-kmp needs for 1.0, and which pock8s version consumes what. The versions are a sequence, not dates. The
+app's roadmap and tasks are kept with the app.
+
+## What 1.0 needs
+
+| Item | State today | Open |
+| --- | --- | --- |
+| Exec and port-forward over WebSocket | `kube-kmp-stream` has the channel codec for `v5.channel.k8s.io` and `v4.channel.k8s.io` | The WebSocket session with resize and exit code (M5-2), port-forward (M5-4, spike M0-7) |
+| Server-side apply and dry run | `Patch.Apply` with field manager and `force`, `dryRun` and `fieldValidation` are in the request builders | The conflict and field manager cases of M1-6, and a live test |
+| Informer loop with 410 recovery | `Informer`, its state machine and runner, unit-tested; the live test asks for a 410 | The acceptance test of M1-5: the store stays consistent through forced disconnects |
+| YAML | `kube-kmp-yaml` decodes and emits; `Kubeconfig.fromYaml` | Nothing known |
+| Conformance | `LiveConformanceTest`, by hand, against one k3d cluster; no run is recorded | The live suite against one kind cluster per supported Kubernetes minor, in CI. Proposed scope, see `docs/COMPATIBILITY.md`, "Plan" |
+| Frozen API | Explicit API mode, `api/` dumps and `checkKotlinAbi` in every module; the API may change in any 0.x release | The freeze: from 1.0 a breaking change needs a new major version |
+
+## Which pock8s version consumes what
+
+| pock8s | Needs from kube-kmp |
+| --- | --- |
+| 0.2 Finish the browser | Access reviews as dynamic objects, which work today; the three-role comparison of M1-7 is open. The app link redirect of the OIDC login (M2-4) needs a change here: the library has the loopback receiver only |
+| 0.3 Write safely | Server-side apply and dry run (M1-6). YAML decoding for the editor, which exists |
+| 0.4 Into the pod | The exec session (M5-2) and port-forward (M5-4) over WebSocket |
+| 0.5 CRDs with comfort | Nothing new known |
+| 0.6 More clusters, more signal | Nothing new known. To be checked with M7-4: a request through the API server's service proxy |
+| 0.7 Keep your setup | Nothing |
+| 1.0 Release | kube-kmp 1.0 |
+
+## Kubernetes versions
+
+`docs/COMPATIBILITY.md` has the matrix of library versions and Kubernetes minors, the server features that decide
+it, and the plan. All of the plan is proposed:
+
+- A version test matrix as the implementation step after server-side apply: the live suite against one kind
+  cluster per supported Kubernetes minor, in a workflow that runs on a schedule and for the commit of every tag.
+- The matrix in `docs/COMPATIBILITY.md` is generated from the recorded results, rows of released versions are
+  frozen, and every release's notes state the tested range.
+- The support policy: the four newest Kubernetes minors are tested, a best-effort floor is stated below them, a
+  version is dropped only in a minor release, and from 1.0 on the range is part of the compatibility promise.
+
+## The gate for 1.0
+
+### The owner's rule
+
+It holds for pock8s, poctos, kube-kmp and talos-kmp.
+
+- Every implementation step gets an independent review.
+- Before `v1.0.0` the library gets a security review, a review of the API (its ergonomics and the developer
+  experience; the apps get a UX/UI review in its place) and an architecture review.
+- The results are shown to the owner. There is no `v1.0.0` before all three are in and the owner has decided.
+
+The reports go to `docs/reviews/`, beside the reviews of the first scaffold, which do not stand in for them.
+
+### Exit criteria (proposed with the roadmap)
+
+- Every item of "What 1.0 needs" has its acceptance test green in CI.
+- The live suite passes on every supported Kubernetes minor.
+- Every finding of the reviews is decided by the owner: fixed, or accepted with a reason.
+- The API is frozen, and kube-kmp is at 1.0 before pock8s is.
+
+## Open
+
+- **Maven Central.** The library is not published; it is consumed as an included build. Whether it is published to
+  Maven Central is the owner's decision and not taken. It is not part of "What 1.0 needs" until it is.
+- **Versions.** Today a pock8s release tags kube-kmp with the app's own version, so
+  the two move together. A kube-kmp 1.0 before pock8s 1.0 needs the library to have version numbers of its own, as
+  talos-kmp has for poctos, or "before" to mean "tagged first, on the same day". Not decided.
+- **The support window,** see above.
