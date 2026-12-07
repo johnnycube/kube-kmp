@@ -9,13 +9,18 @@ import io.github.johnnycube.kubekmp.auth.oidc.RefreshResult
 import io.github.johnnycube.kubekmp.auth.oidc.SessionResult
 import io.github.johnnycube.kubekmp.core.Secret
 import io.ktor.http.Url
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -136,5 +141,96 @@ class OidcLoginFlowTest {
         assertEquals("invalid_grant", error.oauthError)
         assertTrue(receiver.closed)
         assertTrue(store.tokens.isEmpty())
+    }
+
+    @Test
+    fun theCodeIsExchangedOnlyAfterBeforeExchangeReturns() = runTest {
+        val setup = setup()
+        var nonce: String? = null
+        val receiver = FakeBrowserReceiver { url ->
+            nonce = url.parameters["nonce"]
+            redirectWith()(url)
+        }
+        setup.idp.reply { json(FakeIdp.tokenResponse(TestJwt.token(exp = now + 600, nonce = nonce), "refresh-1", 600)) }
+        val back = CompletableDeferred<Unit>()
+        var receiverClosedBefore = false
+        val login = async {
+            setup.flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) }) {
+                receiverClosedBefore = receiver.closed
+                back.await()
+            }
+        }
+        advanceUntilIdle()
+        // The callback is in and validated, the listener closed, and the provider has seen discovery only.
+        assertTrue(receiverClosedBefore)
+        assertEquals(listOf("GET"), setup.idp.seen.map { it.method })
+        assertTrue(store.tokens.isEmpty())
+
+        back.complete(Unit)
+        assertIs<LoginResult.Success>(login.await())
+        assertEquals(listOf("GET", "POST"), setup.idp.seen.map { it.method })
+        assertEquals(Secret("refresh-1"), store.tokens[IDENTITY.key]?.refreshToken)
+    }
+
+    @Test
+    fun aFailingBeforeExchangeEndsTheLoginWithoutExchangingTheCode() = runTest {
+        val setup = setup()
+        val receiver = FakeBrowserReceiver(redirectWith())
+        assertFailsWith<IllegalStateException> {
+            setup.flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) }) {
+                error("the app did not come back")
+            }
+        }
+        assertEquals(listOf("GET"), setup.idp.seen.map { it.method })
+        assertTrue(receiver.closed)
+        assertTrue(store.tokens.isEmpty())
+    }
+
+    @Test
+    fun aLoginCancelledWhileBeforeExchangeWaitsExchangesNothing() = runTest {
+        val setup = setup()
+        val receiver = FakeBrowserReceiver(redirectWith())
+        val login = async {
+            setup.flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) }) { awaitCancellation() }
+        }
+        advanceUntilIdle()
+        login.cancel()
+        advanceUntilIdle()
+        assertTrue(login.isCancelled)
+        assertEquals(listOf("GET"), setup.idp.seen.map { it.method }, "no token request after a cancel")
+        assertTrue(receiver.closed)
+        assertTrue(store.tokens.isEmpty())
+    }
+
+    @Test
+    fun aBeforeExchangeThatSwallowsTheCancellationStillExchangesNothing() = runTest {
+        val setup = setup()
+        val receiver = FakeBrowserReceiver(redirectWith())
+        setup.idp.reply { json(FakeIdp.tokenResponse(TestJwt.token(exp = now + 600), "refresh-1", 600)) }
+        val login = async {
+            setup.flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) }) {
+                try {
+                    awaitCancellation()
+                } catch (_: CancellationException) {
+                    // A careless caller that returns normally from a cancelled wait.
+                }
+            }
+        }
+        advanceUntilIdle()
+        login.cancel()
+        advanceUntilIdle()
+        assertTrue(login.isCancelled)
+        assertEquals(listOf("GET"), setup.idp.seen.map { it.method }, "a cancelled login never sends the code")
+        assertTrue(store.tokens.isEmpty())
+    }
+
+    @Test
+    fun beforeExchangeDoesNotRunForARejectedCallback() = runTest {
+        val setup = setup()
+        val receiver = FakeBrowserReceiver(redirectWith(state = { "forged" }))
+        var ran = false
+        val result = setup.flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) }) { ran = true }
+        assertEquals(LoginResult.CallbackRejected(CallbackProblem.STATE_MISMATCH), result)
+        assertFalse(ran)
     }
 }

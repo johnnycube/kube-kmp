@@ -129,6 +129,7 @@ App                                   kube-kmp-auth                         Prov
  |  <------------------------------------------------ redirect to redirectUri |
  |  pending.validateCallback(uri, now, metadata.issuerParameterSupported)     |
  |    Success(code, verifier, redirectUri)                                    |
+ |  beforeExchange()  (Android: wait until the app is in the foreground)      |
  |  POST token_endpoint (code, verifier, redirect_uri), no redirects -------> |
  |  <---------------------------------------------------- TokenResponse       |
  |  pending.validateIdToken(response.idToken, now) == null                    |
@@ -227,6 +228,7 @@ class OidcLoginFlow(http: KtorOidcClient, registry: OidcSessionRegistry, random:
         openBrowser: suspend (authorizationUrl: String) -> Unit,
         extraParameters: Map<String, String> = emptyMap(),
     ): LoginResult
+    suspend fun login(identity, receivers, openBrowser, extraParameters = emptyMap(), beforeExchange: suspend () -> Unit): LoginResult
 }
 sealed interface LoginResult { Success(loggedIn: LoggedInIdentity); ProviderError(error, description); CallbackRejected(problem); IdTokenRejected(problem) }
 class LoggedInIdentity(identity, issuer, subject, email: String?, preferredUsername: String?) { val displayName: String }
@@ -318,6 +320,15 @@ cancellation closes the socket at once.
    is open, the login is lost and times out; start it again. Never put the authorization URL or anything from it
    into saved state.
 
+   Pass `beforeExchange` and suspend in it until the app is in the foreground again. While the Custom Tab covers
+   the app, Android blocks the app's network a few seconds after it left the foreground (seen on Android 17 as the
+   blocked reason `APP_BACKGROUND` in `dumpsys netpolicy`); loopback stays open, so the redirect arrives, but a code
+   exchange started then fails: the resolver refuses the app's DNS lookups at once, and a connection to an IP
+   address times out. A login through the provider's session returns within those seconds and works; one where the
+   user types a password does not. The library puts no bound on the wait; only the provider's code lifetime limits
+   it. Bound it yourself and fail the login when it runs out; nothing is exchanged then, and nothing is exchanged
+   after a cancel either, even if `beforeExchange` swallows the cancellation.
+
 5. Results:
 
    | Outcome | UI |
@@ -349,7 +360,8 @@ cancellation closes the socket at once.
   error mapping, timeout on virtual time, cancellation, no secrets in errors or events, provider trust, revocation),
   `OidcCredentialSourceTest` (the mapping table, binding before every token, after a 401 too),
   `OidcLoginFlowTest` (whole flow with a fake provider and a fake browser: success, forged state, provider error,
-  nonce mismatch, missing ID token, refused code).
+  nonce mismatch, missing ID token, refused code, the exchange waiting for `beforeExchange`, a failing
+  `beforeExchange`, a cancel during it, also one it swallows).
 - `jvmTest`: `LoopbackRedirectReceiverTest` on real sockets (redirect URI form, loopback only, callback page,
   forged state, wrong path, method, absolute target, oversized head, Host header, taken and wildcard-held ports,
   fallback port, timeout, cancellation), `LoopbackLoginFlowTest` (fake provider, real loopback, simulated browser).

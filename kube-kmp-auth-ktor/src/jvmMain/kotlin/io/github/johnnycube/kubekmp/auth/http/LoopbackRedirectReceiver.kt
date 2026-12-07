@@ -267,8 +267,8 @@ public class LoopbackRedirectReceiver private constructor(
         private val LOOPBACK: InetAddress = InetAddress.getByAddress("localhost", byteArrayOf(127, 0, 0, 1))
 
         private const val SUCCESS_PAGE =
-            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Login complete</title></head>" +
-                "<body><p>Login complete. You can close this window and return to the app.</p></body></html>"
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Login received</title></head>" +
+                "<body><p>Login received. Close this window and return to the app to finish the login.</p></body></html>"
         private const val FAILURE_PAGE =
             "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Login failed</title></head>" +
                 "<body><p>This login could not be completed. Return to the app.</p></body></html>"

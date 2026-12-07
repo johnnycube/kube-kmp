@@ -109,7 +109,8 @@ class LoopbackRedirectReceiverTest {
         val success = assertIs<CallbackResult.Success>(result.await())
         assertEquals(Secret("secret-code"), success.code)
         assertEquals(200, status(response))
-        assertTrue("Login complete" in response)
+        // The login is not complete yet: an app that waits for the foreground exchanges the code only when it is back.
+        assertTrue("return to the app to finish the login" in response)
         assertFalse("secret-code" in response || pending.state.reveal() in response)
         for (header in listOf("Cache-Control: no-store", "Referrer-Policy: no-referrer", "Content-Security-Policy: default-src 'none'")) {
             assertTrue(header in response, header)

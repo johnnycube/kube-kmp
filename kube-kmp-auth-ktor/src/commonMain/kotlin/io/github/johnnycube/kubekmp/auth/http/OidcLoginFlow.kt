@@ -11,6 +11,8 @@ import io.github.johnnycube.kubekmp.auth.oidc.PendingAuthorization
 import io.github.johnnycube.kubekmp.auth.oidc.TokenSet
 import io.github.johnnycube.kubekmp.crypto.SecureRandomBytes
 import io.github.johnnycube.kubekmp.crypto.Sha256
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** Who logged in, for the consent and allow-list step that follows a successful login. */
 public class LoggedInIdentity(
@@ -57,8 +59,9 @@ public sealed interface LoginResult {
  *
  * Sequence: discovery (validated, exact issuer) → receiver bound → [PendingAuthorization.create] with the
  * receiver's redirect URI → `openBrowser(url)` (Custom Tabs on Android) → callback validated with
- * [PendingAuthorization.validateCallback] (state, RFC 9207 `iss`, single use, TTL) → code exchange with the PKCE
- * verifier → [PendingAuthorization.validateIdToken] (issuer, audience, nonce, expiry) → `storeLogin`.
+ * [PendingAuthorization.validateCallback] (state, RFC 9207 `iss`, single use, TTL) → receiver closed → the caller's
+ * `beforeExchange`, if any → code exchange with the PKCE verifier → [PendingAuthorization.validateIdToken] (issuer,
+ * audience, nonce, expiry) → `storeLogin`.
  *
  * Exists so the order of these steps, which is where the security lives, is written once. Nothing is stored and
  * no code is exchanged unless every earlier step succeeded. The pending request lives only in this call's
@@ -86,6 +89,25 @@ public class OidcLoginFlow(
         receivers: RedirectReceiverFactory,
         openBrowser: suspend (authorizationUrl: String) -> Unit,
         extraParameters: Map<String, String> = emptyMap(),
+    ): LoginResult = login(identity, receivers, openBrowser, extraParameters, beforeExchange = {})
+
+    /**
+     * [login] with a step between the redirect and the code exchange: [beforeExchange] runs after a callback passed
+     * [PendingAuthorization.validateCallback] and the receiver is closed, and the code is exchanged when it returns.
+     *
+     * Exists for Android: while the browser covers the app, the platform blocks the app's network after a few
+     * seconds (loopback stays open, so the redirect still arrives), and an exchange started then cannot reach the
+     * provider. The app suspends here until it is in the foreground again. When [beforeExchange] throws or the call
+     * is cancelled, the login ends without exchanging the code, and nothing is stored, also when [beforeExchange]
+     * swallows the cancellation. The library puts no bound on the wait: only the provider's code lifetime limits it
+     * (Keycloak's default is one minute), so the caller bounds it.
+     */
+    public suspend fun login(
+        identity: OidcIdentity,
+        receivers: RedirectReceiverFactory,
+        openBrowser: suspend (authorizationUrl: String) -> Unit,
+        extraParameters: Map<String, String> = emptyMap(),
+        beforeExchange: suspend () -> Unit,
     ): LoginResult {
         val metadata = http.discover(identity)
         val callback = receivers.open().use { receiver ->
@@ -103,6 +125,9 @@ public class OidcLoginFlow(
             is CallbackResult.ProviderError -> return LoginResult.ProviderError(result.error, result.description)
             is CallbackResult.Rejected -> return LoginResult.CallbackRejected(result.problem)
         }
+        beforeExchange()
+        // A cancellation that beforeExchange swallowed must still keep the code from the provider.
+        currentCoroutineContext().ensureActive()
         val response = http.exchangeCode(identity, metadata, success)
         val now = clock.nowEpochSeconds()
         val idToken = response.idToken ?: return LoginResult.IdTokenRejected(IdTokenProblem.MALFORMED)

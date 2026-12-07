@@ -216,7 +216,9 @@ public final class io/github/johnnycube/kubekmp/auth/http/OidcHttpProblem : java
 public final class io/github/johnnycube/kubekmp/auth/http/OidcLoginFlow {
 	public fun <init> (Lio/github/johnnycube/kubekmp/auth/http/KtorOidcClient;Lio/github/johnnycube/kubekmp/auth/oidc/OidcSessionRegistry;Lio/github/johnnycube/kubekmp/crypto/SecureRandomBytes;Lio/github/johnnycube/kubekmp/crypto/Sha256;Lio/github/johnnycube/kubekmp/auth/oidc/EpochClock;)V
 	public final fun login (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory;Lkotlin/jvm/functions/Function2;Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun login (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory;Lkotlin/jvm/functions/Function2;Ljava/util/Map;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun login$default (Lio/github/johnnycube/kubekmp/auth/http/OidcLoginFlow;Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory;Lkotlin/jvm/functions/Function2;Ljava/util/Map;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun login$default (Lio/github/johnnycube/kubekmp/auth/http/OidcLoginFlow;Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory;Lkotlin/jvm/functions/Function2;Ljava/util/Map;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
 public final class io/github/johnnycube/kubekmp/auth/http/OidcOperation : java/lang/Enum {
