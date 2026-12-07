@@ -377,10 +377,12 @@ public interface KubeClient : AutoCloseable {
      * merging several flows and tagging each line with its source.
      *
      * Lines: split at `\n`, one `\r` before it dropped, empty lines kept, decoded as UTF-8; a last line without
-     * `\n` is emitted when the stream ends. With [LogOptions.timestamps] the kubelet's prefix becomes
-     * [LogLine.timestamp]. Lines longer than `TransportLimits.maxLogLineBytes` are cut and flagged
-     * [LogLine.truncated]. The text is untrusted cluster content, passed on unchanged including ANSI escapes and
-     * other control characters: callers escape it for display.
+     * `\n` is emitted when the stream ends. The server is always asked for timestamps, whatever
+     * [LogOptions.timestamps] says: with it, the kubelet's prefix becomes [LogLine.timestamp]; without, the prefix is
+     * dropped and the lines are the ones the server sends without timestamps. Lines longer than
+     * `TransportLimits.maxLogLineBytes` are cut and flagged [LogLine.truncated]. The text is untrusted cluster
+     * content, passed on unchanged including ANSI escapes and other control characters: callers escape it for
+     * display.
      *
      * Completion: the flow completes normally when the server ends the stream: without follow at the end of the
      * log (or of [LogOptions.limitBytes]), with follow when the container stops or restarts, or when the server

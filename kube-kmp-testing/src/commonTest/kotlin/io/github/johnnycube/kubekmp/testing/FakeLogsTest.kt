@@ -114,7 +114,7 @@ class FakeLogsTest {
         val client = FakeKubeClient()
         client.failNext(Verb.LOGS, FakeLogErrors.podNotFound("web-1"))
         assertTrue(assertFailsWith<KubeException.Api> { client.logs(web).toList() }.isNotFound)
-        assertEquals("/api/v1/namespaces/shop/pods/web-1/log", client.calls.single().path)
+        assertEquals("/api/v1/namespaces/shop/pods/web-1/log?timestamps=true", client.calls.single().path, "as the client sends it")
         assertFailsWith<InvalidPathException> { client.logs(web.subresource("log")) }
         client.close()
         assertFailsWith<IllegalStateException> { client.logs(web).toList() }

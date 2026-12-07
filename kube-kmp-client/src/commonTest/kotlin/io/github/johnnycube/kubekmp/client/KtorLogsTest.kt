@@ -87,17 +87,18 @@ class KtorLogsTest {
     fun theRequestCarriesEveryOptionTheTokenAndAnAcceptForStatusErrors() = runTest {
         val body = LogBody()
         val api = MockApi(this).log(body)
-        body.text("one\ntwo\n")
+        body.text("2026-12-05T19:00:01.000000000Z one\n2026-12-05T19:00:02.000000000Z two\n")
         body.end()
         val since = Instant.parse("2026-12-05T19:00:00Z")
         val options =
-            LogOptions(container = "nginx", previous = true, tailLines = 5, sinceTime = since, timestamps = false, limitBytes = 10)
+            LogOptions(container = "nginx", previous = true, tailLines = 5, sinceTime = since, timestamps = false, limitBytes = 100)
         assertEquals(listOf(LogLine("one"), LogLine("two")), api.client().logs(web, options).toList())
         val request = api.seen.single()
         assertEquals("${MockApi.BASE}/api/v1/namespaces/shop/pods/web-1/log", request.path)
         assertEquals(
-            "container=nginx&previous=true&tailLines=5&sinceTime=2026-12-05T19%3A00%3A00Z&limitBytes=10",
+            "container=nginx&previous=true&tailLines=5&sinceTime=2026-12-05T19%3A00%3A00Z&timestamps=true&limitBytes=100",
             request.query,
+            "timestamps are always asked for, and stripped for a caller who did not ask",
         )
         assertEquals("application/json, */*", request.headers["Accept"])
         assertEquals("Bearer ${MockApi.TOKEN}", request.headers["Authorization"])
@@ -176,9 +177,9 @@ class KtorLogsTest {
         val body = LogBody()
         val api = MockApi(this).log(body)
         val client = api.client(MockApi.fastConfig(TransportConfig(limits = TransportLimits(maxLogLineBytes = 4))))
-        body.text("short\nok\n")
+        body.text("2026-12-05T19:00:01.000000000Z short\n2026-12-05T19:00:02.000000000Z ok\n")
         body.end()
-        assertEquals(listOf(LogLine("shor", truncated = true), LogLine("ok")), client.logs(web).toList())
+        assertEquals(listOf(LogLine("shor", truncated = true), LogLine("ok")), client.logs(web).toList(), "the prefix does not count")
     }
 
     @Test

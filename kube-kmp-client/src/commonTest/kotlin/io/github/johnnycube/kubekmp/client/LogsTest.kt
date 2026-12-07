@@ -69,7 +69,7 @@ class LogsTest {
     @Test
     fun theLogRequestTargetsTheLogSubresourceOfAPod() {
         val plain = KubeRequests.logs(pods.obj("web-1", "shop"), LogOptions(container = "nginx", tailLines = 10))
-        assertEquals("/api/v1/namespaces/shop/pods/web-1/log?container=nginx&tailLines=10", plain.pathAndQuery)
+        assertEquals("/api/v1/namespaces/shop/pods/web-1/log?container=nginx&tailLines=10&timestamps=true", plain.pathAndQuery)
         assertEquals("application/json, */*", plain.accept)
         assertEquals(StreamKind.LOG, plain.stream)
         assertTrue(plain.streaming)
@@ -182,10 +182,91 @@ class LogsTest {
     }
 
     @Test
-    fun withoutTimestampsALeadingDateIsJustText() {
+    fun theRequestAlwaysAsksForTimestampsWhateverTheCallerAsked() {
+        val plain = KubeRequests.logs(pods.obj("web-1", "shop"), LogOptions())
+        assertEquals("/api/v1/namespaces/shop/pods/web-1/log?timestamps=true", plain.pathAndQuery)
+        val since = Instant.parse("2026-12-05T19:00:00Z")
+        val all = LogOptions(container = "nginx", previous = true, tailLines = 5, sinceTime = since, limitBytes = 10)
+        assertEquals(
+            "container=nginx&previous=true&tailLines=5&sinceTime=2026-12-05T19%3A00%3A00Z&timestamps=true&limitBytes=10",
+            KubeRequests.logs(pods.obj("web-1", "shop"), all).pathAndQuery.substringAfter('?'),
+        )
+        assertEquals(
+            KubeRequests.logs(pods.obj("web-1", "shop"), all.copy(timestamps = true)).pathAndQuery,
+            KubeRequests.logs(pods.obj("web-1", "shop"), all).pathAndQuery,
+        )
+    }
+
+    @Test
+    fun withoutTimestampsThePrefixIsStrippedAndALeadingDateInTheTextStays() {
         val framer = LogLineFramer(maxLineBytes = 1024, timestamps = false)
-        val line = framer.push("2026-12-05T19:37:29Z app started\n".encodeToByteArray()).single()
-        assertEquals(LogLine("2026-12-05T19:37:29Z app started"), line)
+        val lines = framer.push(
+            (
+                "2026-12-05T19:37:29.681598799Z 2026-12-05T19:37:29Z app started\n" +
+                    "2026-12-05T20:37:30.000000001+01:00   indented\n" +
+                    "2026-12-05T19:37:31.000000000Z \n" +
+                    "2026-12-05T19:37:32.000000000Z windows\r\n" +
+                    "2026-12-05T19:37:33.000000000Z progress 10%\rprogress 20%\n"
+                ).encodeToByteArray(),
+        )
+        assertEquals(
+            listOf(
+                LogLine("2026-12-05T19:37:29Z app started"),
+                LogLine("  indented"),
+                LogLine(""),
+                LogLine("windows"),
+                LogLine("progress 10%\rprogress 20%"),
+            ),
+            lines,
+        )
+    }
+
+    @Test
+    fun withoutTimestampsALineWithoutPrefixKeepsItsWholeText() {
+        // The kubelet leaves the prefix off a line that continues a partial (CRI "P") record whose start was older
+        // than since: genuine text, passed on unchanged.
+        val framer = LogLineFramer(maxLineBytes = 1024, timestamps = false)
+        val lines = framer.push("rest of a long line\n2026-13-45T99:99:99Z bad date\n2026-12-05T19:37:29Z\n".encodeToByteArray())
+        assertEquals(
+            listOf(LogLine("rest of a long line"), LogLine("2026-13-45T99:99:99Z bad date"), LogLine("2026-12-05T19:37:29Z")),
+            lines,
+        )
+    }
+
+    @Test
+    fun withoutTimestampsTheLineLimitCountsTheTextOnly() {
+        val stamp = "2026-12-05T19:37:29.681598799Z "
+        val framer = LogLineFramer(maxLineBytes = 8, timestamps = false)
+        assertEquals(listOf(LogLine("12345678")), framer.push("${stamp}12345678\n".encodeToByteArray()), "the prefix does not count")
+        assertEquals(emptyList(), framer.push("${stamp}12345678".encodeToByteArray()))
+        assertEquals(listOf(LogLine("12345678", truncated = true)), framer.push("9".encodeToByteArray()), "emitted as soon as passed")
+        assertEquals(listOf(LogLine("next")), framer.push("abc\n${stamp}next\n".encodeToByteArray()))
+        val euro = framer.push("${stamp}abcdef€xyz\n".encodeToByteArray()).single()
+        assertEquals(LogLine("abcdef", truncated = true), euro, "cut at a character boundary")
+        assertEquals(listOf(LogLine("12345678", truncated = true)), framer.push("123456789abc\n".encodeToByteArray()), "no prefix")
+    }
+
+    @Test
+    fun withTimestampsTheLineLimitStillCountsThePrefix() {
+        val framer = LogLineFramer(maxLineBytes = 40, timestamps = true)
+        val line = framer.push("2026-12-05T19:37:29.681598799Z ${"x".repeat(9)}\n".encodeToByteArray()).single()
+        assertEquals(LogLine("x".repeat(9), Instant.parse("2026-12-05T19:37:29.681598799Z")), line)
+    }
+
+    @Test
+    fun withoutTimestampsALastLineCutInsideItsPrefixIsNoLine() {
+        // limitBytes counts the prefix, so the server may stop inside it or right after it.
+        assertNull(LogLineFramer(1024, timestamps = false).apply { push("2026-12-05T19:37:2".encodeToByteArray()) }.finish())
+        assertNull(LogLineFramer(1024, timestamps = false).apply { push("2026-12-05T19:37:29.681598799Z ".encodeToByteArray()) }.finish())
+        assertEquals(
+            LogLine("ab"),
+            LogLineFramer(1024, timestamps = false).apply { push("2026-12-05T19:37:29.681598799Z ab".encodeToByteArray()) }.finish(),
+        )
+        // With timestamps the caller gets what the server sent, as before.
+        assertEquals(
+            LogLine("2026-12-05T19:37:2"),
+            LogLineFramer(1024, timestamps = true).apply { push("2026-12-05T19:37:2".encodeToByteArray()) }.finish(),
+        )
     }
 
     @Test

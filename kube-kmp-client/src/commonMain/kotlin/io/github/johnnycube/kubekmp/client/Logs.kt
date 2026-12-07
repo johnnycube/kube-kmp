@@ -39,11 +39,17 @@ public data class LogOptions(
      * that second rather than missing any.
      */
     val sinceTime: Instant? = null,
-    /** Ask the kubelet to prefix every line with its timestamp; it ends up in [LogLine.timestamp]. */
+    /**
+     * Hand the timestamp of every line to the caller in [LogLine.timestamp]. The server is asked for timestamps
+     * either way (`KubeClient.logs` needs them to tell the kubelet's error from a line); without this the prefix is
+     * dropped.
+     */
     val timestamps: Boolean = false,
     /**
      * Stop after this many bytes of log. Positive. The server cuts wherever the limit falls, so the last line may be
-     * incomplete; it is still emitted.
+     * incomplete; it is still emitted. The server counts the timestamp prefix of every line, about 31 bytes, which
+     * it always sends: without [timestamps] fewer bytes of text arrive than the limit says, and a last line cut
+     * inside its prefix is dropped.
      */
     val limitBytes: Long? = null,
 ) {
@@ -88,15 +94,16 @@ public data class LogLine(
     /** The text of the line, without line break and without the timestamp prefix. Untrusted. */
     val text: String,
     /**
-     * When the container runtime received the line, parsed from the RFC 3339 prefix the kubelet adds with
-     * [LogOptions.timestamps]. Null without timestamps, and for a line whose prefix does not parse; such a line
-     * keeps its whole text.
+     * When the container runtime received the line, parsed from the RFC 3339 prefix the kubelet adds, with
+     * [LogOptions.timestamps]. Null without timestamps, and for a line without a prefix that parses; such a line
+     * keeps its whole text. The kubelet leaves the prefix off a line that continues a partial record whose start was
+     * older than `since`.
      */
     val timestamp: Instant? = null,
     /**
      * True when the line was longer than the line limit (`TransportLimits.maxLogLineBytes`, by default
-     * [KubeLimits.MAX_LOG_LINE_BYTES] bytes including the timestamp prefix). [text] then holds its beginning, cut at a
-     * character boundary, and the rest of the line was dropped.
+     * [KubeLimits.MAX_LOG_LINE_BYTES] bytes; with [LogOptions.timestamps] including the timestamp prefix). [text]
+     * then holds its beginning, cut at a character boundary, and the rest of the line was dropped.
      */
     val truncated: Boolean = false,
 ) {
@@ -160,19 +167,34 @@ private const val BAD_REQUEST = 400
  * Splits the bytes of a log stream into [LogLine]s, bounded by [maxLineBytes]. Pure: the engine pushes whatever
  * chunks it reads.
  *
+ * The server is always asked for timestamps (see `KubeRequests.logs`), so every line the kubelet writes starts with
+ * its RFC 3339 timestamp and a space. [timestamps] says whether the caller asked for them:
+ *
+ * - With [timestamps], the prefix of each line is parsed into [LogLine.timestamp], and [maxLineBytes] counts the
+ *   whole line, prefix included, exactly as when the caller asked for timestamps before they were always requested.
+ * - Without, the prefix is dropped and [maxLineBytes] counts the text only, so the caller gets the lines it got when
+ *   the server was asked without timestamps. A line without prefix keeps its whole text. A last line cut inside its
+ *   prefix, or right after it, by `limitBytes` is no line.
+ *
+ * Framing:
  * - A line ends at `\n`; one `\r` right before it is dropped, any other `\r` is text. Empty lines are kept.
  * - Bytes are buffered until the line ends, so a character split across chunks is decoded whole.
- * - A line longer than [maxLineBytes] is emitted as soon as the limit is passed, cut at a character boundary and
- *   flagged as truncated; the rest of it, up to the next `\n`, is dropped. A followed stream therefore shows a
- *   runaway line at once instead of waiting for its end.
- * - With [timestamps], the RFC 3339 prefix of each line is parsed into [LogLine.timestamp].
+ * - A line longer than the limit is emitted as soon as the limit is passed, cut at a character boundary and flagged
+ *   as truncated; the rest of it, up to the next `\n`, is dropped. A followed stream therefore shows a runaway line
+ *   at once instead of waiting for its end.
  */
 @InternalKubeKmpApi
 public class LogLineFramer(private val maxLineBytes: Int, private val timestamps: Boolean) {
-    private var buffer = ByteArray(minOf(INITIAL, maxLineBytes))
+    // Without timestamps the limit counts the text only, so a line may need room for its prefix as well.
+    private val capacity = maxLineBytes + if (timestamps) 0 else PREFIX_MAX
+    private var buffer = ByteArray(minOf(INITIAL, capacity))
     private var size = 0
     private var pendingCarriageReturn = false
     private var skipping = false
+
+    // Without timestamps: where the text of the current line starts in buffer, 0 for a line without prefix, or
+    // UNDECIDED while the bytes so far may still be a timestamp.
+    private var textStart = UNDECIDED
 
     init {
         require(maxLineBytes > 0) { "maxLineBytes must be positive" }
@@ -187,19 +209,17 @@ public class LogLineFramer(private val maxLineBytes: Int, private val timestamps
 
     /** The end of the stream: returns a last line without newline, if any byte of one arrived. */
     public fun finish(): LogLine? {
-        val last = if (!skipping && (size > 0 || pendingCarriageReturn)) line(size, truncated = false) else null
-        size = 0
-        pendingCarriageReturn = false
-        skipping = false
+        val any = !skipping && (size > 0 || pendingCarriageReturn)
+        val cutPrefix = !timestamps && (textStart == UNDECIDED || textStart == size)
+        val last = if (any && !cutPrefix) line(size, truncated = false) else null
+        reset()
         return last
     }
 
     private fun accept(byte: Byte, lines: MutableList<LogLine>) {
         if (byte == NEWLINE) {
             if (!skipping) lines += line(size, truncated = false)
-            size = 0
-            pendingCarriageReturn = false
-            skipping = false
+            reset()
             return
         }
         if (skipping) return
@@ -213,26 +233,64 @@ public class LogLineFramer(private val maxLineBytes: Int, private val timestamps
 
     /** Appends [byte]; returns false when the line had reached the limit and was emitted truncated instead. */
     private fun append(byte: Byte, lines: MutableList<LogLine>): Boolean {
-        if (size == maxLineBytes) {
-            lines += line(completeCharacters(buffer, size), truncated = true)
+        if (!timestamps && textStart == UNDECIDED) decide(byte)
+        val limit = when {
+            timestamps -> maxLineBytes
+            textStart == UNDECIDED -> Int.MAX_VALUE // at most PREFIX_MAX bytes, see decide
+            else -> textStart + maxLineBytes
+        }
+        if (size >= limit) {
+            val start = textStart.coerceAtLeast(0)
+            lines += line(start + completeCharacters(buffer, start, limit), truncated = true)
             size = 0
             skipping = true
             return false
         }
-        if (size == buffer.size) buffer = buffer.copyOf(minOf(buffer.size * 2, maxLineBytes))
+        if (size == buffer.size) buffer = buffer.copyOf(minOf(buffer.size * 2, capacity))
         buffer[size++] = byte
         return true
     }
 
+    /** Decides from the next [byte] whether the line starts with the kubelet's timestamp, as far as it can. */
+    private fun decide(byte: Byte) {
+        val index = size
+        textStart = when {
+            byte == SPACE -> if (index >= SHORTEST_TIMESTAMP && parseTimestamp(buffer, index) != null) index + 1 else 0
+            index >= LONGEST_TIMESTAMP || !isTimestampByte(byte, index) -> 0
+            else -> UNDECIDED
+        }
+    }
+
     private fun line(end: Int, truncated: Boolean): LogLine {
-        val text = buffer.decodeToString(0, end)
-        return if (timestamps) withTimestamp(text, truncated) else LogLine(text, null, truncated)
+        if (timestamps) return withTimestamp(buffer.decodeToString(0, end), truncated)
+        // A line that ends while undecided has no space after its digits: no prefix.
+        val start = textStart.coerceAtLeast(0)
+        return LogLine(buffer.decodeToString(start, maxOf(start, end)), null, truncated)
+    }
+
+    private fun reset() {
+        size = 0
+        pendingCarriageReturn = false
+        skipping = false
+        textStart = UNDECIDED
     }
 
     private companion object {
         const val INITIAL = 4096
         const val NEWLINE: Byte = 10
         const val CARRIAGE_RETURN: Byte = 13
+        const val SPACE: Byte = 32
+        const val UNDECIDED = -1
+
+        // The longest timestamp and its space.
+        const val PREFIX_MAX = LONGEST_TIMESTAMP + 1
+
+        fun isTimestampByte(byte: Byte, index: Int): Boolean {
+            val char = byte.toInt().toChar()
+            return char in '0'..'9' || (index > 0 && char in TIMESTAMP_PUNCTUATION)
+        }
+
+        const val TIMESTAMP_PUNCTUATION = "-:.TZ+"
     }
 }
 
@@ -249,15 +307,22 @@ internal fun withTimestamp(line: String, truncated: Boolean): LogLine {
     return LogLine(line.substring(space + 1), instant, truncated)
 }
 
-/** The length of the longest prefix of [bytes] up to [length] that does not end inside a UTF-8 sequence. */
-private fun completeCharacters(bytes: ByteArray, length: Int): Int {
-    var lead = length - 1
+/** The timestamp in the first [length] bytes of [bytes], which are ASCII when it is one. */
+private fun parseTimestamp(bytes: ByteArray, length: Int): Instant? = Instant.parseOrNull(bytes.decodeToString(0, length))
+
+/**
+ * The length of the longest part of [bytes] from [start] up to [end] that does not end inside a UTF-8 sequence,
+ * counted from [start].
+ */
+private fun completeCharacters(bytes: ByteArray, start: Int, end: Int): Int {
+    val length = end - start
+    var lead = end - 1
     var continuation = 0
-    while (lead >= 0 && continuation < MAX_CONTINUATION && (bytes[lead].toInt() and 0xC0) == 0x80) {
+    while (lead >= start && continuation < MAX_CONTINUATION && (bytes[lead].toInt() and 0xC0) == 0x80) {
         lead--
         continuation++
     }
-    if (lead < 0) return length
+    if (lead < start) return length
     val first = bytes[lead].toInt() and 0xFF
     val needed = when {
         first < 0x80 -> 1
@@ -266,7 +331,7 @@ private fun completeCharacters(bytes: ByteArray, length: Int): Int {
         (first and 0xF8) == 0xF0 -> 4
         else -> return length
     }
-    return if (continuation + 1 < needed) lead else length
+    return if (continuation + 1 < needed) lead - start else length
 }
 
 private const val MAX_CONTINUATION = 3

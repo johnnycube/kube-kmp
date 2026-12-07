@@ -166,7 +166,8 @@ public object KubeRequests {
     /**
      * GET of the `log` subresource of [pod], which must be the pod itself: an object of the core `v1` `pods`
      * resource, namespaced, without subresource. Logs exist for pods only, so this is the one place that names a
-     * resource. `Accept` asks for JSON so that errors arrive as a `Status`; the log itself is plain text.
+     * resource. `Accept` asks for JSON so that errors arrive as a `Status`; the log itself is plain text. The query
+     * always asks for timestamps, whatever [options] say.
      */
     public fun logs(pod: ObjectRef, options: LogOptions): RequestSpec {
         if (pod.resource.resource != PODS || !pod.resource.namespaced) {
@@ -176,7 +177,9 @@ public object KubeRequests {
         return RequestSpec(
             HttpMethod.GET,
             ResourcePaths.item(pod.subresource(LOG_SUBRESOURCE)),
-            options.toQuery(),
+            // Always with timestamps: a line without one is not the container's, which is how the kubelet's error at
+            // the end of a started answer is told apart. LogLineFramer strips them for a caller who did not ask.
+            options.copy(timestamps = true).toQuery(),
             accept = LOG_ACCEPT,
             stream = if (options.follow) StreamKind.LOG_FOLLOW else StreamKind.LOG,
         )
