@@ -28,10 +28,14 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.ktor.client.mock)
         }
-        jvmTest.dependencies {
-            implementation(project(":kube-kmp-config"))
-            implementation(libs.okhttp.mockwebserver)
-            implementation(libs.okhttp.tls)
+        jvmTest {
+            // The kubeconfig loading of the live tests, shared with the live contract run in kube-kmp-testing.
+            kotlin.srcDir(rootProject.file("kube-kmp-client/src/liveTestSupport/kotlin"))
+            dependencies {
+                implementation(project(":kube-kmp-config"))
+                implementation(libs.okhttp.mockwebserver)
+                implementation(libs.okhttp.tls)
+            }
         }
     }
 }

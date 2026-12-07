@@ -297,9 +297,7 @@ public object FakeWriteErrors {
                 reason = StatusReasons.INVALID,
                 message = "$what \"$name\" is invalid: " + (fields.singleOrNull() ?: fields.joinToString(", ", "[", "]")),
                 details = StatusDetails(
-                    name = name.takeIf {
-                        it.isNotEmpty()
-                    },
+                    name = name.takeIf { it.isNotEmpty() },
                     group = group.takeIf { it.isNotEmpty() },
                     kind = kind,
                     causes = causes,
@@ -339,48 +337,79 @@ public object FakeWriteErrors {
 /**
  * A scriptable, in-memory [KubeClient] for tests of code that uses the library. Hand-written, no mocking.
  *
+ * What it does:
  * - Objects are kept per resource: seed them with [put]; writes change them. Every write bumps a global
- *   resource version counter, as the API server does. A dry run returns what the write would return and changes
- *   nothing, the counter included.
+ *   resource version counter, as the API server does. A write that changes nothing is none: it answers with the
+ *   object as it is, resource version included. A dry run returns what the write would return and changes nothing,
+ *   the counter included.
  * - Field managers: every write records who owns which field and writes `metadata.managedFields` in the server's
- *   `FieldsV1` form (without times). A server-side apply creates a missing object, updates and removes the fields
- *   its manager applied before, and fails with the server's 409 and one `FieldManagerConflict` cause per field and
- *   owner when it changes a field another manager owns, unless it forces. A create, update or other patch takes
- *   the fields it changes, under `WriteOptions.fieldManager` or [DEFAULT_FIELD_MANAGER]. An apply that changes
- *   nothing keeps the resource version. Seeded objects keep the owners their `managedFields` name. The model has no
- *   schema: ownership is per leaf field, and a list is one leaf, where the server tracks the items of keyed lists.
+ *   `FieldsV1` form. A server-side apply creates a missing object, updates and removes the fields its manager
+ *   applied before, and fails with the server's 409 and one `FieldManagerConflict` cause per field and owner when
+ *   it changes a field another manager owns, unless it forces. A create, update or other patch takes the fields it
+ *   changes, under `WriteOptions.fieldManager` or [DEFAULT_FIELD_MANAGER]. Seeded objects keep the owners their
+ *   `managedFields` name.
+ * - An apply configuration must name the group and version of its target and, when the object exists, its kind;
+ *   otherwise the apply fails with the server's 400 (`invalid object type`).
  * - Subresources: `scale` reads and writes an `autoscaling/v1` `Scale` over `spec.replicas` and `status.replicas`,
- *   and refuses negative replicas with a 422; a write to `status` changes only `status`. Any other subresource is
- *   the object itself.
+ *   and refuses negative replicas with a 422; a write to `status` changes only `status`, and a write to the object
+ *   itself never changes or owns `status`. Any other subresource is the object itself.
+ * - `metadata.generation` is 1 for a new object with a `spec` and counts every change of the `spec`.
  * - Validation: there is none beyond a required name, unless the test sets a rule with [setValidator]; its causes
  *   fail the write, dry run included, with the server's 422.
  * - Delete answers in the shapes of a Kubernetes 1.37 server, see [DeleteResult]:
  *   - preconditions fail with a 409;
  *   - an object with finalizers gets a deletion timestamp, comes back as the object and stays until a write removes
  *     its last finalizer;
- *   - a pod comes back as the object with its grace period, and stays, terminating, unless the period is 0: there is
- *     no kubelet here, so delete it again with `gracePeriodSeconds = 0` to see it go;
+ *   - a pod comes back as the object with its grace period, and stays, terminating, unless the period is 0;
  *   - services and service accounts come back as the object and are gone; [setDeleteAnswersWithObject] sets this for
  *     other resources;
- *   - foreground and orphan deletion come back as the object with the finalizer of the policy, and the object is
- *     gone at once: nothing here owns dependents, so the policy has no other effect;
+ *   - foreground and orphan deletion come back as the object with the finalizer of the policy;
  *   - everything else answers with a `Status`;
- *   - [deleteCollection] deletes every match in this way and lists what it deleted; it never answers without a list.
- * - [list] honours scope, `limit`, `continue` and equality label selectors (`a=b,c!=d`); other selector
- *   forms and field selectors are ignored.
+ *   - [deleteCollection] deletes every match in this way and lists what it deleted.
+ * - [list] honours scope, `limit`, `continue` and equality label selectors (`a=b,c!=d`).
  * - [listTable] returns a table set with [setTable], else a synthesized table of the stored objects.
  * - Watches are flows the test controls: [awaitWatch] / [awaitTableWatch] return the next opened watch,
- *   whose [FakeWatch.send] delivers events. Writes do not emit events by themselves.
+ *   whose [FakeWatch.send] delivers events.
  * - Logs: every [logs] call opens a [FakeLogStream]; [awaitLogStream] returns it, with the options the call sent.
  *   [setLogs] scripts canned lines, [failLogs] an error (see [FakeLogErrors]), per pod, container and `previous`.
- *   Canned lines honour `tailLines`, `sinceTime` and `timestamps`; `sinceSeconds` and `limitBytes` are recorded but
- *   not applied. Without follow, a scripted stream ends after its lines; with follow, or without script, the stream
- *   stays open until the test ends it. The fake does not apply the line limit, and does not look at stored pods.
+ *   Canned lines honour `tailLines`, `sinceTime` and `timestamps`. Without follow, a scripted stream ends after its
+ *   lines; with follow, or without script, the stream stays open until the test ends it.
  * - [failNext] scripts failures per verb, consumed in order; [calls] records every call.
- * - Patches: merge and strategic merge patches are applied as JSON merge patches (RFC 7386), so a strategic
- *   merge replaces lists instead of merging them by key. JSON patches follow RFC 6902. An apply configuration must
- *   be JSON, which is what `Patch.Apply.of` sends.
+ * - Patches: merge patches follow RFC 7386, JSON patches RFC 6902.
  * - After [close] every call throws [IllegalStateException].
+ *
+ * Where it differs from an API server. A test whose point is one of these needs a real cluster; the live tests of
+ * the library (`LiveApplyTest`, `LiveWriteContractTest`) hold the same scenarios against one.
+ * - There is no schema. Field ownership is per leaf field and a list is one leaf, where the server tracks the items
+ *   of keyed lists one by one: changing the image of one container conflicts on `.spec.template.spec.containers`
+ *   here and on `.spec.template.spec.containers[name="web"].image` there. Nothing is defaulted: an object is stored
+ *   as it was written. A configuration is never checked against the kind, so the server's 500 for an unknown field
+ *   must be scripted with [FakeWriteErrors.applySchemaError]. A create accepts any `apiVersion` and `kind`.
+ * - A strategic merge patch is applied as a JSON merge patch: it replaces lists instead of merging them by key.
+ * - An apply configuration must be JSON, which is what `Patch.Apply.of` sends; the server reads YAML too.
+ * - An empty map in a configuration (`labels: {}`) is stored as it is, and a second manager that applies the same
+ *   empty map shares it. A 1.37 server stores nothing for it, and the second manager conflicts with the first.
+ * - `status` is ignored on writes to the object itself for every resource. The server does that for resources with
+ *   a status subresource; a custom resource without one takes its status there.
+ * - Every object with a `spec` has a generation. The server keeps none for some kinds with a `spec`, a Service for
+ *   one.
+ * - Managed fields carry no `time`, and no `.` member for a map or list item that a manager created as a whole. A
+ *   write without field manager is recorded under [DEFAULT_FIELD_MANAGER], where the server takes the `User-Agent`
+ *   up to its first `/`.
+ * - Nothing acts in the background. There is no kubelet: a terminating pod stays until the test deletes it again
+ *   with `gracePeriodSeconds = 0`. There is no garbage collector: dependents are never deleted or orphaned, and an
+ *   object deleted with a foreground or orphan policy is gone at once, where a server keeps it until its
+ *   dependents are dealt with. A Job deleted without a policy answers with a `Status` here, and with the object and
+ *   an `orphan` finalizer on a server. There are no controllers: nothing writes `status`.
+ * - [deleteCollection] always lists what it deleted, never `DeleteCollectionResult.Unlisted`, and lists the objects
+ *   as they were before the delete.
+ * - Resource versions are one counter for all resources, uids are `uid-<n>`, and `metadata.creationTimestamp` is
+ *   not set. Deletion timestamps are the epoch.
+ * - Selectors: set-based label selectors (`in`, `notin`, `exists`) and all field selectors are ignored.
+ * - Writes do not emit watch events; the test sends them.
+ * - Logs: `sinceSeconds` and `limitBytes` are recorded but not applied, the line limit is not applied, and stored
+ *   pods are not looked at.
+ * - No authentication, authorization, admission or warnings: a 401 or 403 must be scripted with [failNext].
  */
 public class FakeKubeClient(
     /** Returned by [discovery]. */
@@ -601,14 +630,13 @@ public class FakeKubeClient(
                 ),
                 group = resource.group,
             )
-            if (key in
-                store(resource)
-            ) {
+            if (key in store(resource)) {
                 throw apiError(409, StatusReasons.ALREADY_EXISTS, "${resource.resource} \"${key.name}\" already exists")
             }
+            val stored = JsonObject(body - STATUS)
             val fields = FieldOwners()
-            fields.update(updater(options.write, subresource = null), old = null, new = body)
-            commit(resource, key, previous = null, next = body, fields = fields, dryRun = options.write.dryRun)
+            fields.update(updater(options.write, subresource = null), old = null, new = stored)
+            commit(resource, key, previous = null, next = stored, fields = fields, dryRun = options.write.dryRun)
         }
 
     override suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions): KubeObject =
@@ -766,12 +794,17 @@ public class FakeKubeClient(
     private fun fieldsOf(target: ObjectRef): FieldOwners = owners[target.resource.resource]?.get(target.key)?.copy() ?: FieldOwners()
 
     /** A create, update or patch of [current] to [next], recorded under the field manager of [options]. */
-    private fun write(target: ObjectRef, current: KubeObject, next: JsonObject, options: WriteOptions): KubeObject {
+    private fun write(target: ObjectRef, current: KubeObject, written: JsonObject, options: WriteOptions): KubeObject {
+        // The object itself does not take a status: that is what the status subresource is for.
+        val next = if (target.subresource == null) withStatusOf(current.raw, written) else written
         val fields = fieldsOf(target)
         fields.update(updater(options, target.subresource), current.raw, next)
-        val stored = commit(target.resource.resource, target.key, current, next, fields, options.dryRun)
+        val stored = commit(target.resource.resource, target.key, current, next, fields, options.dryRun, keepUnchanged = true)
         return view(stored, target.subresource)
     }
+
+    private fun withStatusOf(current: JsonObject, written: JsonObject): JsonObject =
+        current[STATUS]?.let { JsonObject(written + (STATUS to it)) } ?: JsonObject(written - STATUS)
 
     /** Server-side apply, on the field ownership model described at the class. */
     private fun apply(target: ObjectRef, patch: Patch.Apply, dryRun: Boolean): KubeObject {
@@ -779,8 +812,18 @@ public class FakeKubeClient(
         val subresource = modelled(target.subresource)
         val configuration = KubeJson.parseObject(patch.body, what = "apply configuration").element
         val body = KubeObject(configuration)
-        if (body.apiVersion == null || body.kind == null) {
-            throw apiError(400, StatusReasons.BAD_REQUEST, "invalid object type: ${body.apiVersion ?: "/"}, Kind=${body.kind.orEmpty()}")
+        val current = objects[resource]?.get(target.key)
+        // The type of the configuration must be the target's: of the resource, and of the object when there is one.
+        // A Scale has a type of its own.
+        val expected = when {
+            subresource == SCALE -> SCALE_API_VERSION
+            resource.group.isEmpty() -> resource.version
+            else -> "${resource.group}/${resource.version}"
+        }
+        val expectedKind = if (subresource == SCALE) SCALE_KIND else current?.kind
+        if (body.apiVersion != expected || body.kind == null || (expectedKind != null && body.kind != expectedKind)) {
+            val version = body.apiVersion.orEmpty().let { if ('/' in it) it else "/$it" }
+            throw apiError(400, StatusReasons.BAD_REQUEST, "invalid object type: $version, Kind=${body.kind.orEmpty()}")
         }
         if (body.name != target.name) {
             val message = "the name of the object (${body.name.orEmpty()}) does not match the name on the URL (${target.name})"
@@ -790,7 +833,6 @@ public class FakeKubeClient(
             throw apiError(400, StatusReasons.BAD_REQUEST, "metadata.managedFields must be nil")
         }
         val owner = FieldOwner(patch.fieldManager, FieldOwner.APPLY, subresource)
-        val current = objects[resource]?.get(target.key)
         if (current == null) {
             if (subresource != null) throw notFound(target)
             val identity = buildJsonObject {
@@ -809,7 +851,7 @@ public class FakeKubeClient(
                 resource,
                 target.key,
                 previous = null,
-                next = fields.apply(owner, identity, configuration),
+                next = fields.apply(owner, identity, JsonObject(configuration - STATUS)),
                 fields = fields,
                 dryRun = dryRun,
             )
@@ -818,6 +860,7 @@ public class FakeKubeClient(
         val applied = when (subresource) {
             SCALE -> JsonTree.set(JsonObject(emptyMap()), REPLICAS, scaleReplicas(target, configuration))
             STATUS -> JsonObject(configuration.filterKeys { it == STATUS })
+            null -> JsonObject(configuration - STATUS)
             else -> configuration
         }
         val fields = fieldsOf(target)
@@ -841,14 +884,10 @@ public class FakeKubeClient(
         keepUnchanged: Boolean = false,
     ): KubeObject {
         val managed = fields.toJson((next["apiVersion"] as? JsonPrimitive)?.content)
-        var raw = if (managed ==
-            null
-        ) {
-            JsonTree.remove(next, listOf("metadata", "managedFields"))
-        } else {
-            setMetadata(next, "managedFields", managed)
-        }
+        var raw = managed?.let { setMetadata(next, "managedFields", it) } ?: JsonTree.remove(next, listOf("metadata", "managedFields"))
         previous?.uid?.let { raw = setMetadata(raw, "uid", JsonPrimitive(it)) }
+        raw = generation(raw, previous)?.let { setMetadata(raw, "generation", JsonPrimitive(it)) }
+            ?: JsonTree.remove(raw, listOf("metadata", "generation"))
         if (keepUnchanged && previous != null) {
             val version = previous.resourceVersion
             val unchanged = if (version == null) raw else setMetadata(raw, "resourceVersion", JsonPrimitive(version))
@@ -870,6 +909,17 @@ public class FakeKubeClient(
             }
         }
         return stamped
+    }
+
+    /**
+     * `metadata.generation` of a write: 1 for a new object with a `spec`, one more whenever the `spec` changes, and
+     * none for an object without a `spec`. What the client sent does not count.
+     */
+    private fun generation(next: JsonObject, previous: KubeObject?): Long? = when {
+        next["spec"] == null -> previous?.generation
+        previous == null -> 1L
+        previous.raw["spec"] == next["spec"] -> previous.generation
+        else -> (previous.generation ?: 1L) + 1L
     }
 
     /** What a get of [subresource] shows of [obj]: a `Scale` for `scale`, else the object. */
@@ -1014,14 +1064,8 @@ public class FakeKubeClient(
         var result = raw
         if (KubeObject(result).uid == null) result = setMetadata(result, "uid", JsonPrimitive("uid-$number"))
         val version = if (dryRun) previous?.resourceVersion else number.toString()
-        result =
-            if (version ==
-                null
-            ) {
-                JsonTree.remove(result, listOf("metadata", "resourceVersion"))
-            } else {
-                setMetadata(result, "resourceVersion", JsonPrimitive(version))
-            }
+        result = version?.let { setMetadata(result, "resourceVersion", JsonPrimitive(it)) }
+            ?: JsonTree.remove(result, listOf("metadata", "resourceVersion"))
         return KubeObject(result)
     }
 
@@ -1034,9 +1078,11 @@ public class FakeKubeClient(
         KubeException.Api(KubeStatus(code = code, status = "Failure", reason = reason, message = message))
 
     public companion object {
-        /** The field manager of writes that name none. The API server takes the first word of the `User-Agent` then. */
+        /** The field manager of writes that name none. The API server takes the `User-Agent` up to its first `/` then. */
         public const val DEFAULT_FIELD_MANAGER: String = "unknown"
         private const val SCALE = "scale"
+        private const val SCALE_API_VERSION = "autoscaling/v1"
+        private const val SCALE_KIND = "Scale"
         private const val STATUS = "status"
         private const val FOREGROUND_FINALIZER = "foregroundDeletion"
         private const val ORPHAN_FINALIZER = "orphan"

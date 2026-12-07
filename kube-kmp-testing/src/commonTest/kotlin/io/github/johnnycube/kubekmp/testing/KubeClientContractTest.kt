@@ -94,8 +94,10 @@ abstract class KubeClientContract {
         val patched = client.patch(pods.obj("a", "shop"), Patch.Merge("""{"metadata":{"labels":{"x":"y"}}}"""))
         assertEquals(mapOf("x" to "y"), patched.labels)
         assertTrue(assertFailsWith<KubeException.Api> { client.update(pods.obj("a", "shop"), created) }.isConflict)
-        val updated = client.update(pods.obj("a", "shop"), patched)
-        assertTrue(updated.resourceVersion != patched.resourceVersion)
+        // An update that changes nothing is not a write: the resource version stays.
+        assertEquals(patched.resourceVersion, client.update(pods.obj("a", "shop"), patched).resourceVersion)
+        val relabelled = KubeObject.parse(patched.raw.toString().replace(""""x":"y"""", """"x":"z""""))
+        assertTrue(client.update(pods.obj("a", "shop"), relabelled).resourceVersion != patched.resourceVersion)
 
         // A pod waits for its grace period, as on a server, and goes at once without one. Both answers are the pod.
         assertTrue(assertIs<DeleteResult.Object>(client.delete(pods.obj("a", "shop"))).isTerminating)

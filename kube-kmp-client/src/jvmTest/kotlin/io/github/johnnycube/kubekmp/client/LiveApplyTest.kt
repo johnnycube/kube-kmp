@@ -103,7 +103,7 @@ class LiveApplyTest {
 
         val again = client.serverSideApply(settings, configMap("""{"a":"changed","c":"3"}"""), ApplyOptions(MANAGER))
         assertEquals(updated.resourceVersion, again.resourceVersion, "an apply that changes nothing keeps the resource version")
-        // A write without a field manager is recorded under the first word of the User-Agent.
+        // A write without a field manager is recorded under the User-Agent up to its first "/".
         val patched = client.patch(settings, Patch.Merge("""{"data":{"d":"4"}}"""))
         assertEquals(setOf("d"), dataOwners(patched)["kube-kmp"])
         // The same configuration as YAML text is the same apply.
@@ -390,10 +390,7 @@ class LiveApplyTest {
     fun deleteOptionsAreHonoured() = runBlocking<Unit> {
         val client = admin()
         val created = client.create(configMaps.inNamespace(namespace), configMap("""{"a":"1"}"""))
-        for (name in listOf(
-            "tmp-1",
-            "tmp-2",
-        )) {
+        for (name in listOf("tmp-1", "tmp-2")) {
             client.create(configMaps.inNamespace(namespace), configMap("{}", name, labels = """{"tmp":"1"}"""))
         }
         val recreated = assertFailsWith<KubeException.Api> {
@@ -466,6 +463,42 @@ class LiveApplyTest {
         )
     }
 
+    /**
+     * Why a delete should always name its propagation policy, as kubectl does: without one a `batch/v1` Job leaves
+     * its pods behind. Observed on Kubernetes 1.37; the server says so in a `Warning` header.
+     */
+    @Test
+    fun aJobDeletedWithoutAPolicyLeavesItsPodsBehind() = runBlocking<Unit> {
+        val client = admin()
+        for ((name, policy) in listOf("kept" to null, "cleared" to PropagationPolicy.BACKGROUND)) {
+            client.create(
+                jobs.inNamespace(namespace),
+                obj(
+                    """{"apiVersion":"batch/v1","kind":"Job","metadata":{"name":"$name"},
+                    "spec":{"template":{"spec":{"restartPolicy":"Never","terminationGracePeriodSeconds":0,
+                    "containers":[{"name":"c","image":"$IMAGE"}]}}}}""",
+                ),
+            )
+            val ofJob = ListOptions(labelSelector = "job-name=$name")
+            val pod = eventually { client.list(pods.inNamespace(namespace), ofJob).items.firstOrNull() }
+            assertEquals("Job", pod.controller?.kind)
+            val answer = client.delete(jobs.obj(name, namespace), DeleteOptions(propagationPolicy = policy))
+            eventually { runCatching { client.get(jobs.obj(name, namespace)) }.exceptionOrNull() }
+            if (policy == null) {
+                // The answer is the Job with the finalizer of the orphan policy, and the pod loses its owner and stays.
+                assertEquals(listOf("orphan"), assertIs<DeleteResult.Object>(answer).obj.finalizers)
+                val left = eventually { client.get(pods.of(pod)).takeIf { it.ownerReferences.isEmpty() } }
+                assertNull(left.deletionTimestamp)
+                assertEquals(pod.uid, left.uid)
+            } else {
+                // With a policy the garbage collector deletes the pod.
+                eventually {
+                    runCatching { client.get(pods.of(pod)) }.fold({ it.takeIf { live -> live.deletionTimestamp != null } }, { it })
+                }
+            }
+        }
+    }
+
     @Test
     fun theStandardActionsMapOntoTheVerbs() = runBlocking<Unit> {
         val client = admin()
@@ -522,10 +555,9 @@ class LiveApplyTest {
             ),
         )
         val jobTemplate = cronJob.objectAt("spec", "jobTemplate")!!
+        val templateLabels = jobTemplate.obj("metadata")?.get("labels")
         val job = obj(
-            """{"apiVersion":"batch/v1","kind":"Job","metadata":{"name":"nightly-manual-1","labels":${jobTemplate.obj(
-                "metadata",
-            )?.get("labels")},
+            """{"apiVersion":"batch/v1","kind":"Job","metadata":{"name":"nightly-manual-1","labels":$templateLabels,
             "annotations":{"cronjob.kubernetes.io/instantiate":"manual"},
             "ownerReferences":[{"apiVersion":"batch/v1","kind":"CronJob","name":"nightly","uid":"${cronJob.uid}","controller":true}]},
             "spec":${jobTemplate["spec"]}}""",
@@ -544,12 +576,10 @@ class LiveApplyTest {
         client.list(replicaSets.inNamespace(namespace), ListOptions(labelSelector = "app=web")).items
             .firstOrNull { it.annotations["deployment.kubernetes.io/revision"] == revision }
 
-    private fun configMap(data: String, name: String = "settings", labels: String? = null): KubeObject =
-        obj(
-            """{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"$name"${labels?.let {
-                ""","labels":$it"""
-            } ?: ""}},"data":$data}""",
-        )
+    private fun configMap(data: String, name: String = "settings", labels: String? = null): KubeObject {
+        val labelled = labels?.let { ""","labels":$it""" }.orEmpty()
+        return obj("""{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"$name"$labelled},"data":$data}""")
+    }
 
     private fun deployment(replicas: Int, container: String = "c"): KubeObject = obj(
         """{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web","labels":{"app":"web"}},
@@ -560,9 +590,8 @@ class LiveApplyTest {
     private fun scale(replicas: Int, name: String = "web"): KubeObject =
         obj("""{"apiVersion":"autoscaling/v1","kind":"Scale","metadata":{"name":"$name"},"spec":{"replicas":$replicas}}""")
 
-    private fun managedFields(obj: KubeObject): List<JsonObject> = obj.arrayAt("metadata", "managedFields").orEmpty().mapNotNull {
-        it.asObjectOrNull()
-    }
+    private fun managedFields(obj: KubeObject): List<JsonObject> =
+        obj.arrayAt("metadata", "managedFields").orEmpty().mapNotNull { it.asObjectOrNull() }
 
     /** Who owns which key of `data`, read from `metadata.managedFields` the way an app shows "who owns this field". */
     private fun dataOwners(obj: KubeObject): Map<String, Set<String>> = managedFields(obj)
