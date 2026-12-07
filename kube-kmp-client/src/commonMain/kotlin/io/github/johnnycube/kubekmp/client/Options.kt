@@ -202,13 +202,22 @@ public data class WriteOptions(
     /**
      * Name of this client in `managedFields`, see [ApplyOptions.fieldManager] for what a name may be. Required for
      * server-side apply. For the other writes the server falls back to the `User-Agent`, up to its first `/`
-     * (`kube-kmp` for `kube-kmp/0.2.0`; observed on Kubernetes 1.37).
+     * (`kube-kmp` for `kube-kmp/<version>`; observed on Kubernetes 1.37).
      */
     val fieldManager: String? = null,
     /**
      * What the server does with fields the kind does not have, and with duplicates. Null leaves the server default,
-     * [FieldValidation.WARN]. [FieldValidation.STRICT] fails create, update and the JSON and merge patches with a 400
-     * that names the field. A server-side apply refuses unknown fields whatever this says, see [KubeException.Api.isApplySchemaError].
+     * [FieldValidation.WARN]: the write succeeds, the field is dropped, and the server says so in a `Warning`
+     * header, which this client does not surface. [FieldValidation.IGNORE] drops it without the warning.
+     *
+     * [FieldValidation.STRICT] fails the write. Observed on Kubernetes 1.37, with a message that names the field
+     * (`strict decoding error: unknown field "spec.bogus"`):
+     * - create and update: 400 `BadRequest`, without details;
+     * - the JSON, merge and strategic merge patches: 422 `Invalid` with one `FieldValueInvalid` cause whose field is
+     *   `patch`, not the offending field. For a JSON or merge patch the message quotes the whole patched object,
+     *   for a strategic merge patch the patch: do not show or log that message for a Secret.
+     *
+     * A server-side apply refuses unknown fields whatever this says, see [KubeException.Api.isApplySchemaError].
      */
     val fieldValidation: FieldValidation? = null,
 ) {
@@ -351,9 +360,11 @@ public data class DeleteOptions(
     /** Preconditions. */
     val preconditions: Preconditions? = null,
     /**
-     * Run the delete without deleting. Sent as `dryRun: ["All"]` in the body and as `dryRun=All` in the query. The
-     * answer has the shape of the real one, see [DeleteResult]; a delete collection returns the objects it would
-     * delete.
+     * Run the delete without deleting. Sent as `dryRun: ["All"]` in the body and as `dryRun=All` in the query. A
+     * Kubernetes 1.37 server reads the options of a delete from the body when there is one and from the query only
+     * when there is none, so the body is what counts there; the query covers a server or proxy that drops the body
+     * of a DELETE. The answer has the shape of the real one, see [DeleteResult]; a delete collection returns the
+     * objects it would delete.
      */
     val dryRun: Boolean = false,
 ) {

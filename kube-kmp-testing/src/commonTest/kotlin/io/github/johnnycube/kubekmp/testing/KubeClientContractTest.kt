@@ -99,12 +99,11 @@ abstract class KubeClientContract {
         val relabelled = KubeObject.parse(patched.raw.toString().replace(""""x":"y"""", """"x":"z""""))
         assertTrue(client.update(pods.obj("a", "shop"), relabelled).resourceVersion != patched.resourceVersion)
 
-        // A pod waits for its grace period, as on a server, and goes at once without one. Both answers are the pod.
-        assertTrue(assertIs<DeleteResult.Object>(client.delete(pods.obj("a", "shop"))).isTerminating)
-        assertTrue(client.get(pods.obj("a", "shop")).isTerminating)
-        assertFalse(
-            assertIs<DeleteResult.Object>(client.delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0))).isTerminating,
-        )
+        // The answer to the delete of a pod is the pod. This one was never on a node, so it has no grace period to
+        // wait for and is gone; WriteContract has the pod that waits.
+        val deleted = assertIs<DeleteResult.Object>(client.delete(pods.obj("a", "shop")))
+        assertTrue(deleted.obj.isTerminating)
+        assertFalse(deleted.stillExists)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(pods.obj("a", "shop")) }.isNotFound)
     }
 
@@ -128,7 +127,7 @@ abstract class KubeClientContract {
         }
         assertEquals(409, conflict.code)
         val pending = assertIs<DeleteResult.Object>(client.delete(pods.obj("held", "shop")))
-        assertTrue(pending.isTerminating)
+        assertTrue(pending.stillExists)
         assertTrue(client.get(pods.obj("held", "shop")).isTerminating)
     }
 

@@ -105,6 +105,56 @@ class FakeKubeClientTest {
     }
 
     @Test
+    fun aTerminatingObjectGoesOnlyWhenWhatHoldsItIsGone() = runTest {
+        val client = FakeKubeClient()
+        val bound = ""","spec":{"nodeName":"node-1"}"""
+        client.put(podsGvr, KubeObject.parse(pod("graceful").raw.toString().dropLast(1) + bound + "}"))
+        client.put(podsGvr, pod("held", extra = ""","finalizers":["x/y","x/z"]"""), pod("unbound"))
+        // A pod on a node waits for its grace period. No write ends that: only a delete without one does.
+        val graceful = pods.obj("graceful", "shop")
+        assertTrue(assertIs<DeleteResult.Object>(client.delete(graceful)).stillExists)
+        client.patch(graceful, Patch.Merge("""{"metadata":{"labels":{"seen":"1"}}}"""))
+        assertEquals(30L, client.get(graceful).long("metadata", "deletionGracePeriodSeconds"))
+        assertFalse(assertIs<DeleteResult.Object>(client.delete(graceful, DeleteOptions(gracePeriodSeconds = 0))).stillExists)
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(graceful) }.isNotFound)
+        // A pod no node took has no grace period to wait for.
+        val unbound = pods.obj("unbound", "shop")
+        assertFalse(assertIs<DeleteResult.Object>(client.delete(unbound, DeleteOptions(gracePeriodSeconds = 20))).stillExists)
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(unbound) }.isNotFound)
+        // An object with finalizers goes with the write that removes the last of them, not with any other.
+        val held = pods.obj("held", "shop")
+        assertTrue(assertIs<DeleteResult.Object>(client.delete(held)).stillExists)
+        client.patch(held, Patch.Merge("""{"metadata":{"labels":{"seen":"1"}}}"""))
+        client.patch(held, Patch.Merge("""{"metadata":{"finalizers":["x/z"]}}"""))
+        assertEquals(listOf("x/z"), client.get(held).finalizers)
+        client.patch(held, Patch.Merge("""{"metadata":{"finalizers":null}}"""))
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(held) }.isNotFound)
+    }
+
+    @Test
+    fun aNamespaceWithoutContentsIsGoneAtOnceAndOneWithContentsWhenTheLastIsDeleted() = runTest {
+        val client = FakeKubeClient()
+        val namespacesGvr = GroupVersionResource("", "v1", "namespaces")
+        val namespaces = ResourceRef(namespacesGvr, namespaced = false)
+        fun namespace(name: String) = KubeObject.parse("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$name"}}""")
+        client.put(namespacesGvr, namespace("empty"), namespace("shop"))
+        client.put(podsGvr, pod("a"), pod("b"))
+        // The answer is the terminating namespace in both cases; an empty one is gone with it, as a server's is seconds later.
+        val empty = assertIs<DeleteResult.Object>(client.delete(namespaces.obj("empty")))
+        assertTrue(empty.stillExists)
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(namespaces.obj("empty")) }.isNotFound)
+        // There is no namespace controller: the contents stay until the test deletes them, and the namespace with them.
+        assertTrue(assertIs<DeleteResult.Object>(client.delete(namespaces.obj("shop"))).stillExists)
+        assertEquals(2, client.objects(podsGvr).size)
+        client.delete(pods.obj("a", "shop"))
+        assertEquals("Terminating", client.get(namespaces.obj("shop")).string("status", "phase"))
+        client.deleteCollection(pods.inNamespace("shop"))
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(namespaces.obj("shop")) }.isNotFound)
+        // A namespace nobody stored is none the fake knows: writes into it are not refused.
+        client.create(pods.inNamespace("shop"), pod("c"))
+    }
+
+    @Test
     fun deleteHonoursPreconditionsAndFinalizers() = runTest {
         val client = FakeKubeClient()
         client.put(podsGvr, pod("held", extra = ""","finalizers":["x/y"]"""))
@@ -112,7 +162,7 @@ class FakeKubeClientTest {
             client.delete(pods.obj("held", "shop"), DeleteOptions(preconditions = Preconditions(uid = "other")))
         }
         val pending = assertIs<DeleteResult.Object>(client.delete(pods.obj("held", "shop")))
-        assertTrue(pending.isTerminating)
+        assertTrue(pending.stillExists)
     }
 
     @Test

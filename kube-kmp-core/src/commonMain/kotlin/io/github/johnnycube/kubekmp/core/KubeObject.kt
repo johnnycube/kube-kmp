@@ -116,7 +116,10 @@ public class KubeObject(
     /** `metadata.deletionTimestamp` in RFC 3339. */
     public val deletionTimestamp: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { metadata?.string("deletionTimestamp") }
 
-    /** True once deletion was requested and finalizers are still running. */
+    /**
+     * True once deletion was requested: the object has a `metadata.deletionTimestamp`. An object read from the
+     * cluster with it is waiting for finalizers, a grace period or, for a Namespace, its contents.
+     */
     public val isTerminating: Boolean get() = deletionTimestamp != null
 
     /** `metadata.labels`. */

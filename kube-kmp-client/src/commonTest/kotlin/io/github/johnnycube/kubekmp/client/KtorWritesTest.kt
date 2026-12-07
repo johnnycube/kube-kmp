@@ -334,7 +334,7 @@ class KtorWritesTest {
         )
         val pending = assertIs<DeleteResult.Object>(client.delete(web, options))
         assertEquals(listOf("foregroundDeletion"), pending.obj.finalizers)
-        assertTrue(pending.isTerminating)
+        assertTrue(pending.stillExists)
         val gone = client.deleteCollection(
             configMaps.inNamespace("shop"),
             options = DeleteOptions(gracePeriodSeconds = 0, propagationPolicy = PropagationPolicy.ORPHAN),

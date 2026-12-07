@@ -431,12 +431,12 @@ class LiveApplyTest {
         assertEquals(20L, preview.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertNull(client.get(podRef).deletionTimestamp, "the dry run did not start the deletion")
         val terminating = assertIs<DeleteResult.Object>(client.delete(podRef, DeleteOptions(gracePeriodSeconds = 20)))
-        assertTrue(terminating.isTerminating)
+        assertTrue(terminating.stillExists)
         assertEquals(20L, terminating.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertTrue(client.get(podRef).isTerminating)
         // Without a grace period the answer is the pod again, and this time it is gone.
         val killed = assertIs<DeleteResult.Object>(client.delete(podRef, DeleteOptions(gracePeriodSeconds = 0)))
-        assertFalse(killed.isTerminating)
+        assertFalse(killed.stillExists)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(podRef) }.isNotFound)
 
         // Propagation: foreground keeps the owner until its dependents are gone, orphan leaves them behind.

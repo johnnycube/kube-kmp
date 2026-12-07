@@ -358,9 +358,15 @@ public object FakeWriteErrors {
  *   fail the write, dry run included, with the server's 422.
  * - Delete answers in the shapes of a Kubernetes 1.37 server, see [DeleteResult]:
  *   - preconditions fail with a 409;
- *   - an object with finalizers gets a deletion timestamp, comes back as the object and stays until a write removes
- *     its last finalizer;
- *   - a pod comes back as the object with its grace period, and stays, terminating, unless the period is 0;
+ *   - an object with finalizers gets a deletion timestamp and a grace period of 0, comes back as the object and
+ *     stays until a write removes its last finalizer; no other write removes it;
+ *   - a pod comes back as the object with its grace period, and stays, terminating, unless the period is 0. It is 0
+ *     for a pod without `spec.nodeName`, whatever the delete asks for: a seeded pod that names no node is gone
+ *     with its delete;
+ *   - a namespace (`v1` `namespaces`) comes back as the object with a deletion timestamp, `spec.finalizers`
+ *     (`kubernetes`) and `status.phase: Terminating`, and without a grace period. It stays while the store holds
+ *     objects in it and goes with the last of them; an empty one is gone at once. While it is terminating, a create
+ *     in it, also by apply, fails with the server's 403 (`NamespaceTerminating`);
  *   - services and service accounts come back as the object and are gone; [setDeleteAnswersWithObject] sets this for
  *     other resources;
  *   - foreground and orphan deletion come back as the object with the finalizer of the policy;
@@ -396,11 +402,20 @@ public object FakeWriteErrors {
  * - Managed fields carry no `time`, and no `.` member for a map or list item that a manager created as a whole. A
  *   write without field manager is recorded under [DEFAULT_FIELD_MANAGER], where the server takes the `User-Agent`
  *   up to its first `/`.
- * - Nothing acts in the background. There is no kubelet: a terminating pod stays until the test deletes it again
- *   with `gracePeriodSeconds = 0`. There is no garbage collector: dependents are never deleted or orphaned, and an
- *   object deleted with a foreground or orphan policy is gone at once, where a server keeps it until its
- *   dependents are dealt with. A Job deleted without a policy answers with a `Status` here, and with the object and
- *   an `orphan` finalizer on a server. There are no controllers: nothing writes `status`.
+ * - Nothing acts in the background.
+ *   - There is no scheduler and no kubelet: a pod gets a node only if the test writes `spec.nodeName`, and a
+ *     terminating pod stays until the test deletes it again with `gracePeriodSeconds = 0`.
+ *   - There is no garbage collector: dependents are never deleted or orphaned, and an object deleted with a
+ *     foreground or orphan policy is gone at once, where a server keeps it until its dependents are dealt with. A
+ *     Job deleted without a policy answers with a `Status` here, and with the object and an `orphan` finalizer on
+ *     a server.
+ *   - There is no namespace controller: the contents of a deleted namespace stay until the test deletes them, and
+ *     only then does the namespace go. A server deletes them itself, and needs seconds even for an empty
+ *     namespace, which here is gone with the answer.
+ *   - There are no other controllers: nothing writes `status`.
+ * - A namespace exists for the fake only when the test stored it. Objects can be written into a namespace nobody
+ *   stored, which a server refuses with a 404, and such a namespace is never terminating. A stored Namespace gets
+ *   no `spec.finalizers` and no `status.phase` until it is deleted.
  * - [deleteCollection] always lists what it deleted, never `DeleteCollectionResult.Unlisted`, and lists the objects
  *   as they were before the delete.
  * - Resource versions are one counter for all resources, uids are `uid-<n>`, and `metadata.creationTimestamp` is
@@ -630,6 +645,7 @@ public class FakeKubeClient(
                 ),
                 group = resource.group,
             )
+            requireOpenNamespace(resource, key)
             if (key in store(resource)) {
                 throw apiError(409, StatusReasons.ALREADY_EXISTS, "${resource.resource} \"${key.name}\" already exists")
             }
@@ -707,21 +723,38 @@ public class FakeKubeClient(
             PropagationPolicy.BACKGROUND, null -> null
         }
         val withObject = resource in objectAnswers
-        val terminating = setMetadata(current.raw, "deletionTimestamp", JsonPrimitive(DELETION_TIMESTAMP))
-        // What keeps the object in the store: its own finalizers, or the grace period of a pod.
+        val isPod = withObject && resource == PODS
+        // The time of the first delete stays.
+        val terminating = current.raw.takeIf { current.isTerminating }
+            ?: setMetadata(current.raw, "deletionTimestamp", JsonPrimitive(DELETION_TIMESTAMP))
+
+        fun graceful(raw: JsonObject, seconds: Long) = setMetadata(raw, "deletionGracePeriodSeconds", JsonPrimitive(seconds))
+
+        // The finalizer of the propagation policy is the garbage collector's business, which is done at once here: it
+        // shows in the answer only.
+        fun withPolicy(marked: KubeObject): KubeObject {
+            if (policyFinalizer == null) return marked
+            val finalizers = (current.finalizers + policyFinalizer).distinct().map { JsonPrimitive(it) }
+            return KubeObject(setMetadata(marked.raw, "finalizers", JsonArray(finalizers)))
+        }
+
+        // What keeps the object in the store: its own finalizers, the grace period of a pod, the contents of a namespace.
         var kept: KubeObject? = null
         val answer: KubeObject? = when {
-            current.finalizers.isNotEmpty() || policyFinalizer != null -> {
-                val marked = stamp(terminating, current, options.dryRun)
-                if (current.finalizers.isNotEmpty()) kept = marked
-                // The finalizer of the propagation policy is the garbage collector's business, which is done at once
-                // here: it shows in the answer only.
-                val finalizers = (current.finalizers + listOfNotNull(policyFinalizer)).map { JsonPrimitive(it) }
-                if (policyFinalizer == null) marked else KubeObject(setMetadata(marked.raw, "finalizers", JsonArray(finalizers)))
+            resource == NAMESPACES -> {
+                // A namespace has no grace period. What holds it is its contents, and the server says so in its spec.
+                val marked = if (current.isTerminating) current else stamp(terminatingNamespace(terminating), current, options.dryRun)
+                if (current.finalizers.isNotEmpty() || hasContents(key.name)) kept = marked
+                withPolicy(marked)
             }
-            withObject && resource == PODS -> {
-                val grace = options.gracePeriodSeconds ?: current.long("spec", "terminationGracePeriodSeconds") ?: DEFAULT_POD_GRACE
-                val marked = stamp(setMetadata(terminating, "deletionGracePeriodSeconds", JsonPrimitive(grace)), current, options.dryRun)
+            current.finalizers.isNotEmpty() || policyFinalizer != null -> {
+                val marked = stamp(graceful(terminating, if (isPod) podGrace(current, options) else 0L), current, options.dryRun)
+                if (current.finalizers.isNotEmpty()) kept = marked
+                withPolicy(marked)
+            }
+            isPod -> {
+                val grace = podGrace(current, options)
+                val marked = stamp(graceful(terminating, grace), current, options.dryRun)
                 if (grace > 0) kept = marked
                 marked
             }
@@ -733,8 +766,7 @@ public class FakeKubeClient(
             if (stays != null) {
                 store(resource)[key] = stays
             } else {
-                store(resource).remove(key)
-                owners[resource]?.remove(key)
+                remove(resource, key)
             }
         }
         if (answer != null) return DeleteResult.Object(answer)
@@ -835,6 +867,7 @@ public class FakeKubeClient(
         val owner = FieldOwner(patch.fieldManager, FieldOwner.APPLY, subresource)
         if (current == null) {
             if (subresource != null) throw notFound(target)
+            requireOpenNamespace(resource, target.key)
             val identity = buildJsonObject {
                 put("apiVersion", body.apiVersion)
                 put("kind", body.kind)
@@ -899,16 +932,70 @@ public class FakeKubeClient(
         }
         val stamped = stamp(raw, previous, dryRun)
         if (!dryRun) {
-            if (stamped.isTerminating && stamped.finalizers.isEmpty()) {
-                // The last finalizer of a deleted object is gone: so is the object, and the write answers with its last state.
-                store(resource).remove(key)
-                owners[resource]?.remove(key)
+            // A deleted object goes with the write that removes its last finalizer, and the write answers with its last
+            // state. It does not go while something else holds it: the grace period of a pod, the contents of a namespace.
+            val released = previous != null && previous.isTerminating && previous.finalizers.isNotEmpty() && stamped.finalizers.isEmpty()
+            val waits = (stamped.long("metadata", "deletionGracePeriodSeconds") ?: 0L) > 0L ||
+                (resource == NAMESPACES && hasContents(key.name))
+            if (released && !waits) {
+                remove(resource, key)
             } else {
                 store(resource)[key] = stamped
                 owners.getOrPut(resource) { HashMap() }[key] = fields
             }
         }
         return stamped
+    }
+
+    /**
+     * The grace period a delete gives a pod: what the delete asks for, else what the pod asks for, else the default.
+     * A pod that no node took has nothing to stop, so its period is 0 whatever was asked.
+     */
+    private fun podGrace(pod: KubeObject, options: DeleteOptions): Long =
+        if (pod.string("spec", "nodeName") == null) {
+            0L
+        } else {
+            options.gracePeriodSeconds ?: pod.long("spec", "terminationGracePeriodSeconds") ?: DEFAULT_POD_GRACE
+        }
+
+    /** A namespace as the server marks it on its delete: the finalizer of its contents in the spec, and its phase. */
+    private fun terminatingNamespace(raw: JsonObject): JsonObject {
+        val spec = raw["spec"] as? JsonObject ?: JsonObject(emptyMap())
+        val finalizers = spec["finalizers"] as? JsonArray ?: JsonArray(listOf(JsonPrimitive(NAMESPACE_FINALIZER)))
+        val status = raw[STATUS] as? JsonObject ?: JsonObject(emptyMap())
+        val marked = raw + ("spec" to JsonObject(spec + ("finalizers" to finalizers))) +
+            (STATUS to JsonObject(status + ("phase" to JsonPrimitive(TERMINATING))))
+        return JsonObject(marked)
+    }
+
+    private fun hasContents(namespace: String): Boolean = objects.values.any { stored -> stored.keys.any { it.namespace == namespace } }
+
+    /** Takes an object out of the store. A terminating namespace that this empties goes with it. */
+    private fun remove(resource: GroupVersionResource, key: ObjectKey) {
+        store(resource).remove(key)
+        owners[resource]?.remove(key)
+        val namespace = key.namespace ?: return
+        val holder = ObjectKey(null, namespace)
+        val held = objects[NAMESPACES]?.get(holder) ?: return
+        if (held.isTerminating && held.finalizers.isEmpty() && !hasContents(namespace)) remove(NAMESPACES, holder)
+    }
+
+    /** The server's refusal to create something in a namespace that is being deleted. Only for namespaces the store holds. */
+    private fun requireOpenNamespace(resource: GroupVersionResource, key: ObjectKey) {
+        val namespace = key.namespace ?: return
+        if (objects[NAMESPACES]?.get(ObjectKey(null, namespace))?.isTerminating != true) return
+        val group = resource.group.takeIf { it.isNotEmpty() }
+        val what = if (group == null) resource.resource else "${resource.resource}.$group"
+        val cause = StatusCause("NamespaceTerminating", "namespace $namespace is being terminated", "metadata.namespace")
+        val status = KubeStatus(
+            code = 403,
+            status = "Failure",
+            reason = StatusReasons.FORBIDDEN,
+            message = "$what \"${key.name}\" is forbidden: " +
+                "unable to create new content in namespace $namespace because it is being terminated",
+            details = StatusDetails(name = key.name, group = group, kind = resource.resource, causes = listOf(cause)),
+        )
+        throw KubeException.Api(status)
     }
 
     /**
@@ -1088,6 +1175,9 @@ public class FakeKubeClient(
         private const val ORPHAN_FINALIZER = "orphan"
         private const val DELETION_TIMESTAMP = "1970-01-01T00:00:00Z"
         private const val DEFAULT_POD_GRACE = 30L
+        private const val NAMESPACE_FINALIZER = "kubernetes"
+        private const val TERMINATING = "Terminating"
+        private val NAMESPACES = GroupVersionResource("", "v1", "namespaces")
         private val PODS = GroupVersionResource("", "v1", "pods")
         private val REPLICAS = listOf("spec", "replicas")
     }

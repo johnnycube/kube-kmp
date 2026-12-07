@@ -274,17 +274,19 @@ internal class FakeApiServer(
             else -> Patch.Merge(body)
         }
 
-    /** The server reads delete options from the body, and `dryRun` from the query as well. */
+    /**
+     * The options of a DELETE as a 1.37 server reads them: from the body when there is one, and from the query only
+     * when there is none. A body that names no dry run makes the delete real, whatever the query says.
+     */
     private fun deleteOptions(body: String, query: Parameters): DeleteOptions {
-        val inQuery = query["dryRun"] == "All"
-        if (body.isBlank()) return DeleteOptions(dryRun = inQuery)
+        if (body.isBlank()) return DeleteOptions(dryRun = query["dryRun"] == "All")
         val json = KubeJson.parseObject(body).element
         val preconditions = json.obj("preconditions")
         return DeleteOptions(
             gracePeriodSeconds = json.long("gracePeriodSeconds"),
             propagationPolicy = PropagationPolicy.entries.firstOrNull { it.value == json.string("propagationPolicy") },
             preconditions = preconditions?.let { Preconditions(it.string("uid"), it.string("resourceVersion")) },
-            dryRun = inQuery || (json["dryRun"] as? JsonArray)?.isNotEmpty() == true,
+            dryRun = (json["dryRun"] as? JsonArray)?.isNotEmpty() == true,
         )
     }
 

@@ -597,7 +597,7 @@ sealed interface Patch { Json(body); Merge(body); StrategicMerge(body); Apply(bo
 fun Patch.Apply.Companion.of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Patch.Apply
 data class ApplyOptions(fieldManager: String, force: Boolean = false, dryRun: Boolean = false, fieldValidation: FieldValidation? = null)
 suspend fun KubeClient.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
-sealed interface DeleteResult { Deleted(status); Object(obj) { val isTerminating: Boolean } }
+sealed interface DeleteResult { Deleted(status); Object(obj) { val stillExists: Boolean } }
 sealed interface DeleteCollectionResult { Objects(items, resourceVersion); Unlisted(status) }
 
 // Errors as data, on KubeException.Api
@@ -632,20 +632,33 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
 - **Subresources** are addressed with `ObjectRef.subresource`. `status` takes a configuration of the kind itself,
   of which only `status` is used. `scale` takes an `autoscaling/v1` `Scale` and returns one. The object must exist.
 - **Dry run** is `dryRun=All` in the query of every write (`WriteOptions.dryRun`, `ApplyOptions.dryRun`,
-  `DeleteOptions.dryRun`). Delete and delete collection also carry `dryRun: ["All"]` in their body; the query is
-  there so that a server or proxy that does not read the body of a DELETE cannot turn a preview into a delete. The
-  server runs defaulting, validation and admission and answers as for the real call, errors included; the result is
+  `DeleteOptions.dryRun`). Delete and delete collection also carry `dryRun: ["All"]` in their body, and there the
+  body is what counts: a 1.37 server reads the options of a delete from the body when there is one and from the
+  query only when there is none, so a body that names no dry run deletes for real, whatever the query says. The
+  query is there for a server or proxy that drops the body of a DELETE. The server runs defaulting, validation and admission and answers as for the real call, errors included; the result is
   the object to compare with the live one. Nothing is stored. Observed on Kubernetes 1.37: the answer for an object
   that would be created has a uid and no resource version, and for an existing object it keeps the live version.
 - **Delete** answers in one of two shapes, and neither says by itself whether the object is gone:
   - `DeleteResult.Deleted` with the server's `Status` (its details carry the uid): the object is gone.
-  - `DeleteResult.Object` with the object as the server sent it. It may be gone already, or terminating.
-    `isTerminating` reads the answer: true when the object has a deletion timestamp and still has finalizers or a
-    grace period above zero. What stays open after that, the watch or a `get` tells.
-  - Observed on Kubernetes 1.37: ConfigMaps and Secrets answer with a `Status`; Services and ServiceAccounts with
-    the object as it was, without a deletion timestamp, and are gone; a Pod with the object, its deletion timestamp
-    and its grace period, and is gone at once only when the period is 0; an object with finalizers, or deleted with
-    the foreground or orphan policy, with the object and those finalizers. A dry run answers in the same shapes.
+  - `DeleteResult.Object` with the object as the server sent it. It may be gone already, or still there.
+    `stillExists` reads the answer, and says "gone" only when the answer leaves no doubt: there is no deletion
+    timestamp, or there is one with a grace period of 0 and no finalizers, neither in the metadata nor in the
+    `spec`. Everything else counts as still there, also an answer that does not say. It is the best reading of one
+    answer, good for what to show right after the delete; the authority is the watch, or a `get` that ends in a
+    404. `obj.isTerminating` is not the same: it only says that a deletion was asked for, and is true for a pod
+    that is gone.
+  - Observed on Kubernetes 1.37:
+    - ConfigMaps and Secrets answer with a `Status`.
+    - Services and ServiceAccounts answer with the object as it was, without a deletion timestamp, and are gone.
+    - A Pod answers with the object, its deletion timestamp and its grace period, and is gone at once only when
+      the period is 0. It is 0 for a pod that no node took, whatever the delete asked for.
+    - An object with finalizers, or deleted with the foreground or orphan policy, answers with the object, a grace
+      period of 0 and those finalizers.
+    - A Namespace answers with the object, a deletion timestamp, no grace period and no finalizers in its
+      metadata; it has `spec.finalizers: ["kubernetes"]` and `status.phase: Terminating`. It stays until its
+      contents are gone, which took 4 to 6 seconds for an almost empty one. Meanwhile a create in it fails with a
+      403 whose cause is `NamespaceTerminating`; what is in it can still be changed and deleted.
+    - A dry run answers in the same shapes.
 - **Always pass a propagation policy**, as kubectl does (`Background`). Without one each resource applies its own
   default, and that default is not always background: a `batch/v1` Job deleted without a policy leaves its pods
   behind, orphaned (observed on Kubernetes 1.37; the server says so in a `Warning` header, which the client does
@@ -654,7 +667,8 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
   never sent: a server that got a page size would delete one page and stop. It answers
   `DeleteCollectionResult.Objects` with what it deleted, or would delete, which is an empty list when nothing
   matched; a 1.37 server always answers so for its built-in resources. `Unlisted` is an answer without a list, as an
-  aggregated API may give: the request succeeded, and what was deleted is not known. A `ResponseTooLarge` on this
+  aggregated API may give, or one the client cannot read: the request succeeded, and what was deleted, or would be,
+  is not known. A `ResponseTooLarge` on this
   call arrives after the delete has happened.
 
 ### Errors
@@ -664,9 +678,9 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
 | 409 `Conflict` with `FieldManagerConflict` causes | `isFieldManagerConflict`, `fieldManagerConflicts` | An apply changes fields other managers own. One entry per field and owner. Apply again with `force`, or leave the fields out |
 | 409 `Conflict` without causes | `isStaleConflict` | The object changed: stale `metadata.resourceVersion` on update or apply, or a delete precondition failed. Read again, then retry |
 | 409 `AlreadyExists` | `isAlreadyExists` | Create of an existing name |
-| 422 `Invalid` | `isInvalid`, `causes` | Validation refused the object, or an option of the request. One cause per field |
+| 422 `Invalid` | `isInvalid`, `causes` | Validation refused the object, or an option of the request. One cause per field. Also an unknown or duplicate field in a JSON, merge or strategic merge patch with `FieldValidation.STRICT`: one cause whose field is `patch` |
 | 500 without reason, message `failed to create typed patch object ...` | `isApplySchemaError` | An apply configuration with a field the kind does not have, or a value of the wrong type. `fieldValidation` does not change it |
-| 400 `BadRequest` | `isBadRequest` | Unknown field on create, update or a JSON or merge patch with `FieldValidation.STRICT`; an apply configuration without `apiVersion` or `kind`, of another version or kind than its target (`invalid object type: ...`), with another name than the target, or with `managedFields` |
+| 400 `BadRequest` | `isBadRequest` | Unknown field on create or update with `FieldValidation.STRICT`; an apply configuration without `apiVersion` or `kind`, of another version or kind than its target (`invalid object type: ...`), with another name than the target, or with `managedFields` |
 
 - The server does not send the owner of a conflicting field as data. It writes `conflict with "<manager>"`, then
   ` with subresource "<name>"` and ` using <apiVersion>` where they apply, into the cause message.
@@ -681,6 +695,9 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
 - `isRetryable` is false for an apply schema error although its code is 500: it is recognised by the wording of
   the message, as observed on Kubernetes 1.37. The client itself never repeats a write the server answered, except
   after a 429.
+- The message of a `FieldValidation.STRICT` failure of a JSON or merge patch quotes the whole patched object
+  (observed on Kubernetes 1.37). Do not show or log it for a Secret. Without `STRICT` an unknown field is dropped
+  and the write succeeds; the server's `Warning` header is not surfaced.
 - An immutable field mostly arrives as `FieldValueInvalid` with the message `field is immutable`, not as
   `FieldValueForbidden`.
 - `FieldManagerConflict.field` is null when the server names none, like `StatusCause.field`.
@@ -845,9 +862,12 @@ What the fake models:
   - preconditions fail with a 409;
   - an object with finalizers answers `DeleteResult.Object` with a deletion timestamp and stays until a write
     removes its last finalizer;
-  - a pod answers with the object and its grace period, and stays, terminating, until it is deleted again with
-    `gracePeriodSeconds = 0`: there is no kubelet. Code under test that deletes a pod and expects it gone needs that
-    second delete in the test, or `gracePeriodSeconds = 0` in the first;
+  - a pod answers with the object and its grace period. A pod without `spec.nodeName`, which is what most tests
+    seed, has a grace period of 0 and is gone with the delete, as on a server. A pod with a node stays,
+    terminating, until it is deleted again with `gracePeriodSeconds = 0`: there is no kubelet;
+  - a namespace the test stored answers with the terminating Namespace. It stays while the store holds objects in
+    it and goes with the last of them; an empty one is gone at once. There is no namespace controller, so the test
+    deletes the contents. Meanwhile creates in it fail with the server's 403;
   - services and service accounts answer with the object and are gone; `setDeleteAnswersWithObject(resource, true)`
     makes another resource answer so;
   - a foreground or orphan policy answers with the object and the policy's finalizer; nothing is done to

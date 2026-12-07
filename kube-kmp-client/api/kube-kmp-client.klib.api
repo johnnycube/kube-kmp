@@ -235,10 +235,10 @@ sealed interface io.github.johnnycube.kubekmp.client/DeleteResult { // io.github
     final class Object : io.github.johnnycube.kubekmp.client/DeleteResult { // io.github.johnnycube.kubekmp.client/DeleteResult.Object|null[0]
         constructor <init>(io.github.johnnycube.kubekmp.core/KubeObject) // io.github.johnnycube.kubekmp.client/DeleteResult.Object.<init>|<init>(io.github.johnnycube.kubekmp.core.KubeObject){}[0]
 
-        final val isTerminating // io.github.johnnycube.kubekmp.client/DeleteResult.Object.isTerminating|{}isTerminating[0]
-            final fun <get-isTerminating>(): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DeleteResult.Object.isTerminating.<get-isTerminating>|<get-isTerminating>(){}[0]
         final val obj // io.github.johnnycube.kubekmp.client/DeleteResult.Object.obj|{}obj[0]
             final fun <get-obj>(): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/DeleteResult.Object.obj.<get-obj>|<get-obj>(){}[0]
+        final val stillExists // io.github.johnnycube.kubekmp.client/DeleteResult.Object.stillExists|{}stillExists[0]
+            final fun <get-stillExists>(): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DeleteResult.Object.stillExists.<get-stillExists>|<get-stillExists>(){}[0]
 
         final fun component1(): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/DeleteResult.Object.component1|component1(){}[0]
         final fun copy(io.github.johnnycube.kubekmp.core/KubeObject = ...): io.github.johnnycube.kubekmp.client/DeleteResult.Object // io.github.johnnycube.kubekmp.client/DeleteResult.Object.copy|copy(io.github.johnnycube.kubekmp.core.KubeObject){}[0]

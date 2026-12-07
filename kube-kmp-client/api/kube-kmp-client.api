@@ -158,8 +158,8 @@ public final class io/github/johnnycube/kubekmp/client/DeleteResult$Object : io/
 	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/client/DeleteResult$Object;Lio/github/johnnycube/kubekmp/core/KubeObject;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/DeleteResult$Object;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getObj ()Lio/github/johnnycube/kubekmp/core/KubeObject;
+	public final fun getStillExists ()Z
 	public fun hashCode ()I
-	public final fun isTerminating ()Z
 	public fun toString ()Ljava/lang/String;
 }
 

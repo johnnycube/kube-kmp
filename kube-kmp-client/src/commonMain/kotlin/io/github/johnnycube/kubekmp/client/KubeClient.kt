@@ -154,23 +154,41 @@ public sealed interface DeleteResult {
      *
      * - A Service or a ServiceAccount comes back as it was, without `metadata.deletionTimestamp`, and is gone.
      * - A Pod comes back with `deletionTimestamp` and `deletionGracePeriodSeconds`. With a grace period of 0 it is
-     *   gone; otherwise it is terminating until the kubelet is done.
-     * - An object with finalizers comes back with `deletionTimestamp` and its `finalizers`, and stays until they are
-     *   removed. Foreground and orphan deletion work through such finalizers (`foregroundDeletion`, `orphan`), also
-     *   the orphaning a Job gets when no propagation policy is given.
+     *   gone; otherwise it is terminating until the kubelet is done. A Pod that was never bound to a node gets a
+     *   grace period of 0 whatever the delete asked for.
+     * - An object with finalizers comes back with `deletionTimestamp`, a grace period of 0 and its `finalizers`, and
+     *   stays until they are removed. Foreground and orphan deletion work through such finalizers
+     *   (`foregroundDeletion`, `orphan`), also the orphaning a Job gets when no propagation policy is given.
+     * - A Namespace comes back with `deletionTimestamp`, without a grace period and without finalizers in its
+     *   metadata. It has `spec.finalizers` (`kubernetes`) and `status.phase: Terminating`, and stays until its
+     *   contents are gone, which takes seconds at best.
      *
-     * [isTerminating] reads these signs. The object's fate after the answer is only known from a watch, or from a
-     * `get` that ends in a 404.
+     * [stillExists] reads these signs.
      */
     public data class Object(val obj: KubeObject) : DeleteResult {
         /**
-         * True when the answer shows an object that was still stored when the server answered: it has a
-         * `deletionTimestamp`, and finalizers or a grace period above zero to wait for. False for an object that is
-         * gone already. Pure: it reads [obj], it does not ask the server.
+         * Whether the answer shows an object that the server still held when it answered. False only when the answer
+         * leaves no doubt: [obj] has no `deletionTimestamp`, which a server sets on everything it keeps, or it has
+         * one together with a `deletionGracePeriodSeconds` of 0 and no finalizers, neither in its metadata nor in
+         * its `spec`. True in every other case, so also when the answer does not say: a deletion timestamp without
+         * a grace period, as a Namespace has, counts as still there.
+         *
+         * This is a reading of one answer, not knowledge about the cluster, and it is the best one the answer allows:
+         * an API that is not built like the built-in ones may answer otherwise, and the object may go a moment after
+         * a `true`. Use it for what to show right after the delete. The authority is the watch, or a `get` that ends
+         * in a 404. After a dry run it says what the real delete would leave.
+         *
+         * Not the same as [KubeObject.isTerminating] of [obj], which only says that a deletion was asked for: that
+         * is true for a Pod deleted with a grace period of 0, which is gone.
+         *
+         * Pure: it reads [obj], it does not ask the server.
          */
-        public val isTerminating: Boolean
-            get() = obj.deletionTimestamp != null &&
-                (obj.finalizers.isNotEmpty() || (obj.long("metadata", "deletionGracePeriodSeconds") ?: 0L) > 0L)
+        public val stillExists: Boolean
+            get() {
+                if (obj.deletionTimestamp == null) return false
+                val grace = obj.long("metadata", "deletionGracePeriodSeconds") ?: return true
+                return grace > 0L || obj.finalizers.isNotEmpty() || !obj.arrayAt("spec", "finalizers").isNullOrEmpty()
+            }
     }
 }
 
@@ -189,9 +207,10 @@ public sealed interface DeleteCollectionResult {
     ) : DeleteCollectionResult
 
     /**
-     * The server answered without a list: with a `Status`, kept in [status], or with nothing. The delete was
-     * accepted, but which objects it took is not known; list again to see what is left. No built-in resource of a
-     * 1.37 server answers this way; an aggregated API may.
+     * The server answered without a list: with a `Status`, kept in [status], with nothing, or with something that is
+     * not a list. The request succeeded, so a delete has happened and a dry run has changed nothing, but which
+     * objects it took, or would take, is not known; list again to see what is there. No built-in resource of a 1.37
+     * server answers this way; an aggregated API may.
      */
     public data class Unlisted(val status: KubeStatus? = null) : DeleteCollectionResult
 }

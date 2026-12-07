@@ -197,27 +197,52 @@ class ResponsesTest {
             """{"kind":"Pod","metadata":{"name":"a","deletionTimestamp":"2026-12-05T10:00:00Z","finalizers":["x"]}}""",
             limits,
         )
-        assertTrue(assertIs<DeleteResult.Object>(pending).isTerminating)
+        assertTrue(assertIs<DeleteResult.Object>(pending).stillExists)
     }
 
     @Test
     fun aDeleteAnsweredWithTheObjectSaysWhetherTheObjectIsStillThere() {
-        // The answers of a 1.37 server, shortened to their metadata.
-        fun answer(kind: String, metadata: String) =
+        // The answers of a 1.37 server, shortened to what counts.
+        fun answer(kind: String, metadata: String, rest: String = "") =
             assertIs<DeleteResult.Object>(
-                KubeResponses.delete(200, """{"apiVersion":"v1","kind":"$kind","metadata":{"name":"a"$metadata}}""", limits),
+                KubeResponses.delete(200, """{"apiVersion":"v1","kind":"$kind","metadata":{"name":"a"$metadata}$rest}""", limits),
             )
-        // Gone: a Service comes back as it was; a Pod deleted with grace period 0 carries a timestamp but nothing to wait for.
-        assertFalse(answer("Service", "").isTerminating)
-        assertFalse(answer("ServiceAccount", "").isTerminating)
-        assertFalse(answer("Pod", ""","deletionTimestamp":"2026-12-07T09:38:43Z","deletionGracePeriodSeconds":0""").isTerminating)
+        // Gone: a Service comes back as it was. A Pod deleted with grace period 0, or one that never had a node,
+        // carries a timestamp and a grace period of 0, and nothing to wait for.
+        assertFalse(answer("Service", "").stillExists)
+        assertFalse(answer("ServiceAccount", "").stillExists)
+        assertFalse(answer("Pod", ""","deletionTimestamp":"2026-12-07T09:38:43Z","deletionGracePeriodSeconds":0""").stillExists)
         // Still there: a grace period to wait for, or finalizers (pvc-protection, foregroundDeletion, a Job's orphan).
-        assertTrue(answer("Pod", ""","deletionTimestamp":"2026-12-07T09:39:13Z","deletionGracePeriodSeconds":30""").isTerminating)
-        val protected = ""","deletionTimestamp":"2026-12-07T09:38:43Z","finalizers":["kubernetes.io/pvc-protection"]"""
-        assertTrue(answer("PersistentVolumeClaim", protected).isTerminating)
-        assertTrue(answer("Job", ""","deletionTimestamp":"2026-12-07T09:38:46Z","finalizers":["orphan"]""").isTerminating)
-        // Finalizers without a deletion timestamp are an object nobody deleted.
-        assertFalse(answer("ConfigMap", ""","finalizers":["x/y"]""").isTerminating)
+        assertTrue(answer("Pod", ""","deletionTimestamp":"2026-12-07T09:39:13Z","deletionGracePeriodSeconds":30""").stillExists)
+        val deleted = ""","deletionTimestamp":"2026-12-07T09:38:43Z","deletionGracePeriodSeconds":0"""
+        val protected = """$deleted,"finalizers":["kubernetes.io/pvc-protection"]"""
+        assertTrue(answer("PersistentVolumeClaim", protected).stillExists)
+        assertTrue(answer("Job", ""","deletionTimestamp":"2026-12-07T09:38:46Z","finalizers":["orphan"]""").stillExists)
+        // A Namespace: a timestamp, no grace period, no finalizers in its metadata. What holds it is in its spec,
+        // and it stays until its contents are gone.
+        val namespace = answer(
+            "Namespace",
+            ""","deletionTimestamp":"2026-12-07T10:23:04Z"""",
+            ""","spec":{"finalizers":["kubernetes"]},"status":{"phase":"Terminating"}""",
+        )
+        assertTrue(namespace.stillExists)
+        // When the answer does not say, the object counts as still there: a timestamp without a grace period, and
+        // finalizers in the spec whatever else the answer holds.
+        assertTrue(
+            answer(
+                "Namespace",
+                ""","deletionTimestamp":"2026-12-07T10:23:04Z"""",
+                ""","spec":{},"status":{"phase":"Terminating"}""",
+            ).stillExists,
+        )
+        assertTrue(answer("Widget", ""","deletionTimestamp":"2026-12-07T10:23:04Z"""").stillExists)
+        val held = ""","deletionTimestamp":"2026-12-07T10:23:04Z","deletionGracePeriodSeconds":0"""
+        assertTrue(answer("Namespace", held, ""","spec":{"finalizers":["kubernetes"]}""").stillExists)
+        // Finalizers without a deletion timestamp are an object nobody deleted: the answer of a server that deleted
+        // at once and sent the object as it was.
+        assertFalse(answer("ConfigMap", ""","finalizers":["x/y"]""").stillExists)
+        // The object's own flag says less: a deletion was asked for.
+        assertTrue(answer("Pod", ""","deletionTimestamp":"2026-12-07T09:38:43Z","deletionGracePeriodSeconds":0""").obj.isTerminating)
     }
 
     @Test
@@ -237,7 +262,9 @@ class ResponsesTest {
         assertEquals(200, status.status?.code)
         assertEquals(DeleteCollectionResult.Unlisted(), KubeResponses.deletedCollection(200, "", limits))
         assertEquals(DeleteCollectionResult.Unlisted(), KubeResponses.deletedCollection(200, """{"kind":"Something"}""", limits))
-        assertFailsWith<KubeException.Decode> { KubeResponses.deletedCollection(200, "not json", limits) }
+        // Not even JSON: the delete has happened all the same, so this is no failure either.
+        assertEquals(DeleteCollectionResult.Unlisted(), KubeResponses.deletedCollection(200, "not json", limits))
+        assertEquals(DeleteCollectionResult.Unlisted(), KubeResponses.deletedCollection(200, """["a"]""", limits))
     }
 
     @Test

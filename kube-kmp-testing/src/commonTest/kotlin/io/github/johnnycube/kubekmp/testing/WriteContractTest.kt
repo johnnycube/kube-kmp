@@ -37,6 +37,7 @@ import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,6 +55,7 @@ private val deploymentsGvr = GroupVersionResource("apps", "v1", "deployments")
 private val deployments = ResourceRef(deploymentsGvr, namespaced = true)
 private val services = ResourceRef(GroupVersionResource("", "v1", "services"), namespaced = true)
 private val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
+private val namespaces = ResourceRef(GroupVersionResource("", "v1", "namespaces"), namespaced = false)
 private const val IMAGE = "registry.k8s.io/pause:3.10"
 private const val WAIT_ATTEMPTS = 150
 private val WAIT_PAUSE = 200.milliseconds
@@ -94,7 +96,7 @@ internal class World(val client: KubeClient, val namespace: String, val backing:
         backing?.let(block)
     }
 
-    fun configMap(data: String, name: String = "settings", metadata: String = ""): KubeObject =
+    fun configMap(data: String, name: String = "settings", metadata: String = "", namespace: String = this.namespace): KubeObject =
         KubeObject.parse(
             """{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"$name","namespace":"$namespace"$metadata},"data":$data}""",
         )
@@ -119,20 +121,24 @@ internal class World(val client: KubeClient, val namespace: String, val backing:
         """.trimIndent(),
     )
 
-    fun pod(name: String): KubeObject = KubeObject.parse(
-        """
-        {"apiVersion":"v1","kind":"Pod","metadata":{"name":"$name","namespace":"$namespace"},
-         "spec":{"containers":[{"name":"c","image":"$IMAGE"}]}}
-        """.trimIndent(),
-    )
+    /** A pod of one pause container. With [schedulable] false no node takes it, so it never gets one. */
+    fun pod(name: String, schedulable: Boolean = true): KubeObject {
+        val nowhere = if (schedulable) "" else """"nodeSelector":{"kube-kmp.test/no-such-node":"true"},"""
+        return KubeObject.parse(
+            """
+            {"apiVersion":"v1","kind":"Pod","metadata":{"name":"$name","namespace":"$namespace"},
+             "spec":{$nowhere"containers":[{"name":"c","image":"$IMAGE"}]}}
+            """.trimIndent(),
+        )
+    }
 
     /** The names of the ConfigMaps with the label `tmp=1`. */
     suspend fun temporary(): List<String?> =
         client.list(configMaps.inNamespace(namespace), ListOptions(labelSelector = "tmp=1")).items.map { it.name }
 
-    /** Waits until [target] is gone: a server needs a moment for what its garbage collector does. */
-    suspend fun awaitGone(target: ObjectRef) {
-        repeat(WAIT_ATTEMPTS) {
+    /** Waits until [target] is gone: a server needs a moment for what its controllers do, the longest for a namespace. */
+    suspend fun awaitGone(target: ObjectRef, attempts: Int = WAIT_ATTEMPTS) {
+        repeat(attempts) {
             try {
                 client.get(target)
             } catch (e: KubeException.Api) {
@@ -144,9 +150,15 @@ internal class World(val client: KubeClient, val namespace: String, val backing:
         fail("${target.name} is still there")
     }
 
-    /** Waits until the pod [target] has a node. A pod without one has no grace period. The fake has no scheduler. */
+    /**
+     * Waits until the pod [target] has a node: a pod without one has no grace period. The fake has no scheduler, so
+     * there the test binds the pod, as a scheduler would.
+     */
     suspend fun awaitScheduled(target: ObjectRef) {
-        if (backing != null) return
+        if (backing != null) {
+            backing.patch(target, Patch.Merge("""{"spec":{"nodeName":"node-1"}}"""))
+            return
+        }
         repeat(WAIT_ATTEMPTS) {
             if (client.get(target).string("spec", "nodeName") != null) return
             delay(WAIT_PAUSE)
@@ -661,7 +673,7 @@ abstract class WriteContract {
         val gone = assertIs<DeleteResult.Object>(client.delete(service, background))
         assertEquals("Service", gone.obj.kind)
         assertNull(gone.obj.deletionTimestamp)
-        assertFalse(gone.isTerminating)
+        assertFalse(gone.stillExists)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(service) }.isNotFound)
 
         // A Pod: the object with a deletion timestamp. With a grace period it terminates; with none it is gone.
@@ -670,23 +682,35 @@ abstract class WriteContract {
         awaitScheduled(pod)
         val preview = assertIs<DeleteResult.Object>(client.delete(pod, background.copy(gracePeriodSeconds = 20, dryRun = true)))
         assertEquals(20L, preview.obj.long("metadata", "deletionGracePeriodSeconds"))
-        assertTrue(preview.isTerminating)
+        assertTrue(preview.stillExists)
         assertNull(client.get(pod).deletionTimestamp)
         val graceful = assertIs<DeleteResult.Object>(client.delete(pod, background.copy(gracePeriodSeconds = 20)))
-        assertTrue(graceful.isTerminating)
+        assertTrue(graceful.stillExists)
         assertTrue(client.get(pod).isTerminating)
         val killed = assertIs<DeleteResult.Object>(client.delete(pod, background.copy(gracePeriodSeconds = 0)))
         assertTrue(killed.obj.deletionTimestamp != null)
         assertEquals(0L, killed.obj.long("metadata", "deletionGracePeriodSeconds"))
-        assertFalse(killed.isTerminating)
+        assertFalse(killed.stillExists)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(pod) }.isNotFound)
+
+        // A Pod that no node took has nothing to wait for: its grace period is 0 whatever the delete asks for.
+        val nowhere = pods.obj("nowhere", namespace)
+        client.create(pods.inNamespace(namespace), pod("nowhere", schedulable = false))
+        val unbound = assertIs<DeleteResult.Object>(client.delete(nowhere, background.copy(gracePeriodSeconds = 20, dryRun = true)))
+        assertEquals(0L, unbound.obj.long("metadata", "deletionGracePeriodSeconds"))
+        assertFalse(unbound.stillExists)
+        assertNull(client.get(nowhere).deletionTimestamp)
+        val dropped = assertIs<DeleteResult.Object>(client.delete(nowhere, background.copy(gracePeriodSeconds = 20)))
+        assertEquals(0L, dropped.obj.long("metadata", "deletionGracePeriodSeconds"))
+        assertFalse(dropped.stillExists)
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(nowhere) }.isNotFound)
 
         // Foreground and orphan deletion: the object with the finalizer of the policy.
         client.create(configMaps.inNamespace(namespace), configMap("{}"))
         val foreground =
             assertIs<DeleteResult.Object>(client.delete(settings, DeleteOptions(propagationPolicy = PropagationPolicy.FOREGROUND)))
         assertEquals(listOf("foregroundDeletion"), foreground.obj.finalizers)
-        assertTrue(foreground.isTerminating)
+        assertTrue(foreground.stillExists)
         awaitGone(settings)
         client.create(configMaps.inNamespace(namespace), configMap("{}"))
         val orphan = assertIs<DeleteResult.Object>(client.delete(settings, DeleteOptions(propagationPolicy = PropagationPolicy.ORPHAN)))
@@ -704,7 +728,10 @@ abstract class WriteContract {
         try {
             val answer = assertIs<DeleteResult.Object>(client.delete(held, background))
             assertEquals(listOf("kube-kmp.test/hold"), answer.obj.finalizers)
-            assertTrue(answer.isTerminating)
+            assertEquals(0L, answer.obj.long("metadata", "deletionGracePeriodSeconds"))
+            assertTrue(answer.stillExists)
+            // A write that leaves the finalizer alone leaves the object.
+            assertEquals(mapOf("seen" to "1"), client.patch(held, Patch.Merge("""{"metadata":{"labels":{"seen":"1"}}}""")).labels)
             val terminating = client.get(held)
             assertTrue(terminating.isTerminating)
             assertEquals(answer.obj.deletionTimestamp, terminating.deletionTimestamp)
@@ -713,6 +740,75 @@ abstract class WriteContract {
             client.patch(held, Patch.Merge("""{"metadata":{"finalizers":null}}"""))
         }
         awaitGone(held)
+    }
+
+    /**
+     * A Namespace is the delete answer that says least: a deletion timestamp, no grace period and no finalizers in
+     * its metadata, although it stays until all that is in it is gone.
+     */
+    @Test
+    fun aDeletedNamespaceStaysUntilItsContentsAreGone() = world {
+        val name = "$namespace-doomed"
+        val doomed = namespaces.obj(name)
+        val inside = configMaps.obj("inside", name)
+        client.create(namespaces.clusterWide(), KubeObject.parse("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$name"}}"""))
+        try {
+            // Something in it that cannot go by itself, so that the namespace cannot either.
+            val holding = ""","finalizers":["kube-kmp.test/hold"]"""
+            client.create(configMaps.inNamespace(name), configMap("{}", name = "inside", metadata = holding, namespace = name))
+            val preview = assertIs<DeleteResult.Object>(client.delete(doomed, background.copy(dryRun = true)))
+            assertTrue(preview.stillExists)
+            assertNull(client.get(doomed).deletionTimestamp)
+
+            val answer = assertIs<DeleteResult.Object>(client.delete(doomed, background))
+            assertEquals("Namespace", answer.obj.kind)
+            assertTrue(answer.obj.deletionTimestamp != null)
+            assertNull(answer.obj.long("metadata", "deletionGracePeriodSeconds"))
+            assertEquals(emptyList(), answer.obj.finalizers)
+            assertEquals(listOf("kubernetes"), answer.obj.arrayAt("spec", "finalizers")?.map { it.jsonPrimitive.content })
+            assertEquals("Terminating", answer.obj.string("status", "phase"))
+            assertTrue(answer.stillExists)
+            // It is still there, a second delete answers the same, and nothing new gets in.
+            val terminating = client.get(doomed)
+            assertEquals("Terminating", terminating.string("status", "phase"))
+            assertEquals(answer.obj.deletionTimestamp, terminating.deletionTimestamp)
+            assertTrue(assertIs<DeleteResult.Object>(client.delete(doomed, background)).stillExists)
+            val late = configMap("{}", name = "late", namespace = name)
+            val refusals = listOf(
+                assertFailsWith<KubeException.Api> { client.create(configMaps.inNamespace(name), late) },
+                assertFailsWith<KubeException.Api> {
+                    client.create(configMaps.inNamespace(name), late, CreateOptions(WriteOptions(dryRun = true)))
+                },
+                assertFailsWith<KubeException.Api> { client.serverSideApply(configMaps.obj("late", name), late, ApplyOptions("pock8s")) },
+            )
+            for (refused in refusals) {
+                assertTrue(refused.isForbidden, refused.status.toString())
+                assertEquals("NamespaceTerminating", refused.causes.single().reason)
+                assertEquals("metadata.namespace", refused.causes.single().field)
+                assertEquals(
+                    "configmaps \"late\" is forbidden: unable to create new content in namespace $name because it is being terminated",
+                    refused.status.message,
+                )
+            }
+            // What is in it can still be changed, and deleted: that is how it empties.
+            client.patch(inside, Patch.Merge("""{"data":{"a":"1"}}"""))
+            assertTrue(assertIs<DeleteResult.Object>(client.delete(inside, background)).stillExists)
+            assertEquals("Terminating", client.get(doomed).string("status", "phase"))
+        } finally {
+            // Let the content go, and make sure the namespace was told to go whatever failed above.
+            try {
+                client.patch(inside, Patch.Merge("""{"metadata":{"finalizers":null}}"""))
+            } catch (e: KubeException.Api) {
+                if (!e.isNotFound) throw e
+            }
+            try {
+                client.delete(doomed, background)
+            } catch (e: KubeException.Api) {
+                if (!e.isNotFound) throw e
+            }
+        }
+        awaitGone(inside)
+        awaitGone(doomed, attempts = 3 * WAIT_ATTEMPTS)
     }
 
     @Test

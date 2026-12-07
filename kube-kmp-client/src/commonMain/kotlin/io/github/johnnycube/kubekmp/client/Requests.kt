@@ -246,12 +246,17 @@ public object KubeResponses {
 
     /**
      * The answer to a delete collection: the list of the deleted objects, or [DeleteCollectionResult.Unlisted] for a
-     * `Status`, an empty body or any other object. Only text that is not a JSON object fails: the delete has
-     * happened, and an answer of an unknown shape must not look like a failed delete.
+     * `Status`, an empty body, any other object, or text that is not a JSON object at all. It never fails for the
+     * shape of the body: by the time there is an answer the delete has happened, and an answer this client cannot
+     * read must not look like a delete that failed.
      */
     public fun deletedCollection(httpStatus: Int, body: String, limits: JsonLimits): DeleteCollectionResult {
         if (body.isBlank()) return DeleteCollectionResult.Unlisted()
-        val parsed = KubeJson.parseObject(body, limits, what = "delete collection answer")
+        val parsed = try {
+            KubeJson.parseObject(body, limits, what = "delete collection answer")
+        } catch (_: KubeException.Decode) {
+            return DeleteCollectionResult.Unlisted()
+        }
         val items = parsed.element.array("items")
         return when {
             items != null -> list(parsed.element, items, parsed.truncated).let {
