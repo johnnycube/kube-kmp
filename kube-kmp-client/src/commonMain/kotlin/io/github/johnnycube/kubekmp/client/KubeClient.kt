@@ -399,9 +399,10 @@ public interface KubeClient : AutoCloseable {
      * [logUnavailableReason] for container not started, no previous container, container name missing or unknown),
      * 403 without `get` on `pods/log`, 404 for a missing pod. [KubeException.Transport] when the connection fails or
      * breaks mid-stream, after the lines before it were emitted. No exception carries log content. One kubelet
-     * failure cannot be detected: when the kubelet fails after it has started its answer, for example because the
-     * container and its log were just removed, its error text (`unable to retrieve container logs for ...`) arrives
-     * as an ordinary last line of a successful answer.
+     * failure is not detected yet: when the kubelet fails after it has started its answer, for example because the
+     * container and its log were removed, its error text (`unable to retrieve container logs for ...`) arrives as an
+     * ordinary line of a successful answer, often the only one. "previous" of a crash-looping container answers so
+     * during much of its back-off, when it names a container that is already removed.
      */
     public fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine>
 
