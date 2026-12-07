@@ -189,10 +189,21 @@ made, and why:
   minutes old answers by replaying every object from its watch cache; it now watches a custom resource whose
   definition it has just created. After that the suite passed against all four node images of the table, with the
   steps of the workflow run by hand; those runs are not recorded as "tested".
-- **Fixtures:** the three workloads the log tests read are in `compatibility/samples.yaml` (a subset of the
-  manifest in the pock8s workspace); `compatibility/samples.sh` applies them and waits until `web` is ready, `api`
-  has restarted once and `batch-worker` is unschedulable. A missing workload still skips the test locally; in the
+- **Fixtures:** the two workloads the log tests read are in `compatibility/samples.yaml` (a subset of the
+  manifest in the pock8s workspace); `compatibility/samples.sh` applies them and waits until `web` is ready and
+  `batch-worker` is unschedulable. The previous log test creates its own pod instead of the crash-looping
+  `payments/api` of that manifest. A missing workload still skips the test locally; in the
   matrix a skipped test fails the job instead.
+- **What the first runs on GitHub found** (7 December 2026): a rerun of a failed job did not change the summary,
+  which read the first attempt's artifact; every attempt now has an artifact of its own, see "Reading a result".
+  the previous log test, then `previousLogsOfACrashLoopingContainer`, timed out after 60 seconds on 1.37 and passed
+  on the rerun; it had waited about 45 seconds in passing runs too. It read the crash-looping sample `payments/api`. Watched on a kind 1.37
+  cluster, right after each crash the kubelet reports the container that just exited as the current one, so
+  "previous" names the one before it, which is already removed, and the answer is a 200 that says "unable to
+  retrieve container logs", until the next start or the kubelet's next sync of the pod, about 80 seconds later.
+  The test, now `previousLogsOfARestartedContainer`, creates its own pod that crashes once and then runs (a marker
+  in an `emptyDir` survives the restart), so the previous log stays readable. The pods the tests create pulled their images by tag from Docker
+  Hub during the tests; they are pinned and pulled before the tests now.
 - **The gate before a tag:** kube-kmp has no release workflow. Its tags are made by hand, in step 2 of
   the app's release guide. Until the library has a release workflow that calls `compatibility.yml`, the gate
   is a line in those steps: a green run of the workflow for the commit that gets the tag. Nothing enforces it

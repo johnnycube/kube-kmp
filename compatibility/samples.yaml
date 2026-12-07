@@ -1,7 +1,7 @@
-# The workloads the log tests of LiveConformanceTest read: a pod that runs (shop/web), one that crash-loops
-# (payments/api) and one that no node can take (payments/batch-worker). The compatibility workflow applies this file
-# to every fresh cluster with samples.sh; by hand, apply it to a throwaway cluster before a live run. Images are
-# pinned by digest.
+# The workloads the log tests of LiveConformanceTest read: a pod that runs (shop/web) and one that no node can take
+# (payments/batch-worker). The crash-looping payments/api of the pock8s workspace is left out: the previous log test
+# creates its own pod. The compatibility workflow applies this file to every fresh cluster with samples.sh; by hand,
+# apply it to a throwaway cluster before a live run. Images are pinned by digest.
 apiVersion: v1
 kind: Namespace
 metadata: {name: shop}
@@ -25,21 +25,6 @@ spec:
           ports: [{containerPort: 80}]
           # Every probe writes an access log line: the log tests need a line at least every few seconds.
           readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 5}
----
-apiVersion: apps/v1
-kind: Deployment
-metadata: {name: api, namespace: payments, labels: {app: api}}
-spec:
-  replicas: 1
-  selector: {matchLabels: {app: api}}
-  template:
-    metadata: {labels: {app: api}}
-    spec:
-      containers:
-        - name: api
-          image: docker.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
-          # Fails on purpose: the test reads the log of the previous container.
-          command: ["sh", "-c", "echo starting; sleep 3; echo 'database unreachable' >&2; exit 1"]
 ---
 apiVersion: v1
 kind: Pod

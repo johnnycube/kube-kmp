@@ -15,6 +15,7 @@ import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.core.asObjectOrNull
 import io.github.johnnycube.kubekmp.core.long
+import io.github.johnnycube.kubekmp.core.obj
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.CredentialSource
 import io.github.johnnycube.kubekmp.transport.EnginePool
@@ -75,9 +76,10 @@ private const val BUSYBOX = "docker.io/library/busybox:1.37@sha256:a7dbc319b1438
  * `kubekmp-it-<random>.kubekmp.test`, all deleted afterwards. The group is the run's own, so two runs never share a
  * definition.
  *
- * The log tests read the sample workloads of `compatibility/samples.yaml` (`shop/web`, `payments/api`,
- * `payments/batch-worker`; `compatibility/samples.sh` applies them and waits until they are usable) and are skipped
- * when they are missing. The compatibility workflow fails a run with a skipped test.
+ * The log tests read the sample workloads of `compatibility/samples.yaml` (`shop/web`, `payments/batch-worker`;
+ * `compatibility/samples.sh` applies them and waits until they are usable) and are skipped when they are missing.
+ * The compatibility workflow fails a run with a skipped test. The previous log comes from a pod the test creates in
+ * its namespace, which crashes once and then runs.
  *
  * Run: `KUBEKMP_IT_KUBECONFIG=/path/to/kubeconfig.yaml ./gradlew :kube-kmp-client:jvmTest --tests '*LiveConformanceTest*'`
  */
@@ -326,25 +328,41 @@ class LiveConformanceTest {
     }
 
     @Test
-    fun previousLogsOfACrashLoopingContainer() = runBlocking<Unit> {
+    fun previousLogsOfARestartedContainer() = runBlocking<Unit> {
         val client = admin()
-        val restarted = { pod: KubeObject ->
-            !pod.isTerminating &&
-                pod.arrayAt("status", "containerStatuses")?.any { (it.asObjectOrNull()?.long("restartCount") ?: 0) > 0 } == true
+        // A pod of its own that crashes once and then runs: the marker in the emptyDir survives the restart of the
+        // container, so the second start sees it and stays up. "previous" is then the crashed container for as long
+        // as the pod lives. A pod that keeps crashing is no good here: right after each crash the kubelet reports the
+        // container that just exited as the current one, and "previous" names the one before it, which is removed
+        // already (the answer is a 200 that says "unable to retrieve container logs"), until the next start or the
+        // kubelet's next sync of the pod, about 80 seconds later on kind 1.37.
+        val crasher = pods.obj("crasher", namespace)
+        val script = "if [ -e /state/crashed ]; then echo recovered; exec sleep 3600; fi; " +
+            "touch /state/crashed; echo starting; sleep 3; echo 'database unreachable' >&2; exit 1"
+        client.create(
+            pods.inNamespace(namespace),
+            obj(
+                """{"apiVersion":"v1","kind":"Pod","metadata":{"name":"crasher"},"spec":{"terminationGracePeriodSeconds":0,
+                "volumes":[{"name":"state","emptyDir":{}}],
+                "containers":[{"name":"app","image":"$BUSYBOX","volumeMounts":[{"name":"state","mountPath":"/state"}],
+                "command":["sh","-c","$script"]}]}}""",
+            ),
+        )
+        try {
+            // One crash, then the first back-off of 10 seconds and the restart: well within the minute.
+            eventually {
+                client.get(crasher).arrayAt("status", "containerStatuses")?.firstOrNull()?.asObjectOrNull()
+                    ?.takeIf { (it.long("restartCount") ?: 0) > 0 && it.obj("state")?.obj("running") != null }
+            }
+            val previous = client.logs(crasher, LogOptions(container = "app", previous = true, timestamps = true)).toList()
+            assertEquals(listOf("starting", "database unreachable"), previous.map { it.text })
+            assertTrue(previous.all { it.timestamp != null })
+            assertTrue(previous[1].timestamp!! - previous[0].timestamp!! >= 2.seconds, "the script sleeps 3 seconds")
+            val current = eventually { client.logs(crasher, LogOptions(container = "app")).toList().takeIf { it.isNotEmpty() } }
+            assertEquals(listOf("recovered"), current.map { it.text })
+        } finally {
+            runCatching { client.delete(crasher) }
         }
-        samplePod(client, "payments", "app=api", restarted)
-        // The cluster is shared: a pod may be replaced between the list and the log call, and the kubelet then writes
-        // "unable to retrieve container logs" into a 200 answer. Read again from a current pod until it is consistent.
-        var last: List<String> = emptyList()
-        val previous = eventually {
-            val api = samplePod(client, "payments", "app=api", restarted)
-            val lines = client.logs(api, LogOptions(container = "api", previous = true, timestamps = true)).toList()
-            last = lines.map { it.text }
-            lines.takeIf { last == listOf("starting", "database unreachable") }
-        }
-        assertEquals(listOf("starting", "database unreachable"), last)
-        assertTrue(previous.all { it.timestamp != null })
-        assertTrue(previous[1].timestamp!! - previous[0].timestamp!! >= 2.seconds, "the script sleeps 3 seconds")
     }
 
     @Test

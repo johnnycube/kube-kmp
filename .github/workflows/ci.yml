@@ -42,6 +42,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # Every image the live tests start must be fully qualified and pinned by digest (compatibility/images.sh). The
+      # check reads files only and needs no docker, so a pull request with an unpinned image fails here, before the
+      # build and long before the compatibility workflow.
+      - name: Check the images of the live tests
+        timeout-minutes: 1
+        run: compatibility/images.sh --check
+
       - name: Set up JDK 27
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
