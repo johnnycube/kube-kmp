@@ -14,7 +14,6 @@ import io.github.johnnycube.kubekmp.client.Preconditions
 import io.github.johnnycube.kubekmp.client.PropagationPolicy
 import io.github.johnnycube.kubekmp.client.UpdateOptions
 import io.github.johnnycube.kubekmp.client.WriteOptions
-import io.github.johnnycube.kubekmp.client.isApplySchemaError
 import io.github.johnnycube.kubekmp.client.serverSideApply
 import io.github.johnnycube.kubekmp.core.FieldManagerConflict
 import io.github.johnnycube.kubekmp.core.GroupVersionResource

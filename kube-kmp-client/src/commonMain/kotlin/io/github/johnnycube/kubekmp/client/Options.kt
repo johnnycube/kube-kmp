@@ -206,7 +206,7 @@ public data class WriteOptions(
     /**
      * What the server does with fields the kind does not have, and with duplicates. Null leaves the server default,
      * [FieldValidation.WARN]. [FieldValidation.STRICT] fails create, update and the JSON and merge patches with a 400
-     * that names the field. A server-side apply refuses unknown fields whatever this says, see `isApplySchemaError`.
+     * that names the field. A server-side apply refuses unknown fields whatever this says, see [KubeException.Api.isApplySchemaError].
      */
     val fieldValidation: FieldValidation? = null,
 ) {

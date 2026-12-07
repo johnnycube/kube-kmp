@@ -40,7 +40,10 @@ public object StatusCauseReasons {
     /** The value is not one of the supported values; the message lists them. */
     public const val FIELD_VALUE_NOT_SUPPORTED: String = "FieldValueNotSupported"
 
-    /** The field must not be set here, for example an immutable field that was changed. */
+    /**
+     * The field must not be set here, for example an option that does not go with the request. A changed immutable
+     * field mostly arrives as [FIELD_VALUE_INVALID] with the text `field is immutable`.
+     */
     public const val FIELD_VALUE_FORBIDDEN: String = "FieldValueForbidden"
 
     /** The value is too long. */
@@ -58,20 +61,21 @@ public object StatusCauseReasons {
  * The server sends one per field and owner in a 409, as a cause with reason
  * [StatusCauseReasons.FIELD_MANAGER_CONFLICT]; [KubeException.Api.fieldManagerConflicts] reads them.
  *
- * The server does not send the owner as data. It writes it into the cause message, in a form that has been stable
- * since server-side apply exists: `conflict with "<manager>"`, then ` with subresource "<subresource>"` when the
- * owner wrote through one, then ` using <apiVersion>` when the owner wrote with update or patch instead of apply.
- * This type holds what could be read from it. When a server words the message differently, [manager] is null and
- * [message] still carries the text.
+ * The server does not send the owner as data. It writes it into the cause message: `conflict with "<manager>"`,
+ * then ` with subresource "<subresource>"` when the owner wrote through one, then ` using <apiVersion>` when the
+ * owner wrote with update or patch instead of apply. That is what a Kubernetes 1.37 server sends and what the
+ * server's source has written since server-side apply exists; other versions were not asked. This type holds what
+ * could be read from the message. When a server words it differently, [manager] is null and [message] still
+ * carries the text.
  *
  * All text is untrusted cluster content: a field manager name is chosen by whoever wrote the object.
  */
 public data class FieldManagerConflict(
     /**
      * The field, in the notation of server-side apply: `.spec.replicas`, or
-     * `.spec.template.spec.containers[name="web"].image` for an item of a keyed list. Empty when the server named none.
+     * `.spec.template.spec.containers[name="web"].image` for an item of a keyed list. Null when the server named none.
      */
-    val field: String,
+    val field: String? = null,
     /** The field manager that owns the field now, as in `metadata.managedFields[].manager`. Null when the message could not be read. */
     val manager: String? = null,
     /** The subresource the owner wrote through, for example `scale` or `status`. Null for the object itself. */
@@ -81,7 +85,7 @@ public data class FieldManagerConflict(
      * (operation `Update` in `managedFields`); it is null for an owner that used server-side apply.
      */
     val apiVersion: String? = null,
-    /** RFC 3339 time of the owner's write, on the servers that name it. */
+    /** RFC 3339 time of the owner's write, on the servers that name it. A 1.37 server does not. */
     val time: String? = null,
     /** The cause message as the server sent it. */
     val message: String? = null,
@@ -94,7 +98,7 @@ public object FieldManagerConflictCauses {
     public fun read(cause: StatusCause): FieldManagerConflict? {
         if (cause.reason != StatusCauseReasons.FIELD_MANAGER_CONFLICT) return null
         val message = cause.message
-        val field = cause.field.orEmpty()
+        val field = cause.field
         val reader = QuotedReader(message.orEmpty())
         val manager = if (reader.skip("conflict with ")) reader.quoted() else null
         if (manager == null) return FieldManagerConflict(field = field, message = message)

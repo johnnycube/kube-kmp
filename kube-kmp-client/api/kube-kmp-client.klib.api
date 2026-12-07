@@ -1145,8 +1145,6 @@ final object io.github.johnnycube.kubekmp.client/KubeClients { // io.github.john
     final suspend fun create(io.github.johnnycube.kubekmp.transport/ClusterConnection, io.github.johnnycube.kubekmp.client/KubeEngines, io.github.johnnycube.kubekmp.client/KubeClientConfig = ..., io.github.johnnycube.kubekmp.client/HttpEventListener? = ..., kotlin.random/Random = ...): io.github.johnnycube.kubekmp.client/KtorKubeClient // io.github.johnnycube.kubekmp.client/KubeClients.create|create(io.github.johnnycube.kubekmp.transport.ClusterConnection;io.github.johnnycube.kubekmp.client.KubeEngines;io.github.johnnycube.kubekmp.client.KubeClientConfig;io.github.johnnycube.kubekmp.client.HttpEventListener?;kotlin.random.Random){}[0]
 }
 
-final val io.github.johnnycube.kubekmp.client/isApplySchemaError // io.github.johnnycube.kubekmp.client/isApplySchemaError|@io.github.johnnycube.kubekmp.core.KubeException.Api{}isApplySchemaError[0]
-    final fun (io.github.johnnycube.kubekmp.core/KubeException.Api).<get-isApplySchemaError>(): kotlin/Boolean // io.github.johnnycube.kubekmp.client/isApplySchemaError.<get-isApplySchemaError>|<get-isApplySchemaError>@io.github.johnnycube.kubekmp.core.KubeException.Api(){}[0]
 final val io.github.johnnycube.kubekmp.client/logUnavailableReason // io.github.johnnycube.kubekmp.client/logUnavailableReason|@io.github.johnnycube.kubekmp.core.KubeException.Api{}logUnavailableReason[0]
     final fun (io.github.johnnycube.kubekmp.core/KubeException.Api).<get-logUnavailableReason>(): io.github.johnnycube.kubekmp.client/LogUnavailableReason? // io.github.johnnycube.kubekmp.client/logUnavailableReason.<get-logUnavailableReason>|<get-logUnavailableReason>@io.github.johnnycube.kubekmp.core.KubeException.Api(){}[0]
 

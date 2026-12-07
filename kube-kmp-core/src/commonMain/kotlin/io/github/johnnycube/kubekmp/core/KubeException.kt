@@ -59,28 +59,38 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
          * An app shows them as a conflict view and offers the two ways out the API has: repeat the apply with
          * `force`, which takes the fields over, or drop the fields from the applied configuration, which leaves them
          * to their owner. A dry run reports the same conflicts without changing anything.
+         *
+         * The list holds what could be read. An answer too large to be read as a `Status` (more than 10,000 JSON
+         * values, some 2,500 conflicts) arrives as a 409 without causes and without message, and this list is empty
+         * then.
          */
         public val fieldManagerConflicts: List<FieldManagerConflict> =
-            if (status.code ==
-                CONFLICT
-            ) {
-                status.details?.causes.orEmpty().mapNotNull { FieldManagerConflictCauses.read(it) }
-            } else {
-                emptyList()
-            }
+            if (status.code == CONFLICT) causes.mapNotNull { FieldManagerConflictCauses.read(it) } else emptyList()
 
         /** 409 from a server-side apply that sets fields other field managers own. [fieldManagerConflicts] lists them. */
         public val isFieldManagerConflict: Boolean get() = fieldManagerConflicts.isNotEmpty()
 
         /**
          * 409 with a reason other than `AlreadyExists`: the write lost against the current state of the object.
+         * Two different things arrive this way, and they need different answers:
          *
-         * - [isFieldManagerConflict]: a server-side apply sets fields that other field managers own.
-         * - Otherwise the object changed since it was read: `metadata.resourceVersion` of an update, or of an apply
-         *   configuration that carries one, is stale; or a delete precondition (uid, resource version) did not hold.
-         *   Read the object again and repeat the write. These answers carry no causes.
+         * - [isStaleConflict]: the object changed since it was read. Reading it again and repeating the write helps.
+         * - [isFieldManagerConflict]: a server-side apply sets fields that other field managers own. Repeating the
+         *   same apply fails the same way, however often: only `force` or another configuration changes the answer.
+         *
+         * A loop that retries on conflict must therefore ask [isStaleConflict], never this, and must be bounded.
          */
         public val isConflict: Boolean get() = code == CONFLICT && status.reason != StatusReasons.ALREADY_EXISTS
+
+        /**
+         * A conflict ([isConflict]) that is not about field managers: `metadata.resourceVersion` of an update, or of
+         * an apply configuration that carries one, is stale; or a precondition of a delete (uid, resource version)
+         * did not hold. The server sends no causes with it. Read the object again and decide anew.
+         *
+         * It is told apart by the absence of field manager causes, so the unreadable answer described at
+         * [fieldManagerConflicts] counts as stale too.
+         */
+        public val isStaleConflict: Boolean get() = isConflict && !isFieldManagerConflict
 
         /** 409 with reason `AlreadyExists`, on create. */
         public val isAlreadyExists: Boolean get() = code == CONFLICT && status.reason == StatusReasons.ALREADY_EXISTS
@@ -106,12 +116,35 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
         public val isServerTimeout: Boolean
             get() = code == 504 || status.reason == StatusReasons.SERVER_TIMEOUT || status.reason == StatusReasons.TIMEOUT
 
-        /** True for answers where the same request can succeed later: 429, server timeouts, 500, 502, 503, 504. */
+        /**
+         * True when the server could not read a server-side apply configuration against the schema of its kind: it
+         * sets a field the kind does not have, or gives a field a value of the wrong type. The message names the
+         * field, for example `.spec.bogus: field not declared in schema` or `.spec.replicas: expected numeric (int
+         * or float), got string`.
+         *
+         * It is the caller's configuration that is wrong, but a 1.37 server reports it as a 500 without reason or
+         * causes, whatever `fieldValidation` says. Only the wording tells it apart from a server failure: the message
+         * starts with `failed to create typed patch object`. Observed on Kubernetes 1.37; the text is in the server
+         * since server-side apply exists. A server that words it differently is not recognised, and the answer is
+         * then an ordinary 500.
+         */
+        public val isApplySchemaError: Boolean
+            get() = code in SCHEMA_ERROR_CODES && status.message?.startsWith(TYPED_PATCH_FAILED) == true
+
+        /**
+         * True for answers where the same request can succeed later: 429, server timeouts, 500, 502, 503, 504. An
+         * [isApplySchemaError] is a 500 and still not retryable: the same configuration fails the same way.
+         */
         public val isRetryable: Boolean
-            get() = isTooManyRequests || isServerTimeout || code == 500 || code == 502 || code == 503
+            get() = isTooManyRequests || isServerTimeout || (code in RETRYABLE_CODES && !isApplySchemaError)
 
         public companion object {
             private const val CONFLICT = 409
+            private val RETRYABLE_CODES = setOf(500, 502, 503)
+
+            // 500 is what servers up to 1.37 answer; 400 and 422 are what such an error should be, should a server change.
+            private val SCHEMA_ERROR_CODES = setOf(400, 422, 500)
+            private const val TYPED_PATCH_FAILED = "failed to create typed patch object"
             private val REASONS = mapOf(
                 400 to StatusReasons.BAD_REQUEST,
                 401 to StatusReasons.UNAUTHORIZED,

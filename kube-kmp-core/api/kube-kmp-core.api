@@ -36,6 +36,7 @@ public final class io/github/johnnycube/kubekmp/core/Condition {
 }
 
 public final class io/github/johnnycube/kubekmp/core/FieldManagerConflict {
+	public fun <init> ()V
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
@@ -159,6 +160,7 @@ public final class io/github/johnnycube/kubekmp/core/KubeException$Api : io/gith
 	public final fun getRetryAfterSeconds ()Ljava/lang/Long;
 	public final fun getStatus ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
 	public final fun isAlreadyExists ()Z
+	public final fun isApplySchemaError ()Z
 	public final fun isBadRequest ()Z
 	public final fun isConflict ()Z
 	public final fun isFieldManagerConflict ()Z
@@ -168,6 +170,7 @@ public final class io/github/johnnycube/kubekmp/core/KubeException$Api : io/gith
 	public final fun isNotFound ()Z
 	public final fun isRetryable ()Z
 	public final fun isServerTimeout ()Z
+	public final fun isStaleConflict ()Z
 	public final fun isTooManyRequests ()Z
 	public final fun isUnauthorized ()Z
 }

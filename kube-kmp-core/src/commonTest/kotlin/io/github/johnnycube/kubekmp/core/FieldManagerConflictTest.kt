@@ -84,7 +84,8 @@ class FieldManagerConflictTest {
             assertNull(conflict?.manager, message)
             assertEquals(message, conflict?.message)
         }
-        assertEquals(FieldManagerConflict(field = ""), FieldManagerConflictCauses.read(StatusCause("FieldManagerConflict")))
+        assertEquals(FieldManagerConflict(), FieldManagerConflictCauses.read(StatusCause("FieldManagerConflict")))
+        assertNull(FieldManagerConflictCauses.read(StatusCause("FieldManagerConflict"))?.field)
         assertNull(FieldManagerConflictCauses.read(StatusCause("FieldValueInvalid", "conflict with \"alice\"", "spec.replicas")))
     }
 
@@ -163,6 +164,52 @@ class FieldManagerConflictTest {
             StatusCause(StatusCauseReasons.FIELD_VALUE_REQUIRED, "Required value: is required for apply patch", "fieldManager"),
             error.causes.single(),
         )
+    }
+
+    @Test
+    fun aConfigurationThatDoesNotFitTheSchemaIsNotRetryable() {
+        val message = "failed to create typed patch object (shop/web; apps/v1, Kind=Deployment): .spec.bogus: field not declared in schema"
+        val schema = KubeException.Api.fromResponse(500, """{"kind":"Status","status":"Failure","message":"$message","code":500}""")
+        assertTrue(schema.isApplySchemaError)
+        assertFalse(schema.isRetryable)
+        val failure = KubeException.Api.fromResponse(
+            500,
+            """{"kind":"Status","status":"Failure","message":"etcdserver: request timed out"}""",
+        )
+        assertFalse(failure.isApplySchemaError)
+        assertTrue(failure.isRetryable)
+        // The wording decides, also should a server one day answer with the code such an error deserves.
+        assertTrue(KubeException.Api.fromResponse(422, """{"kind":"Status","reason":"Invalid","message":"$message"}""").isApplySchemaError)
+        assertFalse(KubeException.Api.fromResponse(404, """{"kind":"Status","message":"$message"}""").isApplySchemaError)
+        assertFalse(KubeException.Api.fromResponse(500, null).isApplySchemaError)
+        assertTrue(KubeException.Api.fromResponse(503, null).isRetryable)
+    }
+
+    @Test
+    fun theTwoKindsOfConflictAreToldApart() {
+        val stale = KubeException.Api.fromResponse(
+            409,
+            """{"kind":"Status","reason":"Conflict","message":"Operation cannot be fulfilled on configmaps \"c\": the object has been modified"}""",
+        )
+        assertTrue(stale.isConflict)
+        assertTrue(stale.isStaleConflict)
+        assertFalse(stale.isFieldManagerConflict)
+        val precondition = KubeException.Api.fromResponse(
+            409,
+            """{"kind":"Status","reason":"Conflict","message":"Precondition failed: UID in precondition: u-1, UID in object meta: u-2"}""",
+        )
+        assertTrue(precondition.isStaleConflict)
+        val owned = KubeException.Api.fromResponse(
+            409,
+            """{"kind":"Status","reason":"Conflict","details":{"causes":[""" +
+                """{"reason":"FieldManagerConflict","message":"conflict with \"alice\"","field":".data.a"}]}}""",
+        )
+        assertTrue(owned.isConflict)
+        assertTrue(owned.isFieldManagerConflict)
+        assertFalse(owned.isStaleConflict)
+        val exists = KubeException.Api.fromResponse(409, """{"kind":"Status","reason":"AlreadyExists"}""")
+        assertFalse(exists.isStaleConflict)
+        assertFalse(KubeException.Api.fromResponse(422, """{"kind":"Status","reason":"Invalid"}""").isStaleConflict)
     }
 
     private fun read(message: String): FieldManagerConflict? =

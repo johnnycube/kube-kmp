@@ -45,7 +45,6 @@ public final class io/github/johnnycube/kubekmp/client/ApiSubresource {
 }
 
 public final class io/github/johnnycube/kubekmp/client/ApplyKt {
-	public static final fun isApplySchemaError (Lio/github/johnnycube/kubekmp/core/KubeException$Api;)Z
 	public static final fun serverSideApply (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/ApplyOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
