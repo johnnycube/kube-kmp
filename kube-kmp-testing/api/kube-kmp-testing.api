@@ -74,6 +74,8 @@ public final class io/github/johnnycube/kubekmp/testing/FakeLogErrors {
 	public final fun containerNameRequired (Ljava/lang/String;Ljava/util/List;)Lio/github/johnnycube/kubekmp/core/KubeException$Api;
 	public final fun containerNotStarted (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/core/KubeException$Api;
 	public static synthetic fun containerNotStarted$default (Lio/github/johnnycube/kubekmp/testing/FakeLogErrors;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/core/KubeException$Api;
+	public final fun logNotRetrievable (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/core/KubeException$Api;
+	public static synthetic fun logNotRetrievable$default (Lio/github/johnnycube/kubekmp/testing/FakeLogErrors;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/core/KubeException$Api;
 	public final fun noPreviousContainer (Ljava/lang/String;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/core/KubeException$Api;
 	public final fun podNotFound (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/core/KubeException$Api;
 	public final fun unknownContainer (Ljava/lang/String;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/core/KubeException$Api;

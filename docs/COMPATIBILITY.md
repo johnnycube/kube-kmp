@@ -160,7 +160,8 @@ feature is on by default.
 | OpenAPI v3 (`/openapi/v3`) | No call of its own; consumers read it through `getRaw` | On by default in 1.24, stable in 1.27 | Consumers have no schemas |
 | `SelfSubjectAccessReview`, `SelfSubjectRulesReview` (`authorization.k8s.io/v1`) | No call of its own; consumers create them as dynamic objects | 1.6 and 1.8 | No fallback |
 | `SelfSubjectReview` (`authentication.k8s.io/v1`) | As above | Stable in 1.28 | Consumers cannot name the session |
-| Pod logs (`follow`, `previous`, `tailLines`, `sinceSeconds`, `sinceTime`, `timestamps`, `limitBytes`) | `logs` | Every version in the table | No fallback |
+| Pod logs (`follow`, `previous`, `tailLines`, `sinceSeconds`, `sinceTime`, `timestamps`, `limitBytes`) | `logs`, always with `timestamps=true`; the prefix is dropped for callers who did not ask | Every version in the table | No fallback |
+| Wording and form of the kubelet's log error | An answer that is nothing but `unable to retrieve container logs for <runtime>://<hex id>`, without timestamp and line break, fails `logs` with `LOG_NOT_RETRIEVABLE` | The kubelet code that writes it is the same in 1.34.11, 1.35.8, 1.36.4 and 1.37.0; seen on kind 1.34 and 1.37 and k3s 1.37 | Another wording arrives as a last line without timestamp, as every other kubelet error after the answer started does |
 | Exec and attach over WebSocket, `v5.channel.k8s.io` | `kube-kmp-stream` has the codec; the session is not built yet | Answered by default from 1.30 (?); kubectl uses it by default since 1.31 | `v4.channel.k8s.io`, without the half-close of input |
 | Port-forward over WebSocket | Not built yet | On by default in 1.31 (?) | To be decided with the implementation |
 
@@ -196,7 +197,7 @@ made, and why:
   steps of the workflow run by hand; those runs are not recorded as "tested".
 - **Fixtures:** the two workloads the log tests read are in `compatibility/samples.yaml` (a subset of the
   manifest in the pock8s workspace); `compatibility/samples.sh` applies them and waits until `web` is ready and
-  `batch-worker` is unschedulable. The previous log test creates its own pod instead of the crash-looping
+  `batch-worker` is unschedulable. The previous log tests create their own pods instead of the crash-looping
   `payments/api` of that manifest. A missing workload still skips the test locally; in the
   matrix a skipped test fails the job instead.
 - **What the first runs on GitHub found** (7 December 2026): a rerun of a failed job did not change the summary,
@@ -209,6 +210,15 @@ made, and why:
   The test, now `previousLogsOfARestartedContainer`, creates its own pod that crashes once and then runs (a marker
   in an `emptyDir` survives the restart), so the previous log stays readable. The pods the tests create pulled their images by tag from Docker
   Hub during the tests; they are pinned and pulled before the tests now.
+- **The kubelet's log error is typed** (handled on 7 December 2026, the finding above): `logs` always asks for
+  timestamps, and an answer that is nothing but `unable to retrieve container logs for <runtime>://<hex id>` fails
+  the flow with `LogUnavailableReason.LOG_NOT_RETRIEVABLE`. The kubelet sources of the four minors write it the same
+  way: after a zero-byte write has committed the 200, as the whole body, without timestamp and without line break,
+  with follow too. `thePreviousLogOfACrashLoopingContainerIsTheWholeLogOrNotRetrievable` reads "previous" of a pod
+  that keeps crashing until it has seen the whole log and that failure twice each; by hand it passed against kind
+  1.34 and 1.37 and k3s 1.37 in 8 to 20 seconds. Watched on k3s 1.37 every 2 seconds, the failure lasted about as
+  long as the back-off, at most about 85 seconds: about 13, 28, 46, 85 and 81 seconds after crashes with back-offs
+  of 10 to 160 seconds.
 - **The gate before a tag:** kube-kmp has no release workflow. Its tags are made by hand, in step 2 of
   the app's release guide. Until the library has a release workflow that calls `compatibility.yml`, the gate
   is a line in those steps: a green run of the workflow for the commit that gets the tag. Nothing enforces it

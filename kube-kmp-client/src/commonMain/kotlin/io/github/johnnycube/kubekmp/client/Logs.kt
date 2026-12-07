@@ -3,6 +3,8 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeLimits
+import io.github.johnnycube.kubekmp.core.KubeStatus
+import io.github.johnnycube.kubekmp.core.StatusReasons
 import kotlin.time.Instant
 
 // Pod logs: the options of `GET /api/v1/namespaces/{namespace}/pods/{name}/log`, the lines it streams and the
@@ -97,7 +99,7 @@ public data class LogLine(
      * When the container runtime received the line, parsed from the RFC 3339 prefix the kubelet adds, with
      * [LogOptions.timestamps]. Null without timestamps, and for a line without a prefix that parses; such a line
      * keeps its whole text. The kubelet leaves the prefix off a line that continues a partial record whose start was
-     * older than `since`.
+     * older than `since`, and off its own error text at the end of an answer.
      */
     val timestamp: Instant? = null,
     /**
@@ -119,6 +121,8 @@ public data class LogLine(
  * Why the server has no log to stream for a container: the answer to a log call that failed with a 400, read with
  * [logUnavailableReason]. These are states of the container rather than errors of the caller, and an app shows
  * them as such.
+ *
+ * New reasons may be added; keep an `else` branch.
  */
 public enum class LogUnavailableReason {
     /**
@@ -137,6 +141,19 @@ public enum class LogUnavailableReason {
 
     /** The pod has no container of that name (`container c is not valid for pod p`). */
     UNKNOWN_CONTAINER,
+
+    /**
+     * The kubelet names a container instance that the container runtime cannot report on (`unable to retrieve
+     * container logs for containerd://<id>`): it is removed, or the runtime does not answer. Not a 400 from the
+     * server: the kubelet has already started a 200 answer when it finds out, and sends this text as its last bytes;
+     * [KubeClient.logs] reads it and fails with the 400 the kubelet meant to send.
+     *
+     * Most often `previous` right after a crash: until the kubelet reports the container as waiting for its
+     * restart, it reports the instance that just exited as the current one, so `previous` names the one before it,
+     * which is already removed. That lasts about as long as the back-off, at most about 85 seconds (seen on
+     * Kubernetes 1.37 with containerd). "Not available yet": try again later.
+     */
+    LOG_NOT_RETRIEVABLE,
 }
 
 /**
@@ -145,7 +162,8 @@ public enum class LogUnavailableReason {
  * The API server gives these answers reason `BadRequest` and no details; only the message, which the kubelet or the
  * API server writes, tells them apart. The phrases matched here have been stable for years. Pod and container
  * names are DNS names without spaces or quotes, so they cannot fake a phrase. Only the HTTP code and the message are
- * read; the message stays untrusted text.
+ * read; the message stays untrusted text. [LogUnavailableReason.LOG_NOT_RETRIEVABLE] comes from the end of a 200
+ * answer, which `KubeClient.logs` turns into this 400; a server that sent it as a 400 would be read the same way.
  */
 public val KubeException.Api.logUnavailableReason: LogUnavailableReason?
     get() {
@@ -157,6 +175,7 @@ public val KubeException.Api.logUnavailableReason: LogUnavailableReason?
             message.startsWith("container ") && message.endsWith(" is not available") -> LogUnavailableReason.CONTAINER_NOT_STARTED
             "a container name must be specified" in message -> LogUnavailableReason.CONTAINER_NAME_REQUIRED
             message.startsWith("container ") && " is not valid for pod " in message -> LogUnavailableReason.UNKNOWN_CONTAINER
+            message.startsWith("unable to retrieve container logs for ") -> LogUnavailableReason.LOG_NOT_RETRIEVABLE
             else -> null
         }
     }
@@ -164,8 +183,8 @@ public val KubeException.Api.logUnavailableReason: LogUnavailableReason?
 private const val BAD_REQUEST = 400
 
 /**
- * Splits the bytes of a log stream into [LogLine]s, bounded by [maxLineBytes]. Pure: the engine pushes whatever
- * chunks it reads.
+ * Splits the bytes of a log stream into [LogLine]s, bounded by [maxLineBytes], and recognises the kubelet's error at
+ * its end. Pure: the engine pushes whatever chunks it reads.
  *
  * The server is always asked for timestamps (see `KubeRequests.logs`), so every line the kubelet writes starts with
  * its RFC 3339 timestamp and a space. [timestamps] says whether the caller asked for them:
@@ -182,6 +201,19 @@ private const val BAD_REQUEST = 400
  * - A line longer than the limit is emitted as soon as the limit is passed, cut at a character boundary and flagged
  *   as truncated; the rest of it, up to the next `\n`, is dropped. A followed stream therefore shows a runaway line
  *   at once instead of waiting for its end.
+ *
+ * The kubelet's error: when the container runtime cannot report on the container after the kubelet has started its
+ * 200 answer, the kubelet writes `unable to retrieve container logs for <runtime>://<id>`, without timestamp and
+ * without line break, before any line: it is the whole answer. [finish] throws that as [KubeException.Api] with
+ * code 400 and [LogUnavailableReason.LOG_NOT_RETRIEVABLE]. Only an answer that is nothing but that text counts: no
+ * line before it, no timestamp, no line break, not truncated, a runtime name of a lowercase letter and up to 31 of
+ * `a-z0-9.+-`, and an ID of 1 to 128 lowercase hex digits. Anything else is the container's and passed on: a
+ * container can write the same text only where the kubelet leaves the prefix off a line, and then not with control
+ * characters.
+ *
+ * Two answers differ without timestamps from what the server sent without them: a last line that is only `\r` is
+ * no line, and a line the kubelet left without prefix (the rest of a partial record whose start `since` skipped)
+ * loses a beginning that reads like a timestamp and a space.
  */
 @InternalKubeKmpApi
 public class LogLineFramer(private val maxLineBytes: Int, private val timestamps: Boolean) {
@@ -196,6 +228,9 @@ public class LogLineFramer(private val maxLineBytes: Int, private val timestamps
     // UNDECIDED while the bytes so far may still be a timestamp.
     private var textStart = UNDECIDED
 
+    // True once a line, whole or truncated, was emitted: the kubelet's error is the whole answer or nothing.
+    private var linesBefore = false
+
     init {
         require(maxLineBytes > 0) { "maxLineBytes must be positive" }
     }
@@ -207,18 +242,26 @@ public class LogLineFramer(private val maxLineBytes: Int, private val timestamps
         return lines
     }
 
-    /** The end of the stream: returns a last line without newline, if any byte of one arrived. */
+    /**
+     * The end of the stream: returns a last line without newline, if any byte of one arrived. Throws
+     * [KubeException.Api] when that line is the kubelet's error (see the class). Either way the framer starts over.
+     */
     public fun finish(): LogLine? {
         val any = !skipping && (size > 0 || pendingCarriageReturn)
         val cutPrefix = !timestamps && (textStart == UNDECIDED || textStart == size)
         val last = if (any && !cutPrefix) line(size, truncated = false) else null
+        val prefixed = if (timestamps) last?.timestamp != null else textStart > 0
+        val whole = !linesBefore
         reset()
+        linesBefore = false
+        if (last != null && whole && !prefixed && KUBELET_ERROR.matches(last.text)) throw kubeletError(last.text)
         return last
     }
 
     private fun accept(byte: Byte, lines: MutableList<LogLine>) {
         if (byte == NEWLINE) {
             if (!skipping) lines += line(size, truncated = false)
+            linesBefore = true
             reset()
             return
         }
@@ -242,6 +285,7 @@ public class LogLineFramer(private val maxLineBytes: Int, private val timestamps
         if (size >= limit) {
             val start = textStart.coerceAtLeast(0)
             lines += line(start + completeCharacters(buffer, start, limit), truncated = true)
+            linesBefore = true
             size = 0
             skipping = true
             return false
@@ -285,12 +329,18 @@ public class LogLineFramer(private val maxLineBytes: Int, private val timestamps
         // The longest timestamp and its space.
         const val PREFIX_MAX = LONGEST_TIMESTAMP + 1
 
+        // The kubelet's text, and only it: it names the container by containerID.String(), "<runtime>://<hex id>".
+        val KUBELET_ERROR = Regex("unable to retrieve container logs for [a-z][a-z0-9.+-]{0,31}://[0-9a-f]{1,128}")
+
         fun isTimestampByte(byte: Byte, index: Int): Boolean {
             val char = byte.toInt().toChar()
             return char in '0'..'9' || (index > 0 && char in TIMESTAMP_PUNCTUATION)
         }
 
         const val TIMESTAMP_PUNCTUATION = "-:.TZ+"
+
+        fun kubeletError(message: String): KubeException.Api =
+            KubeException.Api(KubeStatus(code = BAD_REQUEST, status = "Failure", reason = StatusReasons.BAD_REQUEST, message = message))
     }
 }
 

@@ -15,6 +15,10 @@ import kotlin.time.Instant
 
 private val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
 
+/** What the kubelet writes into a log answer it has started when the container runtime no longer knows the container. */
+private const val KUBELET_ERROR =
+    "unable to retrieve container logs for containerd://5b1f0a3c9e8d7f6a4b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a"
+
 /** Log options, the log request, line framing and the classification of log errors. Pure, no HTTP. */
 class LogsTest {
     @Test
@@ -279,6 +283,143 @@ class LogsTest {
     }
 
     @Test
+    fun theKubeletsErrorAsTheWholeAnswerIsLogNotRetrievable() {
+        for (timestamps in listOf(false, true)) {
+            val framer = LogLineFramer(maxLineBytes = 1024, timestamps = timestamps)
+            assertEquals(emptyList(), framer.push(KUBELET_ERROR.encodeToByteArray()))
+            val error = assertFailsWith<KubeException.Api> { framer.finish() }
+            assertEquals(400, error.code)
+            assertEquals("BadRequest", error.status.reason)
+            assertEquals(KUBELET_ERROR, error.status.message)
+            assertEquals(LogUnavailableReason.LOG_NOT_RETRIEVABLE, error.logUnavailableReason)
+            assertNull(framer.finish(), "the framer starts over")
+        }
+    }
+
+    @Test
+    fun theKubeletsErrorSplitAcrossChunksIsStillTheWholeAnswer() {
+        val framer = LogLineFramer(maxLineBytes = 1024, timestamps = false)
+        assertEquals(emptyList(), framer.push(KUBELET_ERROR.take(20).encodeToByteArray()))
+        assertEquals(emptyList(), framer.push(KUBELET_ERROR.drop(20).encodeToByteArray()))
+        assertEquals(LogUnavailableReason.LOG_NOT_RETRIEVABLE, assertFailsWith<KubeException.Api> { framer.finish() }.logUnavailableReason)
+    }
+
+    @Test
+    fun theErrorTextAfterSomeLinesIsALine() {
+        // The kubelet writes its error before any line, as the whole answer. After lines the text is the container's:
+        // a line it continues after a partial record that since skipped carries no timestamp, and could read so.
+        for (timestamps in listOf(false, true)) {
+            val framer = LogLineFramer(maxLineBytes = 1024, timestamps = timestamps)
+            val lines = framer.push("2026-12-05T19:37:29.681598799Z one\n".encodeToByteArray())
+            assertEquals(listOf("one"), lines.map { it.text })
+            framer.push(KUBELET_ERROR.encodeToByteArray())
+            assertEquals(LogLine(KUBELET_ERROR), framer.finish())
+        }
+    }
+
+    @Test
+    fun aTruncatedLineBeforeTheTextCountsAsALine() {
+        val framer = LogLineFramer(maxLineBytes = 100, timestamps = false)
+        assertEquals(listOf(LogLine("x".repeat(100), truncated = true)), framer.push("${"x".repeat(300)}\n".encodeToByteArray()))
+        val text = "unable to retrieve container logs for containerd://5b1f"
+        framer.push(text.encodeToByteArray())
+        assertEquals(LogLine(text), framer.finish())
+    }
+
+    @Test
+    fun controlCharactersAfterTheErrorTextAreNoError() {
+        // A container that fakes the text cannot put escape sequences into an exception message.
+        val osc52 = "unable to retrieve container logs for \u001b]52;c;aGVsbG8=\u0007"
+        val framer = LogLineFramer(maxLineBytes = 1024, timestamps = false)
+        framer.push(osc52.encodeToByteArray())
+        assertEquals(LogLine(osc52), framer.finish())
+        val tab = "unable to retrieve container logs for containerd://5b1f\u0007"
+        framer.push(tab.encodeToByteArray())
+        assertEquals(LogLine(tab), framer.finish())
+    }
+
+    @Test
+    fun aLineThatLooksLikeTheErrorButHasATimestampIsALine() {
+        val stamp = Instant.parse("2026-12-05T19:37:29.681598799Z")
+        for (timestamps in listOf(false, true)) {
+            val framer = LogLineFramer(maxLineBytes = 1024, timestamps = timestamps)
+            framer.push("2026-12-05T19:37:29.681598799Z $KUBELET_ERROR".encodeToByteArray())
+            assertEquals(LogLine(KUBELET_ERROR, stamp.takeIf { timestamps }), framer.finish())
+        }
+    }
+
+    @Test
+    fun everyRuntimeNameAndIdShapeTheKubeletWritesIsTheError() {
+        val ids =
+            listOf("containerd://5b1f", "cri-o://${"0".repeat(64)}", "docker://ab", "x.y+z-1://${"f".repeat(128)}", "${"c".repeat(32)}://0")
+        for (id in ids) {
+            val framer = LogLineFramer(maxLineBytes = 1024, timestamps = true)
+            framer.push("unable to retrieve container logs for $id".encodeToByteArray())
+            assertEquals(
+                LogUnavailableReason.LOG_NOT_RETRIEVABLE,
+                assertFailsWith<KubeException.Api>(id) {
+                    framer.finish()
+                }.logUnavailableReason,
+            )
+        }
+    }
+
+    @Test
+    fun theErrorTextFollowedByALineBreakIsALine() {
+        // The kubelet writes its error as the last bytes of the answer, without line break. A line that ends is
+        // the container's, wherever it stands, also with CRLF.
+        val framer = LogLineFramer(maxLineBytes = 1024, timestamps = false)
+        assertEquals(
+            listOf(LogLine(KUBELET_ERROR), LogLine("after"), LogLine(KUBELET_ERROR)),
+            framer.push("$KUBELET_ERROR\n2026-12-05T19:37:29.681598799Z after\n$KUBELET_ERROR\r\n".encodeToByteArray()),
+        )
+        assertNull(framer.finish())
+    }
+
+    @Test
+    fun otherTextWithoutTimestampAtTheEndIsALine() {
+        // Other kubelet failures after the answer started are not typed: they end the log as a last line without
+        // timestamp (here a log file that is gone). So does a partial line the container never finished.
+        val symlink = "failed to try resolving symlinks in path \"/var/log/pods/shop_web-1_0e1f/nginx/0.log\": " +
+            "lstat /var/log/pods/shop_web-1_0e1f/nginx/0.log: no such file or directory"
+        val nearMisses = listOf(
+            symlink,
+            "unable to retrieve container logs for ",
+            "unable to retrieve container logs for containerd://a b",
+            "Unable to retrieve container logs for containerd://abc",
+            "unable to retrieve container logs for containerd://${"a".repeat(129)}",
+            "unable to retrieve container logs for containerd://5B1F",
+            "unable to retrieve container logs for containerd:/5b1f",
+            "unable to retrieve container logs for containerd://",
+            "unable to retrieve container logs for containerd://5b1f/0",
+            "unable to retrieve container logs for Containerd://5b1f",
+            "unable to retrieve container logs for 1containerd://5b1f",
+            "unable to retrieve container logs for ${"c".repeat(33)}://5b1f",
+            "unable to retrieve container logs for 5b1f",
+            " $KUBELET_ERROR",
+        )
+        for (text in nearMisses) {
+            for (timestamps in listOf(false, true)) {
+                val framer = LogLineFramer(maxLineBytes = 1024, timestamps = timestamps)
+                framer.push(text.encodeToByteArray())
+                assertEquals(LogLine(text), framer.finish(), text)
+            }
+        }
+        val partial = LogLineFramer(maxLineBytes = 1024, timestamps = false)
+        val chunk = "2026-12-05T19:37:29.681598799Z one\n2026-12-05T19:37:30Z half a li"
+        assertEquals(listOf(LogLine("one")), partial.push(chunk.encodeToByteArray()))
+        assertEquals(LogLine("half a li"), partial.finish())
+    }
+
+    @Test
+    fun aTruncatedLineIsNeverTheError() {
+        val framer = LogLineFramer(maxLineBytes = 40, timestamps = false)
+        val lines = framer.push(KUBELET_ERROR.encodeToByteArray())
+        assertEquals(listOf(LogLine(KUBELET_ERROR.take(40), truncated = true)), lines)
+        assertNull(framer.finish())
+    }
+
+    @Test
     fun aLogLinePrintsNoContent() {
         val line = LogLine("password=hunter2", Instant.parse("2026-12-05T19:37:29Z"), truncated = true)
         assertFalse(line.toString().contains("hunter2"), line.toString())
@@ -317,6 +458,10 @@ class LogsTest {
         assertEquals(
             LogUnavailableReason.UNKNOWN_CONTAINER,
             badRequest("container nope is not valid for pod held").logUnavailableReason,
+        )
+        assertEquals(
+            LogUnavailableReason.LOG_NOT_RETRIEVABLE,
+            badRequest("unable to retrieve container logs for containerd://3f2a").logUnavailableReason,
         )
         assertNull(badRequest("something else entirely").logUnavailableReason)
         assertNull(KubeException.Api.fromResponse(400, null).logUnavailableReason)

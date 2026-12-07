@@ -37,6 +37,10 @@ import kotlin.time.Instant
 private val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
 private val web = pods.obj("web-1", "shop")
 
+/** The kubelet's text when the container runtime no longer knows the container: the 200 answer's last bytes. */
+private const val KUBELET_ERROR =
+    "unable to retrieve container logs for containerd://5b1f0a3c9e8d7f6a4b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a"
+
 /** A log body the test writes bytes into, as the kubelet streams them through the API server. */
 private class LogBody {
     val channel = ByteChannel(autoFlush = true)
@@ -205,6 +209,74 @@ class KtorLogsTest {
         val api = MockApi(this).logError(400, "BadRequest", """previous terminated container \"nginx\" in pod \"web-1\" not found""")
         val error = assertFailsWith<KubeException.Api> { api.client().logs(web, LogOptions(previous = true)).toList() }
         assertEquals(LogUnavailableReason.NO_PREVIOUS_CONTAINER, error.logUnavailableReason)
+    }
+
+    @Test
+    fun theKubeletsErrorInsteadOfThePreviousLogIsLogNotRetrievable() = runTest {
+        // The previous log of a crash-looping container during its back-off: a 200 whose whole body is the error.
+        val api = MockApi(this)
+        repeat(2) {
+            val body = LogBody()
+            api.log(body)
+            body.text(KUBELET_ERROR)
+            body.end()
+        }
+        for (timestamps in listOf(false, true)) {
+            val collected = Collected(this, api.client().logs(web, LogOptions(container = "app", previous = true, timestamps = timestamps)))
+            collected.job.join()
+            assertEquals(emptyList(), collected.lines)
+            val error = assertIs<KubeException.Api>(collected.failure)
+            assertEquals(400, error.code)
+            assertEquals(LogUnavailableReason.LOG_NOT_RETRIEVABLE, error.logUnavailableReason)
+            assertEquals(KUBELET_ERROR, error.status.message)
+        }
+    }
+
+    @Test
+    fun aFollowedLogThatIsOnlyTheKubeletsErrorFailsWhenItEnds() = runTest {
+        val body = LogBody()
+        val api = MockApi(this).log(body)
+        val collected = Collected(this, api.client().logs(web, LogOptions(follow = true)))
+        body.text("unable to retrieve ")
+        runCurrent()
+        body.text("container logs for containerd://5b1f")
+        runCurrent()
+        assertTrue(collected.job.isActive, "the error is known only when the stream ends")
+        body.end()
+        collected.job.join()
+        assertEquals(emptyList(), collected.lines)
+        assertEquals(LogUnavailableReason.LOG_NOT_RETRIEVABLE, assertIs<KubeException.Api>(collected.failure).logUnavailableReason)
+    }
+
+    @Test
+    fun theErrorTextAfterLinesOfAFollowedLogIsALine() = runTest {
+        // Errors come before any line: after lines the text is the container's, not the kubelet's.
+        val body = LogBody()
+        val api = MockApi(this).log(body)
+        val collected = Collected(this, api.client().logs(web, LogOptions(follow = true)))
+        body.text("2026-12-05T19:37:29.681598799Z first\n")
+        runCurrent()
+        body.text("unable to retrieve container logs for containerd://5b1f")
+        body.end()
+        collected.job.join()
+        assertNull(collected.failure)
+        assertEquals(listOf(LogLine("first"), LogLine("unable to retrieve container logs for containerd://5b1f")), collected.lines)
+    }
+
+    @Test
+    fun callersWithTimestampsGetEveryLineAsBefore() = runTest {
+        val body = LogBody()
+        val api = MockApi(this).log(body)
+        body.text("2026-12-05T19:37:29.681598799Z one\nwithout prefix\n2026-12-05T19:37:30.000000000Z $KUBELET_ERROR")
+        body.end()
+        assertEquals(
+            listOf(
+                LogLine("one", Instant.parse("2026-12-05T19:37:29.681598799Z")),
+                LogLine("without prefix"),
+                LogLine(KUBELET_ERROR, Instant.parse("2026-12-05T19:37:30Z")),
+            ),
+            api.client().logs(web, LogOptions(timestamps = true)).toList(),
+        )
     }
 
     @Test

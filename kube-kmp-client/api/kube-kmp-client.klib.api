@@ -37,6 +37,7 @@ final enum class io.github.johnnycube.kubekmp.client/IncludeObject : kotlin/Enum
 final enum class io.github.johnnycube.kubekmp.client/LogUnavailableReason : kotlin/Enum<io.github.johnnycube.kubekmp.client/LogUnavailableReason> { // io.github.johnnycube.kubekmp.client/LogUnavailableReason|null[0]
     enum entry CONTAINER_NAME_REQUIRED // io.github.johnnycube.kubekmp.client/LogUnavailableReason.CONTAINER_NAME_REQUIRED|null[0]
     enum entry CONTAINER_NOT_STARTED // io.github.johnnycube.kubekmp.client/LogUnavailableReason.CONTAINER_NOT_STARTED|null[0]
+    enum entry LOG_NOT_RETRIEVABLE // io.github.johnnycube.kubekmp.client/LogUnavailableReason.LOG_NOT_RETRIEVABLE|null[0]
     enum entry NO_PREVIOUS_CONTAINER // io.github.johnnycube.kubekmp.client/LogUnavailableReason.NO_PREVIOUS_CONTAINER|null[0]
     enum entry UNKNOWN_CONTAINER // io.github.johnnycube.kubekmp.client/LogUnavailableReason.UNKNOWN_CONTAINER|null[0]
 

@@ -335,6 +335,51 @@ abstract class KubeClientContract {
     }
 
     @Test
+    fun thePreviousLogDuringACrashLoopBackOffIsNotRetrievable() = runTest {
+        val backing = FakeKubeClient()
+        backing.failLogs(web, FakeLogErrors.logNotRetrievable(), container = "app", previous = true)
+        val client = connect(backing)
+        val error = assertFailsWith<KubeException.Api> { client.logs(web, LogOptions(container = "app", previous = true)).toList() }
+        assertEquals(400, error.code)
+        assertEquals(LogUnavailableReason.LOG_NOT_RETRIEVABLE, error.logUnavailableReason)
+    }
+
+    @Test
+    fun aFollowedLogThatIsOnlyTheKubeletsErrorFails() = runTest {
+        val backing = FakeKubeClient()
+        val client = connect(backing)
+        var failure: Throwable? = null
+        val job = launch {
+            try {
+                client.logs(web, LogOptions(follow = true)).collect { }
+            } catch (e: KubeException) {
+                failure = e
+            }
+        }
+        backing.awaitLogStream().fail(FakeLogErrors.logNotRetrievable("containerd://5b1f"))
+        job.join()
+        val error = assertIs<KubeException.Api>(failure)
+        assertEquals(LogUnavailableReason.LOG_NOT_RETRIEVABLE, error.logUnavailableReason)
+        assertEquals("unable to retrieve container logs for containerd://5b1f", error.status.message)
+    }
+
+    @Test
+    fun theKubeletsErrorTextAfterLinesIsALine() = runTest {
+        // The kubelet sends its error only as the whole answer; after lines the client reads the text as a line.
+        val backing = FakeKubeClient()
+        val client = connect(backing)
+        val received = mutableListOf<LogLine>()
+        val job = launch { client.logs(web, LogOptions(follow = true)).collect { received += it } }
+        val stream = backing.awaitLogStream()
+        stream.send(LogLine("before", t0))
+        runCurrent()
+        stream.fail(FakeLogErrors.logNotRetrievable("containerd://5b1f"))
+        job.join()
+        assertFalse(job.isCancelled)
+        assertEquals(listOf(LogLine("before"), LogLine("unable to retrieve container logs for containerd://5b1f")), received)
+    }
+
+    @Test
     fun aBrokenLogStreamFailsAfterTheLinesBeforeIt() = runTest {
         val backing = FakeKubeClient()
         val client = connect(backing)

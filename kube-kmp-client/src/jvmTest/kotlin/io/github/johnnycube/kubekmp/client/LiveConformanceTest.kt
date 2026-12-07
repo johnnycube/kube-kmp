@@ -78,8 +78,8 @@ private const val BUSYBOX = "docker.io/library/busybox:1.37@sha256:a7dbc319b1438
  *
  * The log tests read the sample workloads of `compatibility/samples.yaml` (`shop/web`, `payments/batch-worker`;
  * `compatibility/samples.sh` applies them and waits until they are usable) and are skipped when they are missing.
- * The compatibility workflow fails a run with a skipped test. The previous log comes from a pod the test creates in
- * its namespace, which crashes once and then runs.
+ * The compatibility workflow fails a run with a skipped test. The previous log comes from pods the test creates in
+ * its namespace: one that crashes once and then runs, and one that keeps crashing.
  *
  * Run: `KUBEKMP_IT_KUBECONFIG=/path/to/kubeconfig.yaml ./gradlew :kube-kmp-client:jvmTest --tests '*LiveConformanceTest*'`
  */
@@ -334,8 +334,8 @@ class LiveConformanceTest {
         // container, so the second start sees it and stays up. "previous" is then the crashed container for as long
         // as the pod lives. A pod that keeps crashing is no good here: right after each crash the kubelet reports the
         // container that just exited as the current one, and "previous" names the one before it, which is removed
-        // already (the answer is a 200 that says "unable to retrieve container logs"), until the next start or the
-        // kubelet's next sync of the pod, about 80 seconds later on kind 1.37.
+        // already (LOG_NOT_RETRIEVABLE, see the next test), until the next start or the kubelet's next sync of the
+        // pod, about 80 seconds later on kind 1.37.
         val crasher = pods.obj("crasher", namespace)
         val script = "if [ -e /state/crashed ]; then echo recovered; exec sleep 3600; fi; " +
             "touch /state/crashed; echo starting; sleep 3; echo 'database unreachable' >&2; exit 1"
@@ -362,6 +362,57 @@ class LiveConformanceTest {
             assertEquals(listOf("recovered"), current.map { it.text })
         } finally {
             runCatching { client.delete(crasher) }
+        }
+    }
+
+    @Test
+    fun thePreviousLogOfACrashLoopingContainerIsTheWholeLogOrNotRetrievable() = runBlocking<Unit> {
+        val client = admin()
+        // A pod that crashes again and again. Right after each crash, for about as long as the back-off (at most about
+        // 85 seconds), the kubelet answers "previous" with a 200 that holds only "unable to retrieve container logs for
+        // ...": the client fails with LOG_NOT_RETRIEVABLE then. Every other answer is the whole log of the instance
+        // before. Read until each was seen with and without timestamps. The container runs 4 seconds before it
+        // crashes, so the log is readable for a few polls in each round.
+        //
+        // This asserts that the kubelet's quirk exists. Red on a new minor means "upstream changed" (no
+        // LOG_NOT_RETRIEVABLE within the time, or another answer), not a bug in the library: read the kubelet's
+        // GetContainerLogs of that minor before changing anything here.
+        val looper = pods.obj("looper", namespace)
+        client.create(
+            pods.inNamespace(namespace),
+            obj(
+                """{"apiVersion":"v1","kind":"Pod","metadata":{"name":"looper"},"spec":{"terminationGracePeriodSeconds":0,
+                "containers":[{"name":"app","image":"$BUSYBOX",
+                "command":["sh","-c","echo starting; sleep 4; echo 'database unreachable' >&2; exit 1"]}]}}""",
+            ),
+        )
+        try {
+            eventually {
+                client.get(looper).arrayAt("status", "containerStatuses")?.firstOrNull()?.asObjectOrNull()
+                    ?.takeIf { (it.long("restartCount") ?: 0) > 0 }
+            }
+            // Per mode: [without timestamps, with timestamps].
+            val logs = intArrayOf(0, 0)
+            val notRetrievable = intArrayOf(0, 0)
+            withTimeout(3.minutes) {
+                var timestamps = false
+                while (logs.any { it == 0 } || notRetrievable.any { it == 0 }) {
+                    timestamps = !timestamps
+                    try {
+                        val lines = client.logs(looper, LogOptions(container = "app", previous = true, timestamps = timestamps)).toList()
+                        assertEquals(listOf("starting", "database unreachable"), lines.map { it.text }, "timestamps=$timestamps")
+                        assertTrue(lines.all { (it.timestamp != null) == timestamps }, "timestamps=$timestamps")
+                        logs[if (timestamps) 1 else 0]++
+                    } catch (e: KubeException.Api) {
+                        assertEquals(LogUnavailableReason.LOG_NOT_RETRIEVABLE, e.logUnavailableReason, e.toString())
+                        assertEquals(400, e.code)
+                        notRetrievable[if (timestamps) 1 else 0]++
+                    }
+                    delay(1.seconds)
+                }
+            }
+        } finally {
+            runCatching { client.delete(looper) }
         }
     }
 

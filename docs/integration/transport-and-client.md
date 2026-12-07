@@ -92,7 +92,9 @@ Logs:
 
 ```kotlin
 data class LogLine(val text: String, val timestamp: Instant? = null, val truncated: Boolean = false) // toString hides text
-enum class LogUnavailableReason { CONTAINER_NOT_STARTED, NO_PREVIOUS_CONTAINER, CONTAINER_NAME_REQUIRED, UNKNOWN_CONTAINER }
+enum class LogUnavailableReason {
+    CONTAINER_NOT_STARTED, NO_PREVIOUS_CONTAINER, CONTAINER_NAME_REQUIRED, UNKNOWN_CONTAINER, LOG_NOT_RETRIEVABLE,
+}
 val KubeException.Api.logUnavailableReason: LogUnavailableReason? // for a 400 of a log call, else null
 ```
 
@@ -102,14 +104,41 @@ val KubeException.Api.logUnavailableReason: LogUnavailableReason? // for a 400 o
   UTF-8 is decoded per line, so characters split across chunks survive; invalid bytes become U+FFFD.
 - Lines longer than `TransportLimits.maxLogLineBytes` (64 KiB, `KubeLimits.MAX_LOG_LINE_BYTES`) are emitted as soon as
   the limit is passed, cut at a character boundary, with `truncated = true`; the rest of the line is dropped.
-- With `timestamps = true` the kubelet's RFC 3339 prefix becomes `timestamp` and the text starts after the separating
-  space. A line whose prefix does not parse keeps its whole text and has no timestamp.
+- The server is always asked for timestamps (`timestamps=true` in every query), because a line without one is how
+  the kubelet's error is told apart. With `timestamps = true` the kubelet's RFC 3339 prefix becomes `timestamp` and
+  the text starts after the separating space; the line limit counts the whole line, as before. With `timestamps =
+  false` the prefix is dropped and the limit counts the text only: the lines are the ones the server sends without
+  timestamps. A line whose prefix does not parse keeps its whole text and has no timestamp; the kubelet leaves the
+  prefix off a line that continues a partial record (CRI `P`) whose start was older than `since`. Without
+  `timestamps` two answers differ from what the server sent without them: a last line that is only `\r` is no
+  line, and such a continuation loses a beginning that reads like a timestamp and a space.
+- Cost of the timestamps: about 31 bytes per line on the wire, uncompressed (the API server does not compress log
+  streams), and one timestamp parse per line. `limitBytes` counts them: without `timestamps` fewer bytes of text
+  arrive than the limit says, and a last line cut inside its prefix is dropped. `tailLines`, `sinceSeconds` and
+  `sinceTime` do not change: the kubelet applies them to the log records, not to what it writes.
 - The flow completes when the server ends the stream: at the end of the log, or with follow when the container stops
   or restarts. It never reconnects. A pod without node yet gets 204 and an empty log at once, also with follow.
 - Errors arrive before any line: 400 with `logUnavailableReason` (the server sends reason `BadRequest` and no
   details, so the message decides), 403, 404. A broken connection is `Transport` after the lines before it.
+- The kubelet's error inside a 200: when the container runtime cannot report on the container after the kubelet
+  has started its answer, the kubelet sends `unable to retrieve container logs for <runtime>://<id>` as the whole
+  answer, without timestamp and without line break. That answer fails the flow, before any line, with
+  `KubeException.Api`, code 400 (what the kubelet meant to send), message the kubelet's text,
+  `logUnavailableReason == LOG_NOT_RETRIEVABLE`. Only that exact answer counts: a runtime name (a lowercase letter
+  and up to 31 of `a-z0-9.+-`), `://` and 1 to 128 lowercase hex digits, nothing before, nothing after. The same
+  text after lines, with a timestamp, with a line break or with any other ID is the container's and stays a line.
+  "previous" of a crash-looping container answers so after each crash for about as long as the back-off, at most
+  about 85 seconds: show "previous log not available yet" and offer a retry. An `HttpEventListener` sees the 200.
+- With `TransportLimits.maxLogLineBytes` below about 110 bytes the kubelet's error is longer than the limit and
+  arrives cut, as an ordinary truncated line.
+- `LogUnavailableReason` may get new entries in any 0.x release: a `when` over it keeps an `else` branch.
+- Other kubelet failures after the answer started are not typed. They end the answer the same way, as a last line
+  without timestamp (`timestamp` is null with `timestamps = true`): for example `failed to try resolving symlinks in
+  path "..."` or `failed to open log file "..."` when the log file is gone, `container status is nil`, or a runtime
+  error while a followed container is checked. Their wording carries paths and runtime errors and is not stable
+  enough to match.
 - Text is untrusted and unchanged, ANSI escapes included: the app escapes it for display. No exception carries log
-  content. A kubelet failure after the answer started arrives as a last line (`unable to retrieve container logs`).
+  content.
 
 ### Core
 
@@ -445,8 +474,9 @@ TLS sessions.
   up its `kubekmp-it-*` namespace and the CRDs of `widgets` and `ancients` in the group `kubekmp-it-*.kubekmp.test`,
   which is the run's own. The log tests read the sample workloads of `compatibility/samples.yaml` (`shop/web` and
   `payments/batch-worker`) and are skipped when they are missing; `compatibility/samples.sh <kind node container>`
-  applies them to a kind cluster and waits until they are usable. The previous log comes from the test's own pod
-  `crasher` in its namespace, which crashes once and then runs, and is deleted at the end. The compatibility
+  applies them to a kind cluster and waits until they are usable. The previous log comes from the test's own pods
+  in its namespace, deleted at the end: `crasher`, which crashes once and then runs, and `looper`, which keeps
+  crashing, whose previous log must be the whole log or `LOG_NOT_RETRIEVABLE`. The compatibility
   workflow runs the live tests against every supported minor, see `docs/COMPATIBILITY.md`.
 - Live: `LiveApplyTest`, gated the same way, covers apply with two field managers, force, dry run on every verb,
   invalid objects, the scale and status subresources, delete options, a Job deleted without a propagation policy,
@@ -900,7 +930,10 @@ What the fake models:
     an error; a script for a container wins over one for any container (`container = null`), and a new script for
     the same key replaces the old one;
   - `FakeLogErrors` builds the server's errors with its own messages (`containerNotStarted`, `noPreviousContainer`,
-    `containerNameRequired`, `unknownContainer`, `podNotFound`), so `logUnavailableReason` works on them;
+    `containerNameRequired`, `unknownContainer`, `podNotFound`, and the kubelet's `logNotRetrievable`), so
+    `logUnavailableReason` works on them; `failLogs` with `logNotRetrievable` is the answer the kubelet gives, and
+    `fail(logNotRetrievable())` on a stream ends it after its lines;
+  - `FakeCall.path` of a log call carries `timestamps=true`, as the client sends it;
   - canned lines honour `tailLines`, `sinceTime` and `timestamps`; without follow the stream ends after them, with
     follow, or without a script, it stays open until the test ends it.
 - After `close()` every call throws `IllegalStateException`.

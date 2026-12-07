@@ -107,6 +107,13 @@ class FakeLogsTest {
         assertEquals(LogUnavailableReason.UNKNOWN_CONTAINER, FakeLogErrors.unknownContainer("held", "nope").logUnavailableReason)
         assertEquals(LogUnavailableReason.NO_PREVIOUS_CONTAINER, FakeLogErrors.noPreviousContainer("a", "b").logUnavailableReason)
         assertTrue(FakeLogErrors.podNotFound("gone").isNotFound)
+        val gone = FakeLogErrors.logNotRetrievable("containerd://5b1f")
+        assertEquals(LogUnavailableReason.LOG_NOT_RETRIEVABLE, gone.logUnavailableReason)
+        assertEquals("unable to retrieve container logs for containerd://5b1f", gone.status.message)
+        assertEquals(400, gone.code)
+        assertEquals(LogUnavailableReason.LOG_NOT_RETRIEVABLE, FakeLogErrors.logNotRetrievable().logUnavailableReason)
+        assertFailsWith<IllegalArgumentException> { FakeLogErrors.logNotRetrievable("containerd://5B1F") }
+        assertFailsWith<IllegalArgumentException> { FakeLogErrors.logNotRetrievable("\u001b]52;c;aGk=\u0007") }
     }
 
     @Test

@@ -534,6 +534,7 @@ public final class io/github/johnnycube/kubekmp/client/LogOptions {
 public final class io/github/johnnycube/kubekmp/client/LogUnavailableReason : java/lang/Enum {
 	public static final field CONTAINER_NAME_REQUIRED Lio/github/johnnycube/kubekmp/client/LogUnavailableReason;
 	public static final field CONTAINER_NOT_STARTED Lio/github/johnnycube/kubekmp/client/LogUnavailableReason;
+	public static final field LOG_NOT_RETRIEVABLE Lio/github/johnnycube/kubekmp/client/LogUnavailableReason;
 	public static final field NO_PREVIOUS_CONTAINER Lio/github/johnnycube/kubekmp/client/LogUnavailableReason;
 	public static final field UNKNOWN_CONTAINER Lio/github/johnnycube/kubekmp/client/LogUnavailableReason;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

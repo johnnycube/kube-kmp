@@ -9,6 +9,7 @@ import io.github.johnnycube.kubekmp.client.IncludeObject
 import io.github.johnnycube.kubekmp.client.KubeList
 import io.github.johnnycube.kubekmp.client.ListOptions
 import io.github.johnnycube.kubekmp.client.LogOptions
+import io.github.johnnycube.kubekmp.client.LogUnavailableReason
 import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.PatchOptions
 import io.github.johnnycube.kubekmp.client.Preconditions
@@ -18,6 +19,7 @@ import io.github.johnnycube.kubekmp.client.TableOptions
 import io.github.johnnycube.kubekmp.client.UpdateOptions
 import io.github.johnnycube.kubekmp.client.WatchOptions
 import io.github.johnnycube.kubekmp.client.WriteOptions
+import io.github.johnnycube.kubekmp.client.logUnavailableReason
 import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
@@ -196,8 +198,9 @@ internal class FakeApiServer(
 
     /**
      * The log subresource: errors of the fake's script answer with their status before anything is streamed; then
-     * each line is written as the kubelet does, with the RFC 3339 timestamp in front when there is one. A failure of
-     * the fake's stream breaks the connection.
+     * each line is written as the kubelet does, with the RFC 3339 timestamp in front when there is one. A stream that
+     * fails with the kubelet's error (`FakeLogErrors.logNotRetrievable`) ends with its text and no line break, as the
+     * kubelet ends a started answer; any other failure of the fake's stream breaks the connection.
      */
     private fun MockRequestHandleScope.log(pod: ObjectRef, query: Parameters): HttpResponseData {
         val options = LogOptions(
@@ -210,7 +213,13 @@ internal class FakeApiServer(
             timestamps = query["timestamps"] == "true",
             limitBytes = query["limitBytes"]?.toLong(),
         )
-        val lines = backing.openLog(pod, options)
+        val lines = try {
+            backing.openLog(pod, options)
+        } catch (e: KubeException.Api) {
+            // The kubelet's error is a 200 whose whole body is its text.
+            if (e.logUnavailableReason != LogUnavailableReason.LOG_NOT_RETRIEVABLE) throw e
+            return respond(e.status.message.orEmpty(), HttpStatusCode.OK, headersOf("Content-Type", "text/plain"))
+        }
         val channel = ByteChannel(autoFlush = true)
         scope.backgroundScope.launch {
             try {
@@ -219,6 +228,13 @@ internal class FakeApiServer(
             } catch (e: CancellationException) {
                 channel.cancel(e)
                 throw e
+            } catch (e: KubeException.Api) {
+                if (e.logUnavailableReason == LogUnavailableReason.LOG_NOT_RETRIEVABLE) {
+                    channel.writeStringUtf8(e.status.message.orEmpty())
+                    channel.flushAndClose()
+                } else {
+                    channel.cancel(e)
+                }
             } catch (e: Exception) {
                 channel.cancel(e)
             }

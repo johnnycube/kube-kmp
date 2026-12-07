@@ -12,6 +12,7 @@ import io.github.johnnycube.kubekmp.client.KubeRequests
 import io.github.johnnycube.kubekmp.client.ListOptions
 import io.github.johnnycube.kubekmp.client.LogLine
 import io.github.johnnycube.kubekmp.client.LogOptions
+import io.github.johnnycube.kubekmp.client.LogUnavailableReason
 import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.PatchOptions
 import io.github.johnnycube.kubekmp.client.PropagationPolicy
@@ -23,6 +24,7 @@ import io.github.johnnycube.kubekmp.client.TableOptions
 import io.github.johnnycube.kubekmp.client.UpdateOptions
 import io.github.johnnycube.kubekmp.client.WatchOptions
 import io.github.johnnycube.kubekmp.client.WriteOptions
+import io.github.johnnycube.kubekmp.client.logUnavailableReason
 import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.FieldManagerConflict
 import io.github.johnnycube.kubekmp.core.FieldManagerConflictCauses
@@ -173,8 +175,9 @@ public class FakeWatch<E> internal constructor(
 
 /**
  * One log stream a [FakeKubeClient] opened for [KubeClient.logs]. The test feeds it with [send], ends it normally with
- * [close] (the container stopped, or a log without follow reached its end), or breaks it with [fail], the way a lost
- * connection does. The API server never sends an error after the log started, so there is no in-stream error.
+ * [close] (the container stopped, or a log without follow reached its end), or ends it with [fail]: a broken
+ * connection, or the one error that arrives inside a started answer, the kubelet's
+ * [FakeLogErrors.logNotRetrievable].
  *
  * Lines are delivered as sent, except that their timestamp is dropped when [options] did not ask for timestamps.
  */
@@ -200,7 +203,10 @@ public class FakeLogStream internal constructor(
         send(LogLine(text))
     }
 
-    /** Ends the flow with [error], for example `KubeException.Transport(TransportFailure.ConnectionLost)`. */
+    /**
+     * Ends the flow with [error], for example `KubeException.Transport(TransportFailure.ConnectionLost)`, or
+     * [FakeLogErrors.logNotRetrievable] for the kubelet's error at the end of a started answer.
+     */
     public suspend fun fail(error: Throwable) {
         channel.send(error)
     }
@@ -235,6 +241,18 @@ public object FakeLogErrors {
     public fun unknownContainer(pod: String, container: String): KubeException.Api =
         badRequest("container $container is not valid for pod $pod")
 
+    /**
+     * The kubelet's failure when the container runtime no longer knows the container [containerId] names, for example
+     * `previous` of a crash-looping container during its back-off. The client reads it from a 200 answer that is
+     * nothing but its text and fails with this 400. Script it with [FakeKubeClient.failLogs], or end a
+     * [FakeLogStream] with it through [FakeLogStream.fail] before any line. After lines the kubelet never sends it;
+     * the client reads the text as a line then, and so does the fake.
+     */
+    public fun logNotRetrievable(containerId: String = "containerd://$EXAMPLE_CONTAINER_ID"): KubeException.Api {
+        require(CONTAINER_ID.matches(containerId)) { "containerId is <runtime>://<lowercase hex id>" }
+        return badRequest("unable to retrieve container logs for $containerId")
+    }
+
     /** 404: the pod does not exist. */
     public fun podNotFound(pod: String): KubeException.Api = KubeException.Api(
         KubeStatus(
@@ -248,6 +266,9 @@ public object FakeLogErrors {
 
     private fun badRequest(message: String): KubeException.Api =
         KubeException.Api(KubeStatus(code = 400, status = "Failure", reason = "BadRequest", message = message))
+
+    private val CONTAINER_ID = Regex("[a-z][a-z0-9.+-]{0,31}://[0-9a-f]{1,128}")
+    private const val EXAMPLE_CONTAINER_ID = "5b1f0a3c9e8d7f6a4b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a"
 }
 
 /**
@@ -605,13 +626,29 @@ public class FakeKubeClient(
         logStreams.update { it + stream }
         val canned = script?.let { cannedLines(it.lines, options) }
         return flow {
+            var emitted = false
             try {
-                canned?.forEach { emit(asSent(it, options)) }
+                canned?.forEach {
+                    emit(asSent(it, options))
+                    emitted = true
+                }
                 if (canned != null && !options.follow) return@flow
                 for (item in stream.channel) {
                     when (item) {
-                        is FakeWatch.Holder -> emit(asSent(item.value as LogLine, options))
-                        is Throwable -> throw item
+                        is FakeWatch.Holder -> {
+                            emit(asSent(item.value as LogLine, options))
+                            emitted = true
+                        }
+                        is Throwable -> {
+                            // The kubelet's error after lines is text the client reads as the last line, as the real one.
+                            if (emitted && item is KubeException.Api &&
+                                item.logUnavailableReason == LogUnavailableReason.LOG_NOT_RETRIEVABLE
+                            ) {
+                                emit(LogLine(item.status.message.orEmpty()))
+                                return@flow
+                            }
+                            throw item
+                        }
                     }
                 }
             } finally {

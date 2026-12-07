@@ -382,7 +382,9 @@ public interface KubeClient : AutoCloseable {
      * dropped and the lines are the ones the server sends without timestamps. Lines longer than
      * `TransportLimits.maxLogLineBytes` are cut and flagged [LogLine.truncated]. The text is untrusted cluster
      * content, passed on unchanged including ANSI escapes and other control characters: callers escape it for
-     * display.
+     * display. Without timestamps two answers differ from what the server sends without them: a last line that is
+     * only `\r` is no line, and a line the kubelet left without prefix (the rest of a partial record whose start
+     * `since` skipped) loses a beginning that reads like a timestamp and a space.
      *
      * Completion: the flow completes normally when the server ends the stream: without follow at the end of the
      * log (or of [LogOptions.limitBytes]), with follow when the container stops or restarts, or when the server
@@ -400,11 +402,24 @@ public interface KubeClient : AutoCloseable {
      * Errors: [KubeException.Api] for error answers, before any line: 400 when the log does not exist (see
      * [logUnavailableReason] for container not started, no previous container, container name missing or unknown),
      * 403 without `get` on `pods/log`, 404 for a missing pod. [KubeException.Transport] when the connection fails or
-     * breaks mid-stream, after the lines before it were emitted. No exception carries log content. One kubelet
-     * failure is not detected yet: when the kubelet fails after it has started its answer, for example because the
-     * container and its log were removed, its error text (`unable to retrieve container logs for ...`) arrives as an
-     * ordinary line of a successful answer, often the only one. "previous" of a crash-looping container answers so
-     * during much of its back-off, when it names a container that is already removed.
+     * breaks mid-stream, after the lines before it were emitted. No exception carries log content.
+     *
+     * The kubelet's error inside a 200: when the container runtime cannot report on the container after the kubelet
+     * has started its answer, the kubelet sends `unable to retrieve container logs for <runtime>://<id>` as the
+     * whole answer, without timestamp and without line break. The flow then fails with [KubeException.Api], code 400
+     * (the code the kubelet meant to send) and that message, whose [logUnavailableReason] is
+     * [LogUnavailableReason.LOG_NOT_RETRIEVABLE], before any line, as every error. Only that exact answer counts: a
+     * lowercase runtime name and a lowercase hex ID, nothing before it, nothing after it. The same text after lines
+     * or with a timestamp is the container's and a line. "previous" of a crash-looping container answers so after
+     * each crash for as long as the back-off, at most about 85 seconds, while "previous" names an instance that is
+     * already removed. So the previous log is either the whole log or this failure. With
+     * `TransportLimits.maxLogLineBytes` below about 110 bytes the error is longer than the limit and arrives cut, as
+     * an ordinary truncated line.
+     *
+     * Other kubelet failures after the answer started are not typed: the kubelet writes them the same way (for
+     * example `failed to try resolving symlinks in path ...` when the log file is gone, or a runtime error while a
+     * followed container is checked), and they arrive as a last line without timestamp: [LogLine.timestamp] is null
+     * with [LogOptions.timestamps].
      */
     public fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine>
 

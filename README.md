@@ -19,8 +19,12 @@ its first consumer. 0.1.1 added pod log streaming; 0.1.3 keeps a login waiting w
 state reaches the loopback receiver; 0.1.4 adds server-side apply with field managers, dry run on every write, and
 conflicts and validation errors as data, lets the app run a step of its own before the code of a login is exchanged
 (`beforeExchange`), and changes what a delete answers: `deleteCollection` answers with a `DeleteCollectionResult`,
-and `delete` with the object instead of `Pending`. The API is not stable yet: it may change in any 0.x release, and
-`api/` in each module records it. Not published to a Maven repository; consume it as an included build.
+and `delete` with the object instead of `Pending`. 0.2.0 makes `logs` always ask the server for timestamps and fail
+with `LOG_NOT_RETRIEVABLE` where the kubelet's "unable to retrieve container logs" used to arrive as a line, for
+example the previous log of a crash-looping container; `limitBytes` counts the timestamps. The API is not stable
+yet: it may change in any 0.x release, and `api/` in each module records it. Any 0.x release may add entries to an
+enum such as `LogUnavailableReason`, so a `when` over one keeps an `else` branch. Not published to a Maven
+repository; consume it as an included build.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
 `KtorKubeClient` with discovery, informers, pod log streaming and all write paths (create, update, the patch types,

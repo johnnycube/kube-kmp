@@ -23,7 +23,9 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
     /**
      * The API server answered with an error status. [status] carries the HTTP status code from the status
      * line, never the code claimed in the body. For an `ERROR` event inside a watch stream there is no status
-     * line; the body code is used then, or 500 when it has none.
+     * line; the body code is used then, or 500 when it has none. For the kubelet's error inside a started log
+     * answer (`LOG_NOT_RETRIEVABLE`) it is 400, the code the kubelet meant to send: an `HttpEventListener` reports the
+     * HTTP 200 of that answer while the flow fails with this synthetic 400.
      */
     public class Api(
         /** The status, with [KubeStatus.code] from the HTTP status line. */
