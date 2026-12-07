@@ -105,6 +105,9 @@ public enum class Verb {
 /**
  * One recorded call: the verb, the request path with query as the real client would send it, the options object,
  * and for writes what the real client would put on the wire.
+ *
+ * `toString` names the length of [body], not the body: a failed assertion that prints the recorded calls must not
+ * print the Secret a test wrote.
  */
 public data class FakeCall(
     /** Verb. */
@@ -120,7 +123,12 @@ public data class FakeCall(
     val body: String? = null,
     /** `Content-Type` of [body], which tells the patch types apart. Null for reads. */
     val contentType: String? = null,
-)
+) {
+    override fun toString(): String {
+        val sent = body?.let { ", body=${it.length} chars, contentType=$contentType" }.orEmpty()
+        return "FakeCall(verb=$verb, path=$path, options=$options$sent)"
+    }
+}
 
 /**
  * One open watch of a [FakeKubeClient]. The test pushes events with [send]; [sendError] ends the flow the way

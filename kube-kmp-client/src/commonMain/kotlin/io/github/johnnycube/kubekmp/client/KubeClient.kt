@@ -30,7 +30,12 @@ public data class KubeList(
     val remainingItemCount: Long? = null,
 )
 
-/** The patch flavours of the API server, each with its own content type. */
+/**
+ * The patch flavours of the API server, each with its own content type.
+ *
+ * `toString` of a patch names its kind and the length of its body, never the body: a patch of a Secret would
+ * otherwise reach logs and crash reports.
+ */
 public sealed interface Patch {
     /** `Content-Type` of the request. */
     public val contentType: String
@@ -41,16 +46,22 @@ public sealed interface Patch {
     /** RFC 6902 operations. */
     public data class Json(override val body: String) : Patch {
         override val contentType: String get() = "application/json-patch+json"
+
+        override fun toString(): String = "Patch.Json(body=${body.length} chars)"
     }
 
     /** RFC 7386. Works on every resource, including custom resources. */
     public data class Merge(override val body: String) : Patch {
         override val contentType: String get() = "application/merge-patch+json"
+
+        override fun toString(): String = "Patch.Merge(body=${body.length} chars)"
     }
 
     /** List-aware merge. Built-in kinds only. Custom resources reject it. */
     public data class StrategicMerge(override val body: String) : Patch {
         override val contentType: String get() = "application/strategic-merge-patch+json"
+
+        override fun toString(): String = "Patch.StrategicMerge(body=${body.length} chars)"
     }
 
     /**
@@ -86,6 +97,8 @@ public sealed interface Patch {
 
         override val contentType: String get() = "application/apply-patch+yaml"
 
+        override fun toString(): String = "Patch.Apply(body=${body.length} chars, fieldManager=$fieldManager, force=$force)"
+
         public companion object {
             /**
              * The apply of [configuration] as it is, sent as JSON.
@@ -98,9 +111,14 @@ public sealed interface Patch {
              * `metadata.managedFields` is left out, because the server refuses a configuration that carries it;
              * nothing else is changed. An object read from the cluster can therefore be edited and applied: fields
              * left as they are do not conflict, they become shared with their owner.
+             *
+             * A [KubeObject.truncated] configuration is refused with [IllegalArgumentException]: parts of it were
+             * cut when it was read, and applying it would put the placeholders into the object.
              */
-            public fun of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Apply =
-                Apply(withoutManagedFields(configuration.raw).toString(), fieldManager, force)
+            public fun of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Apply {
+                requireComplete(configuration)
+                return Apply(withoutManagedFields(configuration.raw).toString(), fieldManager, force)
+            }
 
             private fun withoutManagedFields(raw: JsonObject): JsonObject {
                 val metadata = raw["metadata"] as? JsonObject ?: return raw
@@ -360,6 +378,9 @@ public interface KubeClient : AutoCloseable {
     /**
      * Creates [obj] in [target], which must be one namespace or cluster scope, never all namespaces. Returns the
      * object as stored; with dry run, as it would be stored, with a uid but without resource version.
+     *
+     * A [KubeObject.truncated] object is refused with [IllegalArgumentException] before any request, here and in
+     * [update]: it is incomplete, and writing it would delete what was cut when it was read.
      */
     public suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions = CreateOptions()): KubeObject
 

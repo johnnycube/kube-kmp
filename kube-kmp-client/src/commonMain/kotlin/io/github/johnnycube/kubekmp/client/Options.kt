@@ -3,6 +3,7 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeLimits
+import io.github.johnnycube.kubekmp.core.KubeObject
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -221,6 +222,14 @@ public data class WriteOptions(
         if (dryRun) add("dryRun" to "All")
         fieldManager?.let { add("fieldManager" to it) }
         fieldValidation?.let { add("fieldValidation" to it.value) }
+    }
+}
+
+/** Refuses to write an object that the JSON limits cut when it was read. */
+internal fun requireComplete(obj: KubeObject) {
+    require(!obj.truncated) {
+        "The object is truncated: parts of it were cut by the JSON limits when it was read, and writing it would delete them. " +
+            "Read it again with limits that fit it."
     }
 }
 

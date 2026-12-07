@@ -89,6 +89,46 @@ class KtorWritesTest {
     }
 
     @Test
+    fun aTruncatedObjectIsNeverWrittenBack() = runTest {
+        // An object the JSON limits cut on the way in has placeholders where parts were. Written back, it would delete them.
+        val truncated = KubeObject(KubeObject.parse(DEPLOYMENT).raw, truncated = true)
+        val api = MockApi(this)
+        val client = api.client()
+        val refused = listOf<suspend () -> Any>(
+            { client.create(deployments.inNamespace("shop"), truncated) },
+            { client.update(web, truncated) },
+            { client.serverSideApply(web, truncated, ApplyOptions("pock8s")) },
+            { Patch.Apply.of(truncated, "pock8s") },
+        )
+        for (write in refused) {
+            val error = assertFailsWith<IllegalArgumentException> { write() }
+            assertTrue(error.message.orEmpty().contains("truncated"), error.message)
+        }
+        assertTrue(api.seen.isEmpty())
+    }
+
+    @Test
+    fun aPatchDoesNotPrintItsBody() {
+        // Patches of Secrets end up in logs and crash reports through toString.
+        val secret = """{"data":{"password":"aHVudGVyMg=="}}"""
+        val patches = listOf(
+            Patch.Json("""[{"op":"add","path":"/data/password","value":"aHVudGVyMg=="}]"""),
+            Patch.Merge(secret),
+            Patch.StrategicMerge(secret),
+            Patch.Apply(secret, "pock8s", force = true),
+        )
+        for (patch in patches) {
+            assertFalse("aHVudGVyMg" in patch.toString(), patch.toString())
+            assertFalse("password" in patch.toString(), patch.toString())
+        }
+        assertEquals("Patch.Merge(body=${secret.length} chars)", Patch.Merge(secret).toString())
+        assertEquals("Patch.Apply(body=${secret.length} chars, fieldManager=pock8s, force=true)", patches.last().toString())
+        // Equality still compares the body.
+        assertEquals(Patch.Merge(secret), Patch.Merge(secret))
+        assertFalse(Patch.Merge(secret) == Patch.Merge("{}"))
+    }
+
+    @Test
     fun fieldManagersAreCheckedBeforeAnyRequest() {
         // What a 1.37 server refused when asked: nothing, more than 128 bytes of UTF-8, and characters that are neither
         // letters, marks, numbers, punctuation, symbols nor the plain space. Spaces alone the server takes; not this client.

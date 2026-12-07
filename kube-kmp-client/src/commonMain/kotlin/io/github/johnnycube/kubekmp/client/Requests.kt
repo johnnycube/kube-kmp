@@ -100,9 +100,10 @@ public object KubeRequests {
         stream = StreamKind.WATCH,
     )
 
-    /** POST of a new object. */
+    /** POST of a new object. A truncated object is refused, here and in [update]. */
     public fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions, defaultFieldManager: String? = null): RequestSpec {
         requireSingleScope(target, "create")
+        requireComplete(obj)
         return RequestSpec(
             HttpMethod.POST,
             ResourcePaths.collection(target),
@@ -113,14 +114,16 @@ public object KubeRequests {
     }
 
     /** PUT of a whole object. */
-    public fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions, defaultFieldManager: String? = null): RequestSpec =
-        RequestSpec(
+    public fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions, defaultFieldManager: String? = null): RequestSpec {
+        requireComplete(obj)
+        return RequestSpec(
             HttpMethod.PUT,
             ResourcePaths.item(target),
             withManager(options.write, defaultFieldManager).toQuery(),
             contentType = KubeMediaTypes.JSON,
             body = obj.raw.toString(),
         )
+    }
 
     /** PATCH. For [Patch.Apply] the field manager and `force` come from the patch. */
     public fun patch(target: ObjectRef, patch: Patch, options: PatchOptions, defaultFieldManager: String? = null): RequestSpec {

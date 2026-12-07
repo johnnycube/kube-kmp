@@ -69,6 +69,21 @@ class FakeKubeClientTest {
     }
 
     @Test
+    fun aRecordedCallDoesNotPrintItsBodyAndATruncatedObjectIsRefused() = runTest {
+        val client = FakeKubeClient()
+        client.put(podsGvr, pod("a"))
+        client.patch(pods.obj("a", "shop"), Patch.Merge("""{"metadata":{"annotations":{"token":"hunter2"}}}"""))
+        val call = client.calls.single()
+        assertTrue("hunter2" in call.body.orEmpty())
+        assertFalse("hunter2" in call.toString(), call.toString())
+        assertFalse("hunter2" in client.calls.toString())
+        assertTrue("PATCH" in call.toString() && "/api/v1/namespaces/shop/pods/a" in call.toString(), call.toString())
+        val truncated = KubeObject(pod("b").raw, truncated = true)
+        assertFailsWith<IllegalArgumentException> { client.create(pods.inNamespace("shop"), truncated) }
+        assertFailsWith<IllegalArgumentException> { client.update(pods.obj("a", "shop"), truncated) }
+    }
+
+    @Test
     fun whichResourcesAnswerADeleteWithTheObjectCanBeSet() = runTest {
         val client = FakeKubeClient()
         val widgets = GroupVersionResource("example.com", "v1", "widgets")
