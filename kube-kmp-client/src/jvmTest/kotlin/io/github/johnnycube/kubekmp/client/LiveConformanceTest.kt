@@ -57,10 +57,10 @@ private val configMaps = ResourceRef(GroupVersionResource("", "v1", "configmaps"
 private val namespaces = ResourceRef(GroupVersionResource("", "v1", "namespaces"), namespaced = false)
 private val secrets = ResourceRef(GroupVersionResource("", "v1", "secrets"), namespaced = true)
 private val serviceAccounts = ResourceRef(GroupVersionResource("", "v1", "serviceaccounts"), namespaced = true)
-private val deployments = ResourceRef(GroupVersionResource("apps", "v1", "deployments"), namespaced = true)
 private val roleBindings = ResourceRef(GroupVersionResource("rbac.authorization.k8s.io", "v1", "rolebindings"), namespaced = true)
 private val crds = ResourceRef(GroupVersionResource("apiextensions.k8s.io", "v1", "customresourcedefinitions"), namespaced = false)
 private val widgets = ResourceRef(GroupVersionResource("kubekmp.test", "v1", "widgets"), namespaced = true)
+private val ancients = ResourceRef(GroupVersionResource("kubekmp.test", "v1", "ancients"), namespaced = true)
 private val RFC3339_START = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}""")
 
 /**
@@ -69,7 +69,8 @@ private val RFC3339_START = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}""")
  *
  * Safety: the test uses the current context of that file only, and refuses to run unless the server is on a
  * loopback address (a local k3d or kind cluster). It never reads the default kubeconfig. Everything it creates
- * lives in a namespace named `kubekmp-it-<random>` plus one CRD `widgets.kubekmp.test`, both deleted afterwards.
+ * lives in a namespace named `kubekmp-it-<random>` plus the CRDs `widgets.kubekmp.test` and `ancients.kubekmp.test`,
+ * all deleted afterwards.
  *
  * The log tests read the sample workloads of `.k3d/samples.yaml` in the pock8s workspace (`shop/web`,
  * `payments/api`, `payments/batch-worker`) and are skipped when they are missing.
@@ -135,9 +136,11 @@ class LiveConformanceTest {
         val paged = client.listAll(pods.allNamespaces(), ListOptions(limit = 2)).items.map { it.namespace + "/" + it.name }.sorted()
         assertTrue(all.isNotEmpty())
         assertEquals(all, paged)
-        val firstPage = client.list(deployments.inNamespace("kube-system"), ListOptions(limit = 1))
-        assertNotNull(firstPage.continueToken, "kube-system should have more than one deployment")
-        assertTrue(client.listAll(deployments.allNamespaces(), ListOptions(limit = 1)).items.size >= 2)
+        // Namespaces, not the deployments of kube-system: k3s runs several there, kind only CoreDNS. Every cluster has
+        // default, kube-node-lease, kube-public and kube-system, and this test adds its own.
+        val firstPage = client.list(namespaces.clusterWide(), ListOptions(limit = 1))
+        assertNotNull(firstPage.continueToken, "a cluster has more than one namespace")
+        assertTrue(client.listAll(namespaces.clusterWide(), ListOptions(limit = 1)).items.size >= 5)
 
         val table = client.listTable(pods.inNamespace("kube-system"))
         assertTrue(table.serverRendered)
@@ -199,8 +202,30 @@ class LiveConformanceTest {
     @Test
     fun aWatchFromAnAncientVersionIsGone() = runBlocking<Unit> {
         val client = admin()
-        val error = assertFailsWith<KubeException.Api> {
-            withTimeout(30.seconds) { client.watch(configMaps.allNamespaces(), WatchOptions(resourceVersion = "1")).toList() }
+        // The watch cache of a cluster minutes old still covers its whole history: a watch of ConfigMaps from version 1
+        // then replays every object instead of answering 410 (kind 1.34 to 1.37, also after an etcd compaction). The
+        // cache of a custom resource starts when its definition is established, so on every server a version older
+        // than the definition is gone.
+        val crd = obj(
+            """{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"ancients.kubekmp.test"},
+            "spec":{"group":"kubekmp.test","scope":"Namespaced","names":{"plural":"ancients","singular":"ancient","kind":"Ancient"},
+            "versions":[{"name":"v1","served":true,"storage":true,
+            "schema":{"openAPIV3Schema":{"type":"object","x-kubernetes-preserve-unknown-fields":true}}}]}}""",
+        )
+        runCatching { client.create(crds.clusterWide(), crd) }
+        val error = try {
+            // Until the definition is established its resource is not found, and while its cache fills the server
+            // answers 429.
+            eventually {
+                try {
+                    withTimeout(30.seconds) { client.watch(ancients.allNamespaces(), WatchOptions(resourceVersion = "1")).toList() }
+                    null
+                } catch (e: KubeException.Api) {
+                    e.takeUnless { it.isNotFound || it.isTooManyRequests }
+                }
+            }
+        } finally {
+            runCatching { client.delete(crds.obj("ancients.kubekmp.test")) }
         }
         assertTrue(error.isGone, error.toString())
         // A watch from the current version works and sees a write.

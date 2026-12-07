@@ -442,8 +442,9 @@ TLS sessions.
   ```
 
   It uses the file's current context, refuses the default kubeconfig and any server not on loopback, and cleans
-  up its `kubekmp-it-*` namespace and the `widgets.kubekmp.test` CRD. The log tests read the sample workloads of
-  `.k3d/samples.yaml` (`shop/web`, `payments/api`, `payments/batch-worker`) and are skipped when they are missing.
+  up its `kubekmp-it-*` namespace and the CRDs `widgets.kubekmp.test` and `ancients.kubekmp.test`. The log tests
+  read the sample workloads of `.k3d/samples.yaml` (`shop/web`, `payments/api`, `payments/batch-worker`) and are
+  skipped when they are missing.
 - Live: `LiveApplyTest`, gated the same way, covers apply with two field managers, force, dry run on every verb,
   invalid objects, the scale and status subresources, delete options, a Job deleted without a propagation policy,
   and the standard actions as listed under "Standard actions". It works in a `kk-apply-*` namespace and deletes it;
