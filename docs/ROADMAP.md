@@ -11,14 +11,21 @@ app's roadmap and tasks are kept with the app.
 | Server-side apply and dry run | `Patch.Apply` with field manager and `force`, `dryRun` and `fieldValidation` are in the request builders | The conflict and field manager cases of M1-6, and a live test |
 | Informer loop with 410 recovery | `Informer`, its state machine and runner, unit-tested; the live test asks for a 410 | The acceptance test of M1-5: the store stays consistent through forced disconnects |
 | YAML | `kube-kmp-yaml` decodes and emits; `Kubeconfig.fromYaml` | Nothing known |
-| Conformance | `LiveConformanceTest`, by hand, against one k3d cluster; no run is recorded | The live suite against one kind cluster per supported Kubernetes minor, in CI. Proposed scope, see `docs/COMPATIBILITY.md`, "Plan" |
+| Conformance | `LiveConformanceTest`, by hand, against one k3d cluster; no run is recorded | The live suite against a cluster of each of the four newest Kubernetes minors, in CI. The window is decided; tool and workflow are proposed, see `docs/COMPATIBILITY.md`, "Plan" |
 | Frozen API | Explicit API mode, `api/` dumps and `checkKotlinAbi` in every module; the API may change in any 0.x release | The freeze: from 1.0 a breaking change needs a new major version |
+| Publication to Maven Central | Not published; consumers use a composite (included) build | Published with 1.0, not earlier |
+
+Decided by the owner on 7 December 2026:
+
+- The library is published to Maven Central with its 1.0, not earlier. Until then consumers use a composite
+  (included) build.
+- The repository becomes public with 0.2.0, together with pock8s, after a history audit.
 
 ## Which pock8s version consumes what
 
 | pock8s | Needs from kube-kmp |
 | --- | --- |
-| 0.2 Finish the browser | Access reviews as dynamic objects, which work today; the three-role comparison of M1-7 is open. The app link redirect of the OIDC login (M2-4) needs a change here: the library has the loopback receiver only |
+| 0.2 Finish the browser | Access reviews as dynamic objects, which work today; the three-role comparison of M1-7 is open. The app link redirect of the OIDC login (M2-4) needs a change here: the library has the loopback receiver only. Decided on 7 December 2026: the loopback redirect stays the default, and the app link is opt-in per cluster at `https://app.example.org/oidc/callback` |
 | 0.3 Write safely | Server-side apply and dry run (M1-6). YAML decoding for the editor, which exists |
 | 0.4 Into the pod | The exec session (M5-2) and port-forward (M5-4) over WebSocket |
 | 0.5 CRDs with comfort | Nothing new known |
@@ -29,14 +36,18 @@ app's roadmap and tasks are kept with the app.
 ## Kubernetes versions
 
 `docs/COMPATIBILITY.md` has the matrix of library versions and Kubernetes minors, the server features that decide
-it, and the plan. All of the plan is proposed:
+it, the support policy and the plan.
+
+Decided by the owner on 7 December 2026: kube-kmp tests the four newest Kubernetes minors. Older versions are best
+effort down to the floor the feature list gives: "expected", never promised. A Kubernetes version is dropped only in
+a minor release of the library, and the supported range is part of the 1.0 promise.
+
+Proposed, as the plan for the test matrix:
 
 - A version test matrix as the implementation step after server-side apply: the live suite against one kind
   cluster per supported Kubernetes minor, in a workflow that runs on a schedule and for the commit of every tag.
 - The matrix in `docs/COMPATIBILITY.md` is generated from the recorded results, rows of released versions are
   frozen, and every release's notes state the tested range.
-- The support policy: the four newest Kubernetes minors are tested, a best-effort floor is stated below them, a
-  version is dropped only in a minor release, and from 1.0 on the range is part of the compatibility promise.
 
 ## The gate for 1.0
 
@@ -54,15 +65,13 @@ The reports go to `docs/reviews/`, beside the reviews of the first scaffold, whi
 ### Exit criteria (proposed with the roadmap)
 
 - Every item of "What 1.0 needs" has its acceptance test green in CI.
-- The live suite passes on every supported Kubernetes minor.
+- The live suite passes on each of the four newest Kubernetes minors.
 - Every finding of the reviews is decided by the owner: fixed, or accepted with a reason.
 - The API is frozen, and kube-kmp is at 1.0 before pock8s is.
 
 ## Open
 
-- **Maven Central.** The library is not published; it is consumed as an included build. Whether it is published to
-  Maven Central is the owner's decision and not taken. It is not part of "What 1.0 needs" until it is.
 - **Versions.** Today a pock8s release tags kube-kmp with the app's own version, so
   the two move together. A kube-kmp 1.0 before pock8s 1.0 needs the library to have version numbers of its own, as
   talos-kmp has for poctos, or "before" to mean "tagged first, on the same day". Not decided.
-- **The support window,** see above.
+- **The test matrix:** tool, workflow and what a run records, see `docs/COMPATIBILITY.md`, "Plan".

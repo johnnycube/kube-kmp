@@ -8,25 +8,29 @@ A cell has one of three states:
 | --- | --- |
 | **tested** | A live test of that library version ran against a cluster of that Kubernetes minor and passed, and the run is recorded: library commit, server version, result per test |
 | **expected** | No recorded test. The server features that library version uses exist in that Kubernetes minor, see "What decides compatibility" |
-| **not supported** | Outside the range the library stands for. It may work; nobody checks it and no fix is promised |
+| **not supported** | Below the floor of the feature list. It may work; nobody checks it and no fix is promised |
+
+"Best effort" in the column "older" is not a fourth state. It is "expected" for the minors between the floor and
+the tested window, and nothing is promised for them. Below the floor the state is "not supported".
 
 (?) marks a statement that is not confirmed. The test matrix of the plan settles it.
 
 ## Matrix
 
-| kube-kmp | older (window not decided) | 1.34 | 1.35 | 1.36 | 1.37 |
+| kube-kmp | older | 1.34 | 1.35 | 1.36 | 1.37 |
 | --- | --- | --- | --- | --- | --- |
-| 0.1.0 | expected down to the floor below | expected | expected | expected | expected (1) |
-| 0.1.1 | expected down to the floor below | expected | expected | expected | expected (1) |
-| 0.1.2 | expected down to the floor below | expected | expected | expected | expected (2) |
-| 0.1.3 | expected down to the floor below | expected | expected | expected | expected (2) |
-| next (`main`) | expected down to the floor below | expected | expected | expected | expected |
+| 0.1.0 | best effort (expected down to the floor below) | expected | expected | expected | expected (1) |
+| 0.1.1 | best effort (expected down to the floor below) | expected | expected | expected | expected (1) |
+| 0.1.2 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
+| 0.1.3 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
+| next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected |
 
 No cell is "tested": no live run has been recorded so far.
 
-The four numbered columns are the four newest Kubernetes minors, the window the policy below proposes. The window is
-not decided. 1.37 is the newest minor this repository has met: kubectl v1.37.3 and k3s v1.37.3+k3s1 on the
-development machine. Whether a newer minor exists was not checked.
+The four numbered columns are the four newest Kubernetes minors: the window kube-kmp tests, decided by the owner on
+7 December 2026. Older versions are best effort down to the floor the feature list gives: "expected", never
+promised. 1.37 is the newest minor this repository has met: kubectl v1.37.3 and k3s v1.37.3+k3s1 on the development
+machine. Whether a newer minor exists was not checked.
 
 1. The live suite was run by hand before the tag; the run and the server version were not recorded.
    `LiveConformanceTest` (`kube-kmp-client`, `jvmTest`) ran against the throwaway k3d cluster `k3d-test` while
@@ -78,8 +82,8 @@ the cluster is set up, and `docs/integration/` describes them.
 
 ## Plan
 
-Everything in this section is PROPOSED. The owner decides the support policy; the rest is the plan for an
-implementation step and changes with what that step finds.
+The support policy in part 3 is decided. Parts 1 and 2 are PROPOSED: they are the plan for an implementation step
+and change with what that step finds.
 
 ### 1. A version test matrix
 
@@ -124,13 +128,11 @@ Its own implementation step, planned as the one after the step in work (server-s
 
 ### 3. Support policy
 
-PROPOSED, the owner still decides:
+Decided by the owner on 7 December 2026:
 
-- kube-kmp tests the four newest Kubernetes minors: the three that upstream supports plus one older, because
-  managed clusters lag behind.
-- Below that window it states a best-effort floor, taken from the feature list above. Best effort means
-  "expected", not "tested".
-- A Kubernetes version is dropped only in a minor release of the library, with a note, never in a patch release.
-- From 1.0 on the tested range is part of the compatibility promise.
+- kube-kmp tests the four newest Kubernetes minors.
+- Older versions are best effort down to the floor the feature list above gives: "expected", never promised.
+- A Kubernetes version is dropped only in a minor release of the library.
+- The supported range is part of the 1.0 promise.
 
 Until step 1 is done, read "expected" as "not yet tested".
