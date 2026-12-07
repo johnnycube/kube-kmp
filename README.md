@@ -14,13 +14,13 @@ Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`). Web 
 
 ## Status
 
-Version 0.2.0 is in work and not released yet; the last release is 0.1.3. The library is made for the pock8s app as
-its first consumer. 0.1.1 added pod log streaming; 0.1.3 keeps a login waiting when a callback with another login's
-state reaches the loopback receiver; 0.2.0 adds server-side apply with field managers, dry run on every write, and
-conflicts and validation errors as data, and changes what a delete answers: `deleteCollection` answers with a
-`DeleteCollectionResult`, and `delete` with the object instead of `Pending`. The API is not stable yet: it may
-change in any 0.x release, and `api/` in each module records it. Not published to a Maven repository; consume it as
-an included build.
+Version 0.1.4, made for the pock8s app as its first consumer. 0.1.1 added pod log streaming; 0.1.3 keeps a login
+waiting when a callback with another login's state reaches the loopback receiver; 0.1.4 adds server-side apply with
+field managers, dry run on every write, and conflicts and validation errors as data, lets the app run a step of its
+own before the code of a login is exchanged (`beforeExchange`), and changes what a delete answers:
+`deleteCollection` answers with a `DeleteCollectionResult`, and `delete` with the object instead of `Pending`. The
+API is not stable yet: it may change in any 0.x release, and `api/` in each module records it. Not published to a
+Maven repository; consume it as an included build.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
 `KtorKubeClient` with discovery, informers, pod log streaming and all write paths (create, update, the patch types,

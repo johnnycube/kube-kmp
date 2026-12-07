@@ -23,9 +23,10 @@ the tested window, and nothing is promised for them. Below the floor the state i
 | 0.1.1 | best effort (expected down to the floor below) | expected | expected | expected | expected (1) |
 | 0.1.2 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
 | 0.1.3 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
+| 0.1.4 | best effort (expected down to the floor below) | expected (4) | expected (4) | expected (4) | expected (3, 4) |
 | next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected (3) |
 
-No cell is "tested": no live run has been recorded so far.
+No cell is "tested": no results of a live run have been committed so far.
 
 The four numbered columns are the four newest Kubernetes minors: the window kube-kmp tests, decided by the owner on
 7 December 2026. Older versions are best effort down to the floor the feature list gives: "expected", never
@@ -47,6 +48,10 @@ repository); the workflow warns when a newer one appears.
    `k3d-test`, which answered `v1.37.3+k3s1`. The run is not recorded as "tested" demands: no result per test is
    kept, and the commit that holds this line is later than the one that ran. What the code and its documentation
    say about the wording of the server's answers ("observed on Kubernetes 1.37") comes from that one cluster, a k3s.
+4. 0.1.4 holds the library code of commit 091c555; its release commit changes only the version and the
+   documentation. For 091c555, `compatibility.yml` passed against all four minors of the table on 7 December 2026,
+   run 47893698662 after the push to `main`. Its result files are artifacts of that run and are not committed, so
+   the cells say "expected" until results are committed at a release, see "Plan", part 2.
 
 `ci.yml` sets neither `KUBEKMP_IT_KUBECONFIG` nor `KUBEKMP_IT_DEX_ISSUER`, so the build skips the live tests. The
 workflow `compatibility.yml` runs them against every supported minor, see "The test matrix".
