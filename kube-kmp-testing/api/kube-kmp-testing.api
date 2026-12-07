@@ -53,6 +53,7 @@ public final class io/github/johnnycube/kubekmp/testing/FakeKubeClient : io/gith
 	public fun patch (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun put (Lio/github/johnnycube/kubekmp/core/GroupVersionResource;[Lio/github/johnnycube/kubekmp/core/KubeObject;)V
 	public fun serverVersion (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setDeleteAnswersWithObject (Lio/github/johnnycube/kubekmp/core/GroupVersionResource;Z)V
 	public final fun setDiscoveryIndex (Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;)V
 	public final fun setLogs (Lio/github/johnnycube/kubekmp/core/ObjectRef;Ljava/util/List;Ljava/lang/String;Z)V
 	public static synthetic fun setLogs$default (Lio/github/johnnycube/kubekmp/testing/FakeKubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Ljava/util/List;Ljava/lang/String;ZILjava/lang/Object;)V

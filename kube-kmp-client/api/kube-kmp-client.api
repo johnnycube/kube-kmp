@@ -88,6 +88,36 @@ public final class io/github/johnnycube/kubekmp/client/DefaultDiscoveryCache : i
 	public fun resolve (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public abstract interface class io/github/johnnycube/kubekmp/client/DeleteCollectionResult {
+}
+
+public final class io/github/johnnycube/kubekmp/client/DeleteCollectionResult$Objects : io/github/johnnycube/kubekmp/client/DeleteCollectionResult {
+	public fun <init> (Ljava/util/List;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/util/List;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/DeleteCollectionResult$Objects;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/client/DeleteCollectionResult$Objects;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/DeleteCollectionResult$Objects;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getItems ()Ljava/util/List;
+	public final fun getResourceVersion ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/DeleteCollectionResult$Unlisted : io/github/johnnycube/kubekmp/client/DeleteCollectionResult {
+	public fun <init> ()V
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/KubeStatus;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/core/KubeStatus;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
+	public final fun copy (Lio/github/johnnycube/kubekmp/core/KubeStatus;)Lio/github/johnnycube/kubekmp/client/DeleteCollectionResult$Unlisted;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/client/DeleteCollectionResult$Unlisted;Lio/github/johnnycube/kubekmp/core/KubeStatus;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/DeleteCollectionResult$Unlisted;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getStatus ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/johnnycube/kubekmp/client/DeleteOptions {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/Long;Lio/github/johnnycube/kubekmp/client/PropagationPolicy;Lio/github/johnnycube/kubekmp/client/Preconditions;Z)V
@@ -121,14 +151,15 @@ public final class io/github/johnnycube/kubekmp/client/DeleteResult$Deleted : io
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/github/johnnycube/kubekmp/client/DeleteResult$Pending : io/github/johnnycube/kubekmp/client/DeleteResult {
+public final class io/github/johnnycube/kubekmp/client/DeleteResult$Object : io/github/johnnycube/kubekmp/client/DeleteResult {
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/KubeObject;)V
 	public final fun component1 ()Lio/github/johnnycube/kubekmp/core/KubeObject;
-	public final fun copy (Lio/github/johnnycube/kubekmp/core/KubeObject;)Lio/github/johnnycube/kubekmp/client/DeleteResult$Pending;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/client/DeleteResult$Pending;Lio/github/johnnycube/kubekmp/core/KubeObject;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/DeleteResult$Pending;
+	public final fun copy (Lio/github/johnnycube/kubekmp/core/KubeObject;)Lio/github/johnnycube/kubekmp/client/DeleteResult$Object;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/client/DeleteResult$Object;Lio/github/johnnycube/kubekmp/core/KubeObject;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/DeleteResult$Object;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getObj ()Lio/github/johnnycube/kubekmp/core/KubeObject;
 	public fun hashCode ()I
+	public final fun isTerminating ()Z
 	public fun toString ()Ljava/lang/String;
 }
 

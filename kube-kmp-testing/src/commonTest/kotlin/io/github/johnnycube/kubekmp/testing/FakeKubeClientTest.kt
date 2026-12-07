@@ -64,8 +64,29 @@ class FakeKubeClientTest {
         val stale = assertFailsWith<KubeException.Api> { client.update(pods.obj("a", "shop"), created) }
         assertTrue(stale.isConflict)
         client.update(pods.obj("a", "shop"), patched)
-        assertIs<DeleteResult.Deleted>(client.delete(pods.obj("a", "shop")))
+        assertIs<DeleteResult.Object>(client.delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0)))
         assertTrue(assertFailsWith<KubeException.Api> { client.get(pods.obj("a", "shop")) }.isNotFound)
+    }
+
+    @Test
+    fun whichResourcesAnswerADeleteWithTheObjectCanBeSet() = runTest {
+        val client = FakeKubeClient()
+        val widgets = GroupVersionResource("example.com", "v1", "widgets")
+        val widget = ResourceRef(widgets, namespaced = true).obj("w", "shop")
+        fun seed() = client.put(
+            widgets,
+            KubeObject.parse("""{"apiVersion":"example.com/v1","kind":"Widget","metadata":{"name":"w","namespace":"shop"}}"""),
+        )
+        seed()
+        assertIs<DeleteResult.Deleted>(client.delete(widget))
+        client.setDeleteAnswersWithObject(widgets, true)
+        seed()
+        val answer = assertIs<DeleteResult.Object>(client.delete(widget))
+        assertEquals("w", answer.obj.name)
+        assertTrue(client.objects(widgets).isEmpty())
+        client.setDeleteAnswersWithObject(podsGvr, false)
+        client.put(podsGvr, pod("a"))
+        assertIs<DeleteResult.Deleted>(client.delete(pods.obj("a", "shop")))
     }
 
     @Test
@@ -75,8 +96,8 @@ class FakeKubeClientTest {
         assertFailsWith<KubeException.Api> {
             client.delete(pods.obj("held", "shop"), DeleteOptions(preconditions = Preconditions(uid = "other")))
         }
-        val pending = assertIs<DeleteResult.Pending>(client.delete(pods.obj("held", "shop")))
-        assertTrue(pending.obj.isTerminating)
+        val pending = assertIs<DeleteResult.Object>(client.delete(pods.obj("held", "shop")))
+        assertTrue(pending.isTerminating)
     }
 
     @Test
@@ -168,7 +189,7 @@ class InformerOverFakeClientTest {
         runCurrent()
         assertEquals(listOf("a", "b", "c"), snapshots.last().items.map { it.name })
 
-        client.delete(pods.obj("a", "shop"))
+        client.delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0))
         first.sendError(KubeStatus(code = 410, reason = "Expired"))
         val second = client.awaitWatch()
         runCurrent()

@@ -1,6 +1,7 @@
 package io.github.johnnycube.kubekmp.testing
 
 import io.github.johnnycube.kubekmp.client.CreateOptions
+import io.github.johnnycube.kubekmp.client.DeleteCollectionResult
 import io.github.johnnycube.kubekmp.client.DeleteOptions
 import io.github.johnnycube.kubekmp.client.DeleteResult
 import io.github.johnnycube.kubekmp.client.DiscoveryIndex
@@ -13,6 +14,7 @@ import io.github.johnnycube.kubekmp.client.LogLine
 import io.github.johnnycube.kubekmp.client.LogOptions
 import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.PatchOptions
+import io.github.johnnycube.kubekmp.client.PropagationPolicy
 import io.github.johnnycube.kubekmp.client.RawGet
 import io.github.johnnycube.kubekmp.client.RawResponse
 import io.github.johnnycube.kubekmp.client.RequestSpec
@@ -344,9 +346,18 @@ public object FakeWriteErrors {
  *   the object itself.
  * - Validation: there is none beyond a required name, unless the test sets a rule with [setValidator]; its causes
  *   fail the write, dry run included, with the server's 422.
- * - Delete: preconditions fail with a 409; an object with finalizers gets a deletion timestamp and comes back as
- *   pending; [deleteCollection] returns what it deleted. Propagation policy and grace period are recorded in
- *   [calls], not acted on: nothing here owns dependents or waits.
+ * - Delete answers in the shapes of a Kubernetes 1.37 server, see [DeleteResult]:
+ *   - preconditions fail with a 409;
+ *   - an object with finalizers gets a deletion timestamp, comes back as the object and stays until a write removes
+ *     its last finalizer;
+ *   - a pod comes back as the object with its grace period, and stays, terminating, unless the period is 0: there is
+ *     no kubelet here, so delete it again with `gracePeriodSeconds = 0` to see it go;
+ *   - services and service accounts come back as the object and are gone; [setDeleteAnswersWithObject] sets this for
+ *     other resources;
+ *   - foreground and orphan deletion come back as the object with the finalizer of the policy, and the object is
+ *     gone at once: nothing here owns dependents, so the policy has no other effect;
+ *   - everything else answers with a `Status`;
+ *   - [deleteCollection] deletes every match in this way and lists what it deleted; it never answers without a list.
  * - [list] honours scope, `limit`, `continue` and equality label selectors (`a=b,c!=d`); other selector
  *   forms and field selectors are ignored.
  * - [listTable] returns a table set with [setTable], else a synthesized table of the stored objects.
@@ -372,6 +383,8 @@ public class FakeKubeClient(
     private val objects = LinkedHashMap<GroupVersionResource, LinkedHashMap<ObjectKey, KubeObject>>()
     private val owners = HashMap<GroupVersionResource, HashMap<ObjectKey, FieldOwners>>()
     private val validators = HashMap<GroupVersionResource, (KubeObject) -> List<StatusCause>>()
+    private val objectAnswers =
+        hashSetOf(PODS, GroupVersionResource("", "v1", "services"), GroupVersionResource("", "v1", "serviceaccounts"))
     private val tables = HashMap<CollectionRef, KubeTable>()
     private val raw = HashMap<String, RawResponse>()
     private val failures = HashMap<Verb, ArrayDeque<Throwable>>()
@@ -408,6 +421,16 @@ public class FakeKubeClient(
             store[key] = stamped
             owners.getOrPut(resource) { HashMap() }[key] = FieldOwners().also { it.read(stamped.raw) }
         }
+    }
+
+    /**
+     * Whether a delete of [resource] answers with the object ([DeleteResult.Object]) instead of a `Status`. The
+     * server decides this per resource. On by default for the core `v1` resources seen doing it on Kubernetes 1.37:
+     * `pods`, `services` and `serviceaccounts`. Objects with finalizers and deletes with a foreground or orphan
+     * policy answer with the object whatever is set here.
+     */
+    public fun setDeleteAnswersWithObject(resource: GroupVersionResource, withObject: Boolean) {
+        if (withObject) objectAnswers += resource else objectAnswers -= resource
     }
 
     /**
@@ -615,39 +638,20 @@ public class FakeKubeClient(
                     throw preconditionFailed(kind, target.name, "ResourceVersion", version, current.resourceVersion, "modified")
                 }
             }
-            if (current.finalizers.isNotEmpty()) {
-                val marked = setMetadata(current.raw, "deletionTimestamp", JsonPrimitive("1970-01-01T00:00:00Z"))
-                val terminating = stamp(marked, current, options.dryRun)
-                if (!options.dryRun) store(resource)[target.key] = terminating
-                DeleteResult.Pending(terminating)
-            } else {
-                if (!options.dryRun) {
-                    store(resource).remove(target.key)
-                    owners[resource]?.remove(target.key)
-                }
-                val details =
-                    StatusDetails(
-                        name = target.name,
-                        group = resource.group.takeIf {
-                            it.isNotEmpty()
-                        },
-                        kind = resource.resource,
-                        uid = current.uid,
-                    )
-                DeleteResult.Deleted(KubeStatus(code = 200, status = "Success", details = details))
-            }
+            deleteOne(resource, target.key, current, options)
         }
 
-    override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): KubeList =
+    override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): DeleteCollectionResult =
         call(Verb.DELETE_COLLECTION, KubeRequests.deleteCollection(target, list, options), options) {
             // The client never sends limit or continue with a delete, so every match goes.
-            deletePage(target, list.copy(limit = null, continueToken = null), options)
+            val page = deletePage(target, list.copy(limit = null, continueToken = null), options)
+            DeleteCollectionResult.Objects(page.items, page.resourceVersion)
         }
 
     /**
      * A DELETE on a collection as the API server executes the request it gets: with `limit` or `continue` in the
-     * query it deletes that one page and answers with a continue token. For [FakeApiServer]-like test servers that
-     * stand in front of this fake; [deleteCollection] is what a [KubeClient] does.
+     * query it deletes that one page and answers with a continue token. For test servers that stand in front of
+     * this fake; [deleteCollection] is what a [KubeClient] does.
      */
     internal fun deleteCollectionAsServed(target: CollectionRef, list: ListOptions, options: DeleteOptions): KubeList =
         call(Verb.DELETE_COLLECTION, KubeRequests.deleteCollection(target, list, options), options) { deletePage(target, list, options) }
@@ -655,13 +659,52 @@ public class FakeKubeClient(
     private fun deletePage(target: CollectionRef, list: ListOptions, options: DeleteOptions): KubeList {
         val resource = target.resource.resource
         val page = page(target, list)
+        for (obj in page.items) obj.key?.let { deleteOne(resource, it, obj, options) }
+        return page
+    }
+
+    /** One delete as the server executes it: what stays in the store, and the shape of the answer. */
+    private fun deleteOne(resource: GroupVersionResource, key: ObjectKey, current: KubeObject, options: DeleteOptions): DeleteResult {
+        val policyFinalizer = when (options.propagationPolicy) {
+            PropagationPolicy.FOREGROUND -> FOREGROUND_FINALIZER
+            PropagationPolicy.ORPHAN -> ORPHAN_FINALIZER
+            PropagationPolicy.BACKGROUND, null -> null
+        }
+        val withObject = resource in objectAnswers
+        val terminating = setMetadata(current.raw, "deletionTimestamp", JsonPrimitive(DELETION_TIMESTAMP))
+        // What keeps the object in the store: its own finalizers, or the grace period of a pod.
+        var kept: KubeObject? = null
+        val answer: KubeObject? = when {
+            current.finalizers.isNotEmpty() || policyFinalizer != null -> {
+                val marked = stamp(terminating, current, options.dryRun)
+                if (current.finalizers.isNotEmpty()) kept = marked
+                // The finalizer of the propagation policy is the garbage collector's business, which is done at once
+                // here: it shows in the answer only.
+                val finalizers = (current.finalizers + listOfNotNull(policyFinalizer)).map { JsonPrimitive(it) }
+                if (policyFinalizer == null) marked else KubeObject(setMetadata(marked.raw, "finalizers", JsonArray(finalizers)))
+            }
+            withObject && resource == PODS -> {
+                val grace = options.gracePeriodSeconds ?: current.long("spec", "terminationGracePeriodSeconds") ?: DEFAULT_POD_GRACE
+                val marked = stamp(setMetadata(terminating, "deletionGracePeriodSeconds", JsonPrimitive(grace)), current, options.dryRun)
+                if (grace > 0) kept = marked
+                marked
+            }
+            withObject -> current
+            else -> null
+        }
         if (!options.dryRun) {
-            for (key in page.items.mapNotNull { it.key }) {
-                objects[resource]?.remove(key)
+            val stays = kept
+            if (stays != null) {
+                store(resource)[key] = stays
+            } else {
+                store(resource).remove(key)
                 owners[resource]?.remove(key)
             }
         }
-        return page
+        if (answer != null) return DeleteResult.Object(answer)
+        val details =
+            StatusDetails(name = key.name, group = resource.group.takeIf { it.isNotEmpty() }, kind = resource.resource, uid = current.uid)
+        return DeleteResult.Deleted(KubeStatus(code = 200, status = "Success", details = details))
     }
 
     override suspend fun getRaw(request: RawGet): RawResponse =
@@ -809,8 +852,14 @@ public class FakeKubeClient(
         }
         val stamped = stamp(raw, previous, dryRun)
         if (!dryRun) {
-            store(resource)[key] = stamped
-            owners.getOrPut(resource) { HashMap() }[key] = fields
+            if (stamped.isTerminating && stamped.finalizers.isEmpty()) {
+                // The last finalizer of a deleted object is gone: so is the object, and the write answers with its last state.
+                store(resource).remove(key)
+                owners[resource]?.remove(key)
+            } else {
+                store(resource)[key] = stamped
+                owners.getOrPut(resource) { HashMap() }[key] = fields
+            }
         }
         return stamped
     }
@@ -981,6 +1030,11 @@ public class FakeKubeClient(
         public const val DEFAULT_FIELD_MANAGER: String = "unknown"
         private const val SCALE = "scale"
         private const val STATUS = "status"
+        private const val FOREGROUND_FINALIZER = "foregroundDeletion"
+        private const val ORPHAN_FINALIZER = "orphan"
+        private const val DELETION_TIMESTAMP = "1970-01-01T00:00:00Z"
+        private const val DEFAULT_POD_GRACE = 30L
+        private val PODS = GroupVersionResource("", "v1", "pods")
         private val REPLICAS = listOf("spec", "replicas")
     }
 

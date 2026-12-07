@@ -157,7 +157,7 @@ internal class FakeApiServer(
             }
             "DELETE" -> when (val result = backing.delete(target, deleteOptions(body, query))) {
                 is DeleteResult.Deleted -> json(statusJson(result.status).toString())
-                is DeleteResult.Pending -> json(result.obj.raw.toString())
+                is DeleteResult.Object -> json(result.obj.raw.toString())
             }
             else -> json("""{"kind":"Status","code":405}""", METHOD_NOT_ALLOWED)
         }

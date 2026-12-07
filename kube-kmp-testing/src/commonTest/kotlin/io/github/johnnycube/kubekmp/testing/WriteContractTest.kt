@@ -2,6 +2,7 @@ package io.github.johnnycube.kubekmp.testing
 
 import io.github.johnnycube.kubekmp.client.ApplyOptions
 import io.github.johnnycube.kubekmp.client.CreateOptions
+import io.github.johnnycube.kubekmp.client.DeleteCollectionResult
 import io.github.johnnycube.kubekmp.client.DeleteOptions
 import io.github.johnnycube.kubekmp.client.DeleteResult
 import io.github.johnnycube.kubekmp.client.KtorKubeClient
@@ -19,6 +20,7 @@ import io.github.johnnycube.kubekmp.core.FieldManagerConflict
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
+import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.StatusCause
@@ -30,6 +32,7 @@ import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.TlsConfig
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
@@ -40,12 +43,27 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
+import kotlin.time.Duration.Companion.milliseconds
 
 private val configMapsGvr = GroupVersionResource("", "v1", "configmaps")
 private val configMaps = ResourceRef(configMapsGvr, namespaced = true)
 private val deploymentsGvr = GroupVersionResource("apps", "v1", "deployments")
 private val deployments = ResourceRef(deploymentsGvr, namespaced = true)
+private val services = ResourceRef(GroupVersionResource("", "v1", "services"), namespaced = true)
+private val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
 private val settings = configMaps.obj("settings", "shop")
+private const val IMAGE = "registry.k8s.io/pause:3.10"
+private const val GONE_ATTEMPTS = 100
+private val GONE_PAUSE = 200.milliseconds
+
+private fun service(name: String): KubeObject = KubeObject.parse(
+    """{"apiVersion":"v1","kind":"Service","metadata":{"name":"$name","namespace":"shop"},"spec":{"ports":[{"port":80}],"selector":{"app":"$name"}}}""",
+)
+
+private fun pod(name: String): KubeObject = KubeObject.parse(
+    """{"apiVersion":"v1","kind":"Pod","metadata":{"name":"$name","namespace":"shop"},"spec":{"containers":[{"name":"c","image":"$IMAGE"}]}}""",
+)
 private val web = deployments.obj("web", "shop")
 
 private fun configMap(data: String, name: String = "settings", metadata: String = ""): KubeObject =
@@ -222,7 +240,7 @@ abstract class WriteContract {
         val deleted = assertIs<DeleteResult.Deleted>(client.delete(settings, DeleteOptions(dryRun = true)))
         assertEquals(live.uid, deleted.status.details?.uid)
         val wouldGo = client.deleteCollection(configMaps.inNamespace("shop"), options = DeleteOptions(dryRun = true))
-        assertEquals(listOf("settings"), wouldGo.items.map { it.name })
+        assertEquals(listOf("settings"), assertIs<DeleteCollectionResult.Objects>(wouldGo).items.map { it.name })
 
         val after = client.get(settings)
         assertEquals(version, after.resourceVersion)
@@ -423,7 +441,7 @@ abstract class WriteContract {
 
         val options = DeleteOptions(
             gracePeriodSeconds = 0,
-            propagationPolicy = PropagationPolicy.FOREGROUND,
+            propagationPolicy = PropagationPolicy.BACKGROUND,
             preconditions = Preconditions(uid = created.uid, resourceVersion = created.resourceVersion),
         )
         val deleted = assertIs<DeleteResult.Deleted>(client.delete(settings, options))
@@ -433,16 +451,101 @@ abstract class WriteContract {
         assertEquals(Verb.DELETE, call.verb)
         assertEquals(options, call.options)
         assertEquals(
-            """{"kind":"DeleteOptions","apiVersion":"v1","gracePeriodSeconds":0,"propagationPolicy":"Foreground",""" +
+            """{"kind":"DeleteOptions","apiVersion":"v1","gracePeriodSeconds":0,"propagationPolicy":"Background",""" +
                 """"preconditions":{"uid":"${created.uid}","resourceVersion":"${created.resourceVersion}"}}""",
             call.body,
         )
-        val bulk = DeleteOptions(gracePeriodSeconds = 5, propagationPolicy = PropagationPolicy.ORPHAN)
-        val gone = client.deleteCollection(configMaps.inNamespace("shop"), ListOptions(labelSelector = "tmp=1", limit = null), bulk)
+        val selected = ListOptions(labelSelector = "tmp=1", limit = null)
+        val bulk = DeleteOptions(gracePeriodSeconds = 5, propagationPolicy = PropagationPolicy.BACKGROUND)
+        val gone = assertIs<DeleteCollectionResult.Objects>(client.deleteCollection(configMaps.inNamespace("shop"), selected, bulk))
         assertEquals(listOf("tmp-1", "tmp-2"), gone.items.map { it.name })
         assertEquals(bulk, backing.calls.last().options)
         assertEquals("/api/v1/namespaces/shop/configmaps?labelSelector=tmp%3D1", backing.calls.last().path)
         assertTrue(backing.objects(configMapsGvr).isEmpty())
+        // Nothing matches any more: still a list, an empty one. That is not the same as an answer without a list.
+        val nothing = client.deleteCollection(configMaps.inNamespace("shop"), selected, bulk)
+        assertEquals(emptyList(), assertIs<DeleteCollectionResult.Objects>(nothing).items)
+    }
+
+    @Test
+    fun aDeleteAnswersWithAStatusOrWithTheObject() = runTest {
+        val backing = FakeKubeClient()
+        val client = connect(backing)
+        val background = DeleteOptions(propagationPolicy = PropagationPolicy.BACKGROUND)
+        // A ConfigMap: a Status, and the object is gone.
+        client.create(configMaps.inNamespace("shop"), configMap("{}"))
+        assertIs<DeleteResult.Deleted>(client.delete(settings, background))
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(settings) }.isNotFound)
+
+        // A Service: the object as it was, and it is gone all the same.
+        val service = services.obj("web", "shop")
+        client.create(services.inNamespace("shop"), service("web"))
+        val wouldGo = assertIs<DeleteResult.Object>(client.delete(service, background.copy(dryRun = true)))
+        assertEquals("web", wouldGo.obj.name)
+        assertEquals("web", client.get(service).name)
+        val gone = assertIs<DeleteResult.Object>(client.delete(service, background))
+        assertEquals("Service", gone.obj.kind)
+        assertNull(gone.obj.deletionTimestamp)
+        assertFalse(gone.isTerminating)
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(service) }.isNotFound)
+
+        // A Pod: the object with a deletion timestamp. With a grace period it would terminate; with none it is gone.
+        val pod = pods.obj("once", "shop")
+        client.create(pods.inNamespace("shop"), pod("once"))
+        val graceful = assertIs<DeleteResult.Object>(client.delete(pod, background.copy(gracePeriodSeconds = 30, dryRun = true)))
+        assertEquals(30L, graceful.obj.long("metadata", "deletionGracePeriodSeconds"))
+        assertTrue(graceful.isTerminating)
+        val killed = assertIs<DeleteResult.Object>(client.delete(pod, background.copy(gracePeriodSeconds = 0)))
+        assertTrue(killed.obj.deletionTimestamp != null)
+        assertEquals(0L, killed.obj.long("metadata", "deletionGracePeriodSeconds"))
+        assertFalse(killed.isTerminating)
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(pod) }.isNotFound)
+
+        // Foreground and orphan deletion: the object with the finalizer of the policy.
+        client.create(configMaps.inNamespace("shop"), configMap("{}"))
+        val foreground =
+            assertIs<DeleteResult.Object>(client.delete(settings, DeleteOptions(propagationPolicy = PropagationPolicy.FOREGROUND)))
+        assertEquals(listOf("foregroundDeletion"), foreground.obj.finalizers)
+        assertTrue(foreground.isTerminating)
+        awaitGone(client, settings)
+        client.create(configMaps.inNamespace("shop"), configMap("{}"))
+        val orphan = assertIs<DeleteResult.Object>(client.delete(settings, DeleteOptions(propagationPolicy = PropagationPolicy.ORPHAN)))
+        assertEquals(listOf("orphan"), orphan.obj.finalizers)
+        awaitGone(client, settings)
+    }
+
+    @Test
+    fun anObjectWithFinalizersStaysUntilTheyAreRemoved() = runTest {
+        val backing = FakeKubeClient()
+        val client = connect(backing)
+        val held = configMaps.obj("held", "shop")
+        client.create(configMaps.inNamespace("shop"), configMap("{}", name = "held", metadata = ""","finalizers":["kube-kmp.test/hold"]"""))
+        try {
+            val answer = assertIs<DeleteResult.Object>(client.delete(held, DeleteOptions(propagationPolicy = PropagationPolicy.BACKGROUND)))
+            assertEquals(listOf("kube-kmp.test/hold"), answer.obj.finalizers)
+            assertTrue(answer.isTerminating)
+            val terminating = client.get(held)
+            assertTrue(terminating.isTerminating)
+            assertEquals(answer.obj.deletionTimestamp, terminating.deletionTimestamp)
+        } finally {
+            // Whoever owns the finalizer removes it; the object goes with it.
+            client.patch(held, Patch.Merge("""{"metadata":{"finalizers":null}}"""))
+        }
+        awaitGone(client, held)
+    }
+
+    /** Waits until [target] is gone: a server needs a moment for what its garbage collector does. */
+    private suspend fun awaitGone(client: KubeClient, target: ObjectRef) {
+        repeat(GONE_ATTEMPTS) {
+            try {
+                client.get(target)
+            } catch (e: KubeException.Api) {
+                if (e.isNotFound) return
+                throw e
+            }
+            delay(GONE_PAUSE)
+        }
+        fail("${target.name} is still there")
     }
 
     @Test
@@ -456,11 +559,10 @@ abstract class WriteContract {
         // A page size belongs to lists. A server that got one with a delete would delete that page and stop.
         val paged = ListOptions(labelSelector = "tmp=1", limit = 1)
         val preview = client.deleteCollection(configMaps.inNamespace("shop"), paged, DeleteOptions(dryRun = true))
-        assertEquals(listOf("tmp-1", "tmp-2", "tmp-3"), preview.items.map { it.name })
+        assertEquals(listOf("tmp-1", "tmp-2", "tmp-3"), assertIs<DeleteCollectionResult.Objects>(preview).items.map { it.name })
         assertEquals(4, backing.objects(configMapsGvr).size)
-        val gone = client.deleteCollection(configMaps.inNamespace("shop"), paged)
+        val gone = assertIs<DeleteCollectionResult.Objects>(client.deleteCollection(configMaps.inNamespace("shop"), paged))
         assertEquals(listOf("tmp-1", "tmp-2", "tmp-3"), gone.items.map { it.name })
-        assertNull(gone.continueToken)
         assertEquals(listOf("keep"), backing.objects(configMapsGvr).map { it.name })
     }
 
@@ -532,7 +634,7 @@ class FakeWriteContractTest : WriteContract() {
 /** The write contract against the Ktor client over HTTP, with the fake as the API server. */
 class KtorWriteContractTest : WriteContract() {
     override fun TestScope.connect(backing: FakeKubeClient): KubeClient {
-        val server = FakeApiServer(backing, this, namespacedResources = setOf("configmaps", "deployments"))
+        val server = FakeApiServer(backing, this, namespacedResources = setOf("configmaps", "deployments", "services", "pods"))
         val connection =
             ClusterConnection(ServerEndpoint.parse("https://kube.example"), TlsConfig(), StaticTokenCredentialSource(Secret("token")))
         return KtorKubeClient(connection, server.engine, KubeClientConfig(), Random(1))

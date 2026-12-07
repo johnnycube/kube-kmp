@@ -110,7 +110,7 @@ class KtorKubeClientTest {
         val gone = client.delete(pods.obj("a", "shop"), DeleteOptions(propagationPolicy = PropagationPolicy.FOREGROUND))
         assertIs<DeleteResult.Deleted>(gone)
         assertEquals(200, gone.status.code)
-        assertIs<DeleteResult.Pending>(client.delete(pods.obj("b", "shop")))
+        assertIs<DeleteResult.Object>(client.delete(pods.obj("b", "shop")))
         client.deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1", limit = null))
         assertEquals("DELETE", api.seen[0].method)
         assertTrue(api.seen[0].body.orEmpty().contains("Foreground"))

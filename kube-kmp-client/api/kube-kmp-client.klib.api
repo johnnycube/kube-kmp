@@ -107,7 +107,7 @@ abstract interface io.github.johnnycube.kubekmp.client/KubeClient : kotlin/AutoC
     abstract fun watchTable(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions = ..., io.github.johnnycube.kubekmp.client/TableOptions = ...): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.core/TableWatchEvent> // io.github.johnnycube.kubekmp.client/KubeClient.watchTable|watchTable(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions;io.github.johnnycube.kubekmp.client.TableOptions){}[0]
     abstract suspend fun create(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/CreateOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/KubeClient.create|create(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.CreateOptions){}[0]
     abstract suspend fun delete(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/DeleteOptions = ...): io.github.johnnycube.kubekmp.client/DeleteResult // io.github.johnnycube.kubekmp.client/KubeClient.delete|delete(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
-    abstract suspend fun deleteCollection(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions = ..., io.github.johnnycube.kubekmp.client/DeleteOptions = ...): io.github.johnnycube.kubekmp.client/KubeList // io.github.johnnycube.kubekmp.client/KubeClient.deleteCollection|deleteCollection(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
+    abstract suspend fun deleteCollection(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions = ..., io.github.johnnycube.kubekmp.client/DeleteOptions = ...): io.github.johnnycube.kubekmp.client/DeleteCollectionResult // io.github.johnnycube.kubekmp.client/KubeClient.deleteCollection|deleteCollection(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
     abstract suspend fun discovery(): io.github.johnnycube.kubekmp.client/DiscoveryIndex // io.github.johnnycube.kubekmp.client/KubeClient.discovery|discovery(){}[0]
     abstract suspend fun get(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/GetOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/KubeClient.get|get(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.GetOptions){}[0]
     abstract suspend fun getRaw(io.github.johnnycube.kubekmp.client/RawGet): io.github.johnnycube.kubekmp.client/RawResponse // io.github.johnnycube.kubekmp.client/KubeClient.getRaw|getRaw(io.github.johnnycube.kubekmp.client.RawGet){}[0]
@@ -187,6 +187,37 @@ sealed interface io.github.johnnycube.kubekmp.client.informer/InformerState { //
     }
 }
 
+sealed interface io.github.johnnycube.kubekmp.client/DeleteCollectionResult { // io.github.johnnycube.kubekmp.client/DeleteCollectionResult|null[0]
+    final class Objects : io.github.johnnycube.kubekmp.client/DeleteCollectionResult { // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects|null[0]
+        constructor <init>(kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeObject>, kotlin/String? = ...) // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.<init>|<init>(kotlin.collections.List<io.github.johnnycube.kubekmp.core.KubeObject>;kotlin.String?){}[0]
+
+        final val items // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.items|{}items[0]
+            final fun <get-items>(): kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeObject> // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.items.<get-items>|<get-items>(){}[0]
+        final val resourceVersion // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.resourceVersion|{}resourceVersion[0]
+            final fun <get-resourceVersion>(): kotlin/String? // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.resourceVersion.<get-resourceVersion>|<get-resourceVersion>(){}[0]
+
+        final fun component1(): kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeObject> // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.component1|component1(){}[0]
+        final fun component2(): kotlin/String? // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.component2|component2(){}[0]
+        final fun copy(kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeObject> = ..., kotlin/String? = ...): io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.copy|copy(kotlin.collections.List<io.github.johnnycube.kubekmp.core.KubeObject>;kotlin.String?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Objects.toString|toString(){}[0]
+    }
+
+    final class Unlisted : io.github.johnnycube.kubekmp.client/DeleteCollectionResult { // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Unlisted|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/KubeStatus? = ...) // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Unlisted.<init>|<init>(io.github.johnnycube.kubekmp.core.KubeStatus?){}[0]
+
+        final val status // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Unlisted.status|{}status[0]
+            final fun <get-status>(): io.github.johnnycube.kubekmp.core/KubeStatus? // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Unlisted.status.<get-status>|<get-status>(){}[0]
+
+        final fun component1(): io.github.johnnycube.kubekmp.core/KubeStatus? // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Unlisted.component1|component1(){}[0]
+        final fun copy(io.github.johnnycube.kubekmp.core/KubeStatus? = ...): io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Unlisted // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Unlisted.copy|copy(io.github.johnnycube.kubekmp.core.KubeStatus?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Unlisted.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Unlisted.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/DeleteCollectionResult.Unlisted.toString|toString(){}[0]
+    }
+}
+
 sealed interface io.github.johnnycube.kubekmp.client/DeleteResult { // io.github.johnnycube.kubekmp.client/DeleteResult|null[0]
     final class Deleted : io.github.johnnycube.kubekmp.client/DeleteResult { // io.github.johnnycube.kubekmp.client/DeleteResult.Deleted|null[0]
         constructor <init>(io.github.johnnycube.kubekmp.core/KubeStatus) // io.github.johnnycube.kubekmp.client/DeleteResult.Deleted.<init>|<init>(io.github.johnnycube.kubekmp.core.KubeStatus){}[0]
@@ -201,17 +232,19 @@ sealed interface io.github.johnnycube.kubekmp.client/DeleteResult { // io.github
         final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/DeleteResult.Deleted.toString|toString(){}[0]
     }
 
-    final class Pending : io.github.johnnycube.kubekmp.client/DeleteResult { // io.github.johnnycube.kubekmp.client/DeleteResult.Pending|null[0]
-        constructor <init>(io.github.johnnycube.kubekmp.core/KubeObject) // io.github.johnnycube.kubekmp.client/DeleteResult.Pending.<init>|<init>(io.github.johnnycube.kubekmp.core.KubeObject){}[0]
+    final class Object : io.github.johnnycube.kubekmp.client/DeleteResult { // io.github.johnnycube.kubekmp.client/DeleteResult.Object|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/KubeObject) // io.github.johnnycube.kubekmp.client/DeleteResult.Object.<init>|<init>(io.github.johnnycube.kubekmp.core.KubeObject){}[0]
 
-        final val obj // io.github.johnnycube.kubekmp.client/DeleteResult.Pending.obj|{}obj[0]
-            final fun <get-obj>(): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/DeleteResult.Pending.obj.<get-obj>|<get-obj>(){}[0]
+        final val isTerminating // io.github.johnnycube.kubekmp.client/DeleteResult.Object.isTerminating|{}isTerminating[0]
+            final fun <get-isTerminating>(): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DeleteResult.Object.isTerminating.<get-isTerminating>|<get-isTerminating>(){}[0]
+        final val obj // io.github.johnnycube.kubekmp.client/DeleteResult.Object.obj|{}obj[0]
+            final fun <get-obj>(): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/DeleteResult.Object.obj.<get-obj>|<get-obj>(){}[0]
 
-        final fun component1(): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/DeleteResult.Pending.component1|component1(){}[0]
-        final fun copy(io.github.johnnycube.kubekmp.core/KubeObject = ...): io.github.johnnycube.kubekmp.client/DeleteResult.Pending // io.github.johnnycube.kubekmp.client/DeleteResult.Pending.copy|copy(io.github.johnnycube.kubekmp.core.KubeObject){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DeleteResult.Pending.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/DeleteResult.Pending.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/DeleteResult.Pending.toString|toString(){}[0]
+        final fun component1(): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/DeleteResult.Object.component1|component1(){}[0]
+        final fun copy(io.github.johnnycube.kubekmp.core/KubeObject = ...): io.github.johnnycube.kubekmp.client/DeleteResult.Object // io.github.johnnycube.kubekmp.client/DeleteResult.Object.copy|copy(io.github.johnnycube.kubekmp.core.KubeObject){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DeleteResult.Object.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/DeleteResult.Object.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/DeleteResult.Object.toString|toString(){}[0]
     }
 }
 
@@ -793,7 +826,7 @@ final class io.github.johnnycube.kubekmp.client/KtorKubeClient : io.github.johnn
     final fun watchTable(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions, io.github.johnnycube.kubekmp.client/TableOptions): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.core/TableWatchEvent> // io.github.johnnycube.kubekmp.client/KtorKubeClient.watchTable|watchTable(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions;io.github.johnnycube.kubekmp.client.TableOptions){}[0]
     final suspend fun create(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/CreateOptions): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/KtorKubeClient.create|create(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.CreateOptions){}[0]
     final suspend fun delete(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/DeleteOptions): io.github.johnnycube.kubekmp.client/DeleteResult // io.github.johnnycube.kubekmp.client/KtorKubeClient.delete|delete(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
-    final suspend fun deleteCollection(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions, io.github.johnnycube.kubekmp.client/DeleteOptions): io.github.johnnycube.kubekmp.client/KubeList // io.github.johnnycube.kubekmp.client/KtorKubeClient.deleteCollection|deleteCollection(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
+    final suspend fun deleteCollection(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions, io.github.johnnycube.kubekmp.client/DeleteOptions): io.github.johnnycube.kubekmp.client/DeleteCollectionResult // io.github.johnnycube.kubekmp.client/KtorKubeClient.deleteCollection|deleteCollection(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
     final suspend fun discovery(): io.github.johnnycube.kubekmp.client/DiscoveryIndex // io.github.johnnycube.kubekmp.client/KtorKubeClient.discovery|discovery(){}[0]
     final suspend fun get(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/GetOptions): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/KtorKubeClient.get|get(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.GetOptions){}[0]
     final suspend fun getRaw(io.github.johnnycube.kubekmp.client/RawGet): io.github.johnnycube.kubekmp.client/RawResponse // io.github.johnnycube.kubekmp.client/KtorKubeClient.getRaw|getRaw(io.github.johnnycube.kubekmp.client.RawGet){}[0]

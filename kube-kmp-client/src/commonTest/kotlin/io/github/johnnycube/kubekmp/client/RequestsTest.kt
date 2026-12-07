@@ -197,7 +197,47 @@ class ResponsesTest {
             """{"kind":"Pod","metadata":{"name":"a","deletionTimestamp":"2026-12-05T10:00:00Z","finalizers":["x"]}}""",
             limits,
         )
-        assertTrue(assertIs<DeleteResult.Pending>(pending).obj.isTerminating)
+        assertTrue(assertIs<DeleteResult.Object>(pending).isTerminating)
+    }
+
+    @Test
+    fun aDeleteAnsweredWithTheObjectSaysWhetherTheObjectIsStillThere() {
+        // The answers of a 1.37 server, shortened to their metadata.
+        fun answer(kind: String, metadata: String) =
+            assertIs<DeleteResult.Object>(
+                KubeResponses.delete(200, """{"apiVersion":"v1","kind":"$kind","metadata":{"name":"a"$metadata}}""", limits),
+            )
+        // Gone: a Service comes back as it was; a Pod deleted with grace period 0 carries a timestamp but nothing to wait for.
+        assertFalse(answer("Service", "").isTerminating)
+        assertFalse(answer("ServiceAccount", "").isTerminating)
+        assertFalse(answer("Pod", ""","deletionTimestamp":"2026-12-07T09:38:43Z","deletionGracePeriodSeconds":0""").isTerminating)
+        // Still there: a grace period to wait for, or finalizers (pvc-protection, foregroundDeletion, a Job's orphan).
+        assertTrue(answer("Pod", ""","deletionTimestamp":"2026-12-07T09:39:13Z","deletionGracePeriodSeconds":30""").isTerminating)
+        val protected = ""","deletionTimestamp":"2026-12-07T09:38:43Z","finalizers":["kubernetes.io/pvc-protection"]"""
+        assertTrue(answer("PersistentVolumeClaim", protected).isTerminating)
+        assertTrue(answer("Job", ""","deletionTimestamp":"2026-12-07T09:38:46Z","finalizers":["orphan"]""").isTerminating)
+        // Finalizers without a deletion timestamp are an object nobody deleted.
+        assertFalse(answer("ConfigMap", ""","finalizers":["x/y"]""").isTerminating)
+    }
+
+    @Test
+    fun aDeleteCollectionAnswerIsTheListOrSaysThatThereIsNone() {
+        val listed =
+            assertIs<DeleteCollectionResult.Objects>(KubeResponses.deletedCollection(200, podList("12", "ignored", "a", "b"), limits))
+        assertEquals(listOf("a", "b"), listed.items.map { it.name })
+        assertEquals("12", listed.resourceVersion)
+        // Nothing matched: the server still answers with a list, an empty one.
+        val nothing = """{"kind":"ConfigMapList","apiVersion":"v1","metadata":{"resourceVersion":"41202"},"items":[]}"""
+        assertEquals(DeleteCollectionResult.Objects(emptyList(), "41202"), KubeResponses.deletedCollection(200, nothing, limits))
+        // No list: what was deleted is not known, and that is not the same as nothing.
+        val status = assertIs<DeleteCollectionResult.Unlisted>(
+            KubeResponses.deletedCollection(200, """{"kind":"Status","apiVersion":"v1","status":"Success"}""", limits),
+        )
+        assertEquals("Success", status.status?.status)
+        assertEquals(200, status.status?.code)
+        assertEquals(DeleteCollectionResult.Unlisted(), KubeResponses.deletedCollection(200, "", limits))
+        assertEquals(DeleteCollectionResult.Unlisted(), KubeResponses.deletedCollection(200, """{"kind":"Something"}""", limits))
+        assertFailsWith<KubeException.Decode> { KubeResponses.deletedCollection(200, "not json", limits) }
     }
 
     @Test

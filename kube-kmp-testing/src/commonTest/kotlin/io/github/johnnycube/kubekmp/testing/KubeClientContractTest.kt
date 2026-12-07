@@ -1,5 +1,6 @@
 package io.github.johnnycube.kubekmp.testing
 
+import io.github.johnnycube.kubekmp.client.DeleteCollectionResult
 import io.github.johnnycube.kubekmp.client.DeleteOptions
 import io.github.johnnycube.kubekmp.client.DeleteResult
 import io.github.johnnycube.kubekmp.client.KtorKubeClient
@@ -96,7 +97,12 @@ abstract class KubeClientContract {
         val updated = client.update(pods.obj("a", "shop"), patched)
         assertTrue(updated.resourceVersion != patched.resourceVersion)
 
-        assertIs<DeleteResult.Deleted>(client.delete(pods.obj("a", "shop")))
+        // A pod waits for its grace period, as on a server, and goes at once without one. Both answers are the pod.
+        assertTrue(assertIs<DeleteResult.Object>(client.delete(pods.obj("a", "shop"))).isTerminating)
+        assertTrue(client.get(pods.obj("a", "shop")).isTerminating)
+        assertFalse(
+            assertIs<DeleteResult.Object>(client.delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0))).isTerminating,
+        )
         assertTrue(assertFailsWith<KubeException.Api> { client.get(pods.obj("a", "shop")) }.isNotFound)
     }
 
@@ -119,8 +125,9 @@ abstract class KubeClientContract {
             client.delete(pods.obj("held", "shop"), DeleteOptions(preconditions = Preconditions(uid = "other")))
         }
         assertEquals(409, conflict.code)
-        val pending = assertIs<DeleteResult.Pending>(client.delete(pods.obj("held", "shop")))
-        assertTrue(pending.obj.isTerminating)
+        val pending = assertIs<DeleteResult.Object>(client.delete(pods.obj("held", "shop")))
+        assertTrue(pending.isTerminating)
+        assertTrue(client.get(pods.obj("held", "shop")).isTerminating)
     }
 
     @Test
@@ -145,7 +152,9 @@ abstract class KubeClientContract {
         val backing = FakeKubeClient()
         backing.put(podsGvr, pod("a", labels = """{"tmp":"1"}"""), pod("b"))
         val client = connect(backing)
-        client.deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1", limit = null))
+        val selected = ListOptions(labelSelector = "tmp=1", limit = null)
+        val gone = client.deleteCollection(pods.inNamespace("shop"), selected, DeleteOptions(gracePeriodSeconds = 0))
+        assertEquals(listOf("a"), assertIs<DeleteCollectionResult.Objects>(gone).items.map { it.name })
         assertEquals(listOf("b"), backing.objects(podsGvr).map { it.name })
     }
 
@@ -231,7 +240,7 @@ abstract class KubeClientContract {
         runCurrent()
         assertEquals(listOf("a", "b", "c"), snapshots.last().items.map { it.name })
 
-        backing.delete(pods.obj("a", "shop"))
+        backing.delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0))
         first.sendError(KubeStatus(code = 410, reason = "Expired"))
         val second = backing.awaitWatch()
         runCurrent()

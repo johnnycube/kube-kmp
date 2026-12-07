@@ -275,7 +275,7 @@ class LiveApplyTest {
             ListOptions(labelSelector = "tmp=1", limit = null),
             DeleteOptions(dryRun = true),
         )
-        assertEquals(listOf("settings"), wouldGo.items.map { it.name })
+        assertEquals(listOf("settings"), assertIs<DeleteCollectionResult.Objects>(wouldGo).items.map { it.name })
 
         val after = client.get(settings)
         assertEquals(live.resourceVersion, after.resourceVersion)
@@ -411,8 +411,16 @@ class LiveApplyTest {
         val exact = DeleteOptions(preconditions = Preconditions(created.uid, created.resourceVersion), gracePeriodSeconds = 0)
         assertEquals(created.uid, assertIs<DeleteResult.Deleted>(client.delete(settings, exact)).status.details?.uid)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(settings) }.isNotFound)
-        val gone = client.deleteCollection(configMaps.inNamespace(namespace), ListOptions(labelSelector = "tmp=1", limit = null))
+        // A page size never reaches the server: every match goes, although the options ask for pages of one.
+        val paged = ListOptions(labelSelector = "tmp=1", limit = 1)
+        val gone = assertIs<DeleteCollectionResult.Objects>(client.deleteCollection(configMaps.inNamespace(namespace), paged))
         assertEquals(listOf("tmp-1", "tmp-2"), gone.items.map { it.name })
+        assertTrue(client.list(configMaps.inNamespace(namespace), ListOptions(labelSelector = "tmp=1")).items.isEmpty())
+        // Nothing matches: the server still answers with a list.
+        assertEquals(
+            emptyList(),
+            assertIs<DeleteCollectionResult.Objects>(client.deleteCollection(configMaps.inNamespace(namespace), paged)).items,
+        )
 
         // A grace period: the pod comes back, terminating, with the period the delete asked for.
         val pod = obj(
@@ -422,19 +430,23 @@ class LiveApplyTest {
         client.create(pods.inNamespace(namespace), pod)
         val podRef = pods.obj("graceful", namespace)
         eventually { client.get(podRef).takeIf { it.string("spec", "nodeName") != null } }
-        val preview = assertIs<DeleteResult.Pending>(client.delete(podRef, DeleteOptions(gracePeriodSeconds = 20, dryRun = true)))
+        val preview = assertIs<DeleteResult.Object>(client.delete(podRef, DeleteOptions(gracePeriodSeconds = 20, dryRun = true)))
         assertEquals(20L, preview.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertNull(client.get(podRef).deletionTimestamp, "the dry run did not start the deletion")
-        val terminating = assertIs<DeleteResult.Pending>(client.delete(podRef, DeleteOptions(gracePeriodSeconds = 20)))
-        assertTrue(terminating.obj.isTerminating)
+        val terminating = assertIs<DeleteResult.Object>(client.delete(podRef, DeleteOptions(gracePeriodSeconds = 20)))
+        assertTrue(terminating.isTerminating)
         assertEquals(20L, terminating.obj.long("metadata", "deletionGracePeriodSeconds"))
-        client.delete(podRef, DeleteOptions(gracePeriodSeconds = 0))
+        assertTrue(client.get(podRef).isTerminating)
+        // Without a grace period the answer is the pod again, and this time it is gone.
+        val killed = assertIs<DeleteResult.Object>(client.delete(podRef, DeleteOptions(gracePeriodSeconds = 0)))
+        assertFalse(killed.isTerminating)
+        assertTrue(assertFailsWith<KubeException.Api> { client.get(podRef) }.isNotFound)
 
         // Propagation: foreground keeps the owner until its dependents are gone, orphan leaves them behind.
         client.serverSideApply(web, deployment(1), ApplyOptions(MANAGER))
         eventually { client.list(replicaSets.inNamespace(namespace), ListOptions(labelSelector = "app=web")).items.firstOrNull() }
         val foreground =
-            assertIs<DeleteResult.Pending>(
+            assertIs<DeleteResult.Object>(
                 client.delete(web, DeleteOptions(propagationPolicy = PropagationPolicy.FOREGROUND, dryRun = true)),
             )
         assertEquals(listOf("foregroundDeletion"), foreground.obj.finalizers)

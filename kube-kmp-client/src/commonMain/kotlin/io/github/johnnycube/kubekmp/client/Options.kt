@@ -328,13 +328,15 @@ public data class Preconditions(
 /** Options of delete and delete collection. Sent as a `DeleteOptions` body. */
 public data class DeleteOptions(
     /**
-     * Grace period in seconds; 0 deletes immediately. Null uses the object's default, 30 seconds for a pod. An
-     * object that waits for its grace period comes back as [DeleteResult.Pending].
+     * Grace period in seconds; 0 deletes immediately. Null uses the object's default, 30 seconds for a pod. A pod
+     * comes back as [DeleteResult.Object] whatever the grace period is, see there.
      */
     val gracePeriodSeconds: Long? = null,
     /**
-     * What happens to dependents, the objects whose owner reference names the deleted one. Null uses the
-     * resource's default, which is background for the built-in workloads.
+     * What happens to dependents, the objects whose owner reference names the deleted one. Null leaves it to the
+     * resource's default, and that is not the same everywhere: a `batch/v1` Job deleted without a policy keeps its
+     * pods, orphaned (observed on Kubernetes 1.37; the server says so in a warning header, which this client does not
+     * surface). Always pass a policy, as kubectl does with [PropagationPolicy.BACKGROUND].
      */
     val propagationPolicy: PropagationPolicy? = null,
     /** Preconditions. */

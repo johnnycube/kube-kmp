@@ -112,19 +112,59 @@ public sealed interface Patch {
 }
 
 /**
- * The answer to a delete. A dry run answers in the same two shapes as the delete it stands for, and changes
- * nothing.
+ * The answer to a delete. Which of the two shapes arrives depends on the resource and on the options, not on
+ * whether the object is gone. A dry run answers in the shape of the delete it stands for, and changes nothing.
  */
 public sealed interface DeleteResult {
-    /** The object is gone. [status] is the server's `Status`; its details name the object and its uid. */
+    /** The server answered with a `Status`: the object is gone. The details of [status] name the object and its uid. */
     public data class Deleted(val status: KubeStatus) : DeleteResult
 
     /**
-     * The server returned the object: deletion has started but waits for finalizers, a grace period or
-     * foreground deletion of dependents. `metadata.deletionTimestamp` is set, and for foreground deletion the
-     * `foregroundDeletion` finalizer.
+     * The server answered with the object. That alone does not say whether it still exists. Observed on Kubernetes
+     * 1.37:
+     *
+     * - A Service or a ServiceAccount comes back as it was, without `metadata.deletionTimestamp`, and is gone.
+     * - A Pod comes back with `deletionTimestamp` and `deletionGracePeriodSeconds`. With a grace period of 0 it is
+     *   gone; otherwise it is terminating until the kubelet is done.
+     * - An object with finalizers comes back with `deletionTimestamp` and its `finalizers`, and stays until they are
+     *   removed. Foreground and orphan deletion work through such finalizers (`foregroundDeletion`, `orphan`), also
+     *   the orphaning a Job gets when no propagation policy is given.
+     *
+     * [isTerminating] reads these signs. The object's fate after the answer is only known from a watch, or from a
+     * `get` that ends in a 404.
      */
-    public data class Pending(val obj: KubeObject) : DeleteResult
+    public data class Object(val obj: KubeObject) : DeleteResult {
+        /**
+         * True when the answer shows an object that was still stored when the server answered: it has a
+         * `deletionTimestamp`, and finalizers or a grace period above zero to wait for. False for an object that is
+         * gone already. Pure: it reads [obj], it does not ask the server.
+         */
+        public val isTerminating: Boolean
+            get() = obj.deletionTimestamp != null &&
+                (obj.finalizers.isNotEmpty() || (obj.long("metadata", "deletionGracePeriodSeconds") ?: 0L) > 0L)
+    }
+}
+
+/** The answer to a delete collection. */
+public sealed interface DeleteCollectionResult {
+    /**
+     * The server listed the objects it deleted; with dry run, the objects it would delete. An empty list means that
+     * nothing matched. This is what a Kubernetes 1.37 server answers for its built-in resources, also when nothing
+     * matched. Objects with finalizers are listed too and stay, terminating, as after a single delete.
+     */
+    public data class Objects(
+        /** The deleted objects, as the server listed them. Their number is what a confirmation of a bulk delete shows. */
+        val items: List<KubeObject>,
+        /** The resource version of the list. */
+        val resourceVersion: String? = null,
+    ) : DeleteCollectionResult
+
+    /**
+     * The server answered without a list: with a `Status`, kept in [status], or with nothing. The delete was
+     * accepted, but which objects it took is not known; list again to see what is left. No built-in resource of a
+     * 1.37 server answers this way; an aggregated API may.
+     */
+    public data class Unlisted(val status: KubeStatus? = null) : DeleteCollectionResult
 }
 
 /** The answer of `/version`. */
@@ -335,7 +375,13 @@ public interface KubeClient : AutoCloseable {
      */
     public suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions = PatchOptions()): KubeObject
 
-    /** Deletes one object. [DeleteOptions] carry grace period, propagation policy, preconditions and dry run. */
+    /**
+     * Deletes one object. [DeleteOptions] carry grace period, propagation policy, preconditions and dry run. Pass a
+     * [DeleteOptions.propagationPolicy]: without one, what happens to dependents depends on the resource.
+     *
+     * The answer is a `Status` or the object, see [DeleteResult]; an answer with the object does not mean that the
+     * object still exists.
+     */
     public suspend fun delete(target: ObjectRef, options: DeleteOptions = DeleteOptions()): DeleteResult
 
     /**
@@ -346,15 +392,15 @@ public interface KubeClient : AutoCloseable {
      * first 500 objects. One call deletes every match.
      *
      * Returns the objects the server reports as deleted, in one answer bounded by the body limit; with dry run,
-     * the objects that would be deleted, which is the preview of a bulk delete. Servers that answer with a `Status`
-     * instead give an empty list. An answer over the body limit fails with `ResponseTooLarge` after the delete has
-     * happened: the error is about the answer, the objects are gone.
+     * the objects that would be deleted, which is the preview and the count of a bulk delete. See
+     * [DeleteCollectionResult] for a server that does not list them. An answer over the body limit fails with
+     * `ResponseTooLarge` after the delete has happened: the error is about the answer, the objects are gone.
      */
     public suspend fun deleteCollection(
         target: CollectionRef,
         list: ListOptions = ListOptions(limit = null),
         options: DeleteOptions = DeleteOptions(),
-    ): KubeList
+    ): DeleteCollectionResult
 
     /** A raw GET. Errors are thrown like for every other call. */
     public suspend fun getRaw(request: RawGet): RawResponse

@@ -231,23 +231,33 @@ public object KubeResponses {
         return KubeTable.fromTableOrList(parsed.element, parsed.truncated)
     }
 
-    /** The answer to a delete: a `Status` means gone, an object means deletion is pending. */
+    /** The answer to a delete: a `Status`, or the object. */
     public fun delete(httpStatus: Int, body: String, limits: JsonLimits): DeleteResult {
         val parsed = KubeJson.parseObject(body, limits, what = "delete answer")
         return if (KubeStatus.isStatus(parsed.element)) {
             DeleteResult.Deleted(KubeStatus.fromJson(parsed.element, fallbackCode = httpStatus).copy(code = httpStatus))
         } else {
-            DeleteResult.Pending(KubeObject(parsed.element, parsed.truncated))
+            DeleteResult.Object(KubeObject(parsed.element, parsed.truncated))
         }
     }
 
-    /** The answer to a delete collection: the deleted objects, or nothing when the server sent a `Status` instead of a list. */
-    public fun deletedCollection(body: String, limits: JsonLimits): KubeList {
-        val none = KubeList(emptyList(), resourceVersion = null, continueToken = null)
-        if (body.isBlank()) return none
+    /**
+     * The answer to a delete collection: the list of the deleted objects, or [DeleteCollectionResult.Unlisted] for a
+     * `Status`, an empty body or any other object. Only text that is not a JSON object fails: the delete has
+     * happened, and an answer of an unknown shape must not look like a failed delete.
+     */
+    public fun deletedCollection(httpStatus: Int, body: String, limits: JsonLimits): DeleteCollectionResult {
+        if (body.isBlank()) return DeleteCollectionResult.Unlisted()
         val parsed = KubeJson.parseObject(body, limits, what = "delete collection answer")
-        val items = parsed.element.array("items") ?: return none
-        return list(parsed.element, items, parsed.truncated).copy(continueToken = null, remainingItemCount = null)
+        val items = parsed.element.array("items")
+        return when {
+            items != null -> list(parsed.element, items, parsed.truncated).let {
+                DeleteCollectionResult.Objects(it.items, it.resourceVersion)
+            }
+            KubeStatus.isStatus(parsed.element) ->
+                DeleteCollectionResult.Unlisted(KubeStatus.fromJson(parsed.element, fallbackCode = httpStatus).copy(code = httpStatus))
+            else -> DeleteCollectionResult.Unlisted()
+        }
     }
 
     /** The answer of `/version`. */

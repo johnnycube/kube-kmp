@@ -3,7 +3,6 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.client.MockApi.Companion.BASE
 import io.github.johnnycube.kubekmp.core.FieldManagerConflict
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
-import io.github.johnnycube.kubekmp.core.JsonLimits
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.ResourceRef
@@ -248,7 +247,7 @@ class KtorWritesTest {
         assertEquals("uid-a", assertIs<DeleteResult.Deleted>(deleted).status.details?.uid)
         assertEquals("""{"kind":"DeleteOptions","apiVersion":"v1","dryRun":["All"]}""", api.seen[5].body)
         assertEquals("labelSelector=tmp%3D1&dryRun=All", api.seen[5].query)
-        assertEquals(listOf("a", "b"), wouldGo.items.map { it.name })
+        assertEquals(listOf("a", "b"), assertIs<DeleteCollectionResult.Objects>(wouldGo).items.map { it.name })
     }
 
     @Test
@@ -293,13 +292,14 @@ class KtorWritesTest {
             propagationPolicy = PropagationPolicy.FOREGROUND,
             preconditions = Preconditions(uid = "u-1", resourceVersion = "7"),
         )
-        val pending = assertIs<DeleteResult.Pending>(client.delete(web, options))
+        val pending = assertIs<DeleteResult.Object>(client.delete(web, options))
         assertEquals(listOf("foregroundDeletion"), pending.obj.finalizers)
+        assertTrue(pending.isTerminating)
         val gone = client.deleteCollection(
             configMaps.inNamespace("shop"),
             options = DeleteOptions(gracePeriodSeconds = 0, propagationPolicy = PropagationPolicy.ORPHAN),
         )
-        assertTrue(gone.items.isEmpty())
+        assertEquals("Success", assertIs<DeleteCollectionResult.Unlisted>(gone).status?.status)
         val (one, many) = api.seen
         assertEquals("DELETE", one.method)
         assertEquals("$BASE/apis/apps/v1/namespaces/shop/deployments/web", one.path)
@@ -344,17 +344,5 @@ class KtorWritesTest {
             ),
             api.seen.map { it.toString() },
         )
-    }
-
-    @Test
-    fun deleteCollectionAnswersBecomeTheDeletedObjects() {
-        val limits = JsonLimits()
-        val list = KubeResponses.deletedCollection(podList("12", "ignored", "a", "b"), limits)
-        assertEquals(listOf("a", "b"), list.items.map { it.name })
-        assertEquals("12", list.resourceVersion)
-        assertNull(list.continueToken)
-        assertTrue(KubeResponses.deletedCollection("""{"kind":"Status","status":"Success"}""", limits).items.isEmpty())
-        assertTrue(KubeResponses.deletedCollection("", limits).items.isEmpty())
-        assertFailsWith<KubeException.Decode> { KubeResponses.deletedCollection("not json", limits) }
     }
 }
