@@ -47,8 +47,12 @@ final class <#A: kotlin/Any?> io.github.johnnycube.kubekmp.testing/FakeWatch { /
 }
 
 final class io.github.johnnycube.kubekmp.testing/FakeCall { // io.github.johnnycube.kubekmp.testing/FakeCall|null[0]
-    constructor <init>(io.github.johnnycube.kubekmp.testing/Verb, kotlin/String, kotlin/Any? = ...) // io.github.johnnycube.kubekmp.testing/FakeCall.<init>|<init>(io.github.johnnycube.kubekmp.testing.Verb;kotlin.String;kotlin.Any?){}[0]
+    constructor <init>(io.github.johnnycube.kubekmp.testing/Verb, kotlin/String, kotlin/Any? = ..., kotlin/String? = ..., kotlin/String? = ...) // io.github.johnnycube.kubekmp.testing/FakeCall.<init>|<init>(io.github.johnnycube.kubekmp.testing.Verb;kotlin.String;kotlin.Any?;kotlin.String?;kotlin.String?){}[0]
 
+    final val body // io.github.johnnycube.kubekmp.testing/FakeCall.body|{}body[0]
+        final fun <get-body>(): kotlin/String? // io.github.johnnycube.kubekmp.testing/FakeCall.body.<get-body>|<get-body>(){}[0]
+    final val contentType // io.github.johnnycube.kubekmp.testing/FakeCall.contentType|{}contentType[0]
+        final fun <get-contentType>(): kotlin/String? // io.github.johnnycube.kubekmp.testing/FakeCall.contentType.<get-contentType>|<get-contentType>(){}[0]
     final val options // io.github.johnnycube.kubekmp.testing/FakeCall.options|{}options[0]
         final fun <get-options>(): kotlin/Any? // io.github.johnnycube.kubekmp.testing/FakeCall.options.<get-options>|<get-options>(){}[0]
     final val path // io.github.johnnycube.kubekmp.testing/FakeCall.path|{}path[0]
@@ -59,7 +63,9 @@ final class io.github.johnnycube.kubekmp.testing/FakeCall { // io.github.johnnyc
     final fun component1(): io.github.johnnycube.kubekmp.testing/Verb // io.github.johnnycube.kubekmp.testing/FakeCall.component1|component1(){}[0]
     final fun component2(): kotlin/String // io.github.johnnycube.kubekmp.testing/FakeCall.component2|component2(){}[0]
     final fun component3(): kotlin/Any? // io.github.johnnycube.kubekmp.testing/FakeCall.component3|component3(){}[0]
-    final fun copy(io.github.johnnycube.kubekmp.testing/Verb = ..., kotlin/String = ..., kotlin/Any? = ...): io.github.johnnycube.kubekmp.testing/FakeCall // io.github.johnnycube.kubekmp.testing/FakeCall.copy|copy(io.github.johnnycube.kubekmp.testing.Verb;kotlin.String;kotlin.Any?){}[0]
+    final fun component4(): kotlin/String? // io.github.johnnycube.kubekmp.testing/FakeCall.component4|component4(){}[0]
+    final fun component5(): kotlin/String? // io.github.johnnycube.kubekmp.testing/FakeCall.component5|component5(){}[0]
+    final fun copy(io.github.johnnycube.kubekmp.testing/Verb = ..., kotlin/String = ..., kotlin/Any? = ..., kotlin/String? = ..., kotlin/String? = ...): io.github.johnnycube.kubekmp.testing/FakeCall // io.github.johnnycube.kubekmp.testing/FakeCall.copy|copy(io.github.johnnycube.kubekmp.testing.Verb;kotlin.String;kotlin.Any?;kotlin.String?;kotlin.String?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.testing/FakeCall.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.testing/FakeCall.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.testing/FakeCall.toString|toString(){}[0]
@@ -93,6 +99,7 @@ final class io.github.johnnycube.kubekmp.testing/FakeKubeClient : io.github.john
     final fun setLogs(io.github.johnnycube.kubekmp.core/ObjectRef, kotlin.collections/List<io.github.johnnycube.kubekmp.client/LogLine>, kotlin/String? = ..., kotlin/Boolean = ...) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.setLogs|setLogs(io.github.johnnycube.kubekmp.core.ObjectRef;kotlin.collections.List<io.github.johnnycube.kubekmp.client.LogLine>;kotlin.String?;kotlin.Boolean){}[0]
     final fun setRaw(kotlin/String, io.github.johnnycube.kubekmp.client/RawResponse) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.setRaw|setRaw(kotlin.String;io.github.johnnycube.kubekmp.client.RawResponse){}[0]
     final fun setTable(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.core/KubeTable) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.setTable|setTable(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.core.KubeTable){}[0]
+    final fun setValidator(io.github.johnnycube.kubekmp.core/GroupVersionResource, kotlin/Function1<io.github.johnnycube.kubekmp.core/KubeObject, kotlin.collections/List<io.github.johnnycube.kubekmp.core/StatusCause>>?) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.setValidator|setValidator(io.github.johnnycube.kubekmp.core.GroupVersionResource;kotlin.Function1<io.github.johnnycube.kubekmp.core.KubeObject,kotlin.collections.List<io.github.johnnycube.kubekmp.core.StatusCause>>?){}[0]
     final fun watch(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.core/WatchEvent<io.github.johnnycube.kubekmp.core/KubeObject>> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.watch|watch(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions){}[0]
     final fun watchTable(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions, io.github.johnnycube.kubekmp.client/TableOptions): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.core/TableWatchEvent> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.watchTable|watchTable(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions;io.github.johnnycube.kubekmp.client.TableOptions){}[0]
     final suspend fun awaitLogStream(kotlin/Function1<io.github.johnnycube.kubekmp.testing/FakeLogStream, kotlin/Boolean> = ...): io.github.johnnycube.kubekmp.testing/FakeLogStream // io.github.johnnycube.kubekmp.testing/FakeKubeClient.awaitLogStream|awaitLogStream(kotlin.Function1<io.github.johnnycube.kubekmp.testing.FakeLogStream,kotlin.Boolean>){}[0]
@@ -109,6 +116,11 @@ final class io.github.johnnycube.kubekmp.testing/FakeKubeClient : io.github.john
     final suspend fun patch(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/Patch, io.github.johnnycube.kubekmp.client/PatchOptions): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.testing/FakeKubeClient.patch|patch(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.Patch;io.github.johnnycube.kubekmp.client.PatchOptions){}[0]
     final suspend fun serverVersion(): io.github.johnnycube.kubekmp.client/ServerVersion // io.github.johnnycube.kubekmp.testing/FakeKubeClient.serverVersion|serverVersion(){}[0]
     final suspend fun update(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/UpdateOptions): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.testing/FakeKubeClient.update|update(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.UpdateOptions){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.testing/FakeKubeClient.Companion|null[0]
+        final const val DEFAULT_FIELD_MANAGER // io.github.johnnycube.kubekmp.testing/FakeKubeClient.Companion.DEFAULT_FIELD_MANAGER|{}DEFAULT_FIELD_MANAGER[0]
+            final fun <get-DEFAULT_FIELD_MANAGER>(): kotlin/String // io.github.johnnycube.kubekmp.testing/FakeKubeClient.Companion.DEFAULT_FIELD_MANAGER.<get-DEFAULT_FIELD_MANAGER>|<get-DEFAULT_FIELD_MANAGER>(){}[0]
+    }
 }
 
 final class io.github.johnnycube.kubekmp.testing/FakeLogStream { // io.github.johnnycube.kubekmp.testing/FakeLogStream|null[0]
@@ -133,4 +145,11 @@ final object io.github.johnnycube.kubekmp.testing/FakeLogErrors { // io.github.j
     final fun noPreviousContainer(kotlin/String, kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeLogErrors.noPreviousContainer|noPreviousContainer(kotlin.String;kotlin.String){}[0]
     final fun podNotFound(kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeLogErrors.podNotFound|podNotFound(kotlin.String){}[0]
     final fun unknownContainer(kotlin/String, kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeLogErrors.unknownContainer|unknownContainer(kotlin.String;kotlin.String){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.testing/FakeWriteErrors { // io.github.johnnycube.kubekmp.testing/FakeWriteErrors|null[0]
+    final fun applySchemaError(io.github.johnnycube.kubekmp.core/KubeObject, kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeWriteErrors.applySchemaError|applySchemaError(io.github.johnnycube.kubekmp.core.KubeObject;kotlin.String){}[0]
+    final fun fieldManagerConflict(kotlin.collections/List<io.github.johnnycube.kubekmp.core/FieldManagerConflict>): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeWriteErrors.fieldManagerConflict|fieldManagerConflict(kotlin.collections.List<io.github.johnnycube.kubekmp.core.FieldManagerConflict>){}[0]
+    final fun invalid(kotlin/String, kotlin/String, kotlin.collections/List<io.github.johnnycube.kubekmp.core/StatusCause>, kotlin/String = ...): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeWriteErrors.invalid|invalid(kotlin.String;kotlin.String;kotlin.collections.List<io.github.johnnycube.kubekmp.core.StatusCause>;kotlin.String){}[0]
+    final fun modified(kotlin/String, kotlin/String, kotlin/String = ...): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeWriteErrors.modified|modified(kotlin.String;kotlin.String;kotlin.String){}[0]
 }

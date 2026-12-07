@@ -3,6 +3,7 @@ package io.github.johnnycube.kubekmp.testing
 import io.github.johnnycube.kubekmp.client.CreateOptions
 import io.github.johnnycube.kubekmp.client.DeleteOptions
 import io.github.johnnycube.kubekmp.client.DeleteResult
+import io.github.johnnycube.kubekmp.client.FieldValidation
 import io.github.johnnycube.kubekmp.client.GetOptions
 import io.github.johnnycube.kubekmp.client.IncludeObject
 import io.github.johnnycube.kubekmp.client.KubeList
@@ -138,10 +139,7 @@ internal class FakeApiServer(
                     val created = backing.create(collection, KubeObject.parse(body), CreateOptions(writeOptions(query)))
                     json(created.raw.toString(), CREATED)
                 }
-                "DELETE" -> {
-                    backing.deleteCollection(collection, listOptions(query), deleteOptions(body))
-                    json("""{"kind":"Status","apiVersion":"v1","status":"Success"}""")
-                }
+                "DELETE" -> json(listJson(backing.deleteCollection(collection, listOptions(query), deleteOptions(body))))
                 else -> json("""{"kind":"Status","code":405}""", METHOD_NOT_ALLOWED)
             }
         }
@@ -151,9 +149,11 @@ internal class FakeApiServer(
             "GET" -> json(backing.get(target, GetOptions(query["resourceVersion"])).raw.toString())
             "PUT" -> json(backing.update(target, KubeObject.parse(body), UpdateOptions(writeOptions(query))).raw.toString())
             "PATCH" -> {
+                val patch = patchOf(request, query, body)
                 // Apply names its manager in the patch; the fake's request builder adds it to the query again.
-                val options = PatchOptions(writeOptions(query).copy(fieldManager = null))
-                json(backing.patch(target, patchOf(request, query, body), options).raw.toString())
+                val write = writeOptions(query)
+                val options = PatchOptions(if (patch is Patch.Apply) write.copy(fieldManager = null) else write)
+                json(backing.patch(target, patch, options).raw.toString())
             }
             "DELETE" -> when (val result = backing.delete(target, deleteOptions(body))) {
                 is DeleteResult.Deleted -> json(statusJson(result.status).toString())
@@ -260,7 +260,11 @@ internal class FakeApiServer(
     private fun tableOptions(query: Parameters) =
         TableOptions(IncludeObject.entries.firstOrNull { it.value == query["includeObject"] } ?: IncludeObject.METADATA)
 
-    private fun writeOptions(query: Parameters) = WriteOptions(dryRun = query["dryRun"] == "All", fieldManager = query["fieldManager"])
+    private fun writeOptions(query: Parameters) = WriteOptions(
+        dryRun = query["dryRun"] == "All",
+        fieldManager = query["fieldManager"],
+        fieldValidation = FieldValidation.entries.firstOrNull { it.value == query["fieldValidation"] },
+    )
 
     private fun patchOf(request: HttpRequestData, query: Parameters, body: String): Patch =
         when (request.body.contentType?.let { "${it.contentType}/${it.contentSubtype}" }) {
@@ -299,7 +303,25 @@ internal class FakeApiServer(
                     "details",
                     buildJsonObject {
                         details.name?.let { put("name", it) }
+                        details.group?.let { put("group", it) }
                         details.kind?.let { put("kind", it) }
+                        details.uid?.let { put("uid", it) }
+                        if (details.causes.isNotEmpty()) {
+                            put(
+                                "causes",
+                                buildJsonArray {
+                                    for (cause in details.causes) {
+                                        add(
+                                            buildJsonObject {
+                                                cause.reason?.let { put("reason", it) }
+                                                cause.message?.let { put("message", it) }
+                                                cause.field?.let { put("field", it) }
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     },
                 )
             }

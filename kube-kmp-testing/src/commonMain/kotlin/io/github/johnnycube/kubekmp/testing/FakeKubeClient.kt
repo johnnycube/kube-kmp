@@ -15,11 +15,15 @@ import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.PatchOptions
 import io.github.johnnycube.kubekmp.client.RawGet
 import io.github.johnnycube.kubekmp.client.RawResponse
+import io.github.johnnycube.kubekmp.client.RequestSpec
 import io.github.johnnycube.kubekmp.client.ServerVersion
 import io.github.johnnycube.kubekmp.client.TableOptions
 import io.github.johnnycube.kubekmp.client.UpdateOptions
 import io.github.johnnycube.kubekmp.client.WatchOptions
+import io.github.johnnycube.kubekmp.client.WriteOptions
 import io.github.johnnycube.kubekmp.core.CollectionRef
+import io.github.johnnycube.kubekmp.core.FieldManagerConflict
+import io.github.johnnycube.kubekmp.core.FieldManagerConflictCauses
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeJson
@@ -29,7 +33,10 @@ import io.github.johnnycube.kubekmp.core.KubeTable
 import io.github.johnnycube.kubekmp.core.ObjectKey
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.Scope
+import io.github.johnnycube.kubekmp.core.StatusCause
+import io.github.johnnycube.kubekmp.core.StatusCauseReasons
 import io.github.johnnycube.kubekmp.core.StatusDetails
+import io.github.johnnycube.kubekmp.core.StatusReasons
 import io.github.johnnycube.kubekmp.core.TableWatchEvent
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import kotlinx.coroutines.channels.Channel
@@ -39,10 +46,13 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.time.Instant
 
 /** The verbs of [KubeClient], for scripting failures and reading [FakeKubeClient.calls]. */
@@ -90,7 +100,10 @@ public enum class Verb {
     LOGS,
 }
 
-/** One recorded call: the verb, the request path with query as the real client would send it, and the options object. */
+/**
+ * One recorded call: the verb, the request path with query as the real client would send it, the options object,
+ * and for writes what the real client would put on the wire.
+ */
 public data class FakeCall(
     /** Verb. */
     val verb: Verb,
@@ -98,6 +111,13 @@ public data class FakeCall(
     val path: String,
     /** The options object of the call, or null. */
     val options: Any? = null,
+    /**
+     * The request body of a write: the object of a create or update, the document of a patch (the configuration of a
+     * server-side apply), the `DeleteOptions` of a delete. Null for reads.
+     */
+    val body: String? = null,
+    /** `Content-Type` of [body], which tells the patch types apart. Null for reads. */
+    val contentType: String? = null,
 )
 
 /**
@@ -221,10 +241,112 @@ public object FakeLogErrors {
 }
 
 /**
+ * The errors the API server answers to writes, with the server's own wording and details, so that the typed
+ * accessors of `KubeException.Api` (`fieldManagerConflicts`, `causes`, `isApplySchemaError`) read them as they read
+ * the real ones. [FakeKubeClient] throws them by itself where it models the rule; script them with
+ * [FakeKubeClient.failNext] for everything else.
+ */
+public object FakeWriteErrors {
+    /**
+     * 409 of a server-side apply: one cause per field and owner. Give each conflict its [FieldManagerConflict.field]
+     * (for example `.spec.replicas`) and owner; the cause messages are written the way the server writes them.
+     */
+    public fun fieldManagerConflict(conflicts: List<FieldManagerConflict>): KubeException.Api {
+        require(conflicts.isNotEmpty()) { "a conflict names at least one field" }
+        val causes = conflicts.map { FieldManagerConflictCauses.write(it) }
+        val message = if (causes.size == 1) {
+            "Apply failed with 1 conflict: ${causes[0].message}: ${causes[0].field}"
+        } else {
+            val byOwner = causes.groupBy({ it.message.orEmpty() }, { it.field.orEmpty() }).entries
+            "Apply failed with ${causes.size} conflicts: " + byOwner.joinToString("\n") { (owner, fields) ->
+                owner.replaceFirst("conflict with", "conflicts with") + ":\n" + fields.joinToString("\n") { "- $it" }
+            }
+        }
+        return KubeException.Api(
+            KubeStatus(
+                code = 409,
+                status = "Failure",
+                reason = StatusReasons.CONFLICT,
+                message = message,
+                details = StatusDetails(causes = causes),
+            ),
+        )
+    }
+
+    /**
+     * 422: validation refused the object [kind] [name] of [group]. [causes] carry the field in the notation of
+     * validation errors (`spec.replicas`, `spec.containers[0].name`), a reason from `StatusCauseReasons` and the text.
+     */
+    public fun invalid(kind: String, name: String, causes: List<StatusCause>, group: String = ""): KubeException.Api {
+        val fields = causes.map { "${it.field}: ${it.message}" }
+        val what = if (group.isEmpty()) kind else "$kind.$group"
+        return KubeException.Api(
+            KubeStatus(
+                code = 422,
+                status = "Failure",
+                reason = StatusReasons.INVALID,
+                message = "$what \"$name\" is invalid: " + (fields.singleOrNull() ?: fields.joinToString(", ", "[", "]")),
+                details = StatusDetails(
+                    name = name.takeIf {
+                        it.isNotEmpty()
+                    },
+                    group = group.takeIf { it.isNotEmpty() },
+                    kind = kind,
+                    causes = causes,
+                ),
+            ),
+        )
+    }
+
+    /** 409 of an update or apply with a stale `metadata.resourceVersion`: the object [name] of the plural [resource] has changed. */
+    public fun modified(resource: String, name: String, group: String = ""): KubeException.Api {
+        val what = if (group.isEmpty()) resource else "$resource.$group"
+        return KubeException.Api(
+            KubeStatus(
+                code = 409,
+                status = "Failure",
+                reason = StatusReasons.CONFLICT,
+                message = "Operation cannot be fulfilled on $what \"$name\": the object has been modified; " +
+                    "please apply your changes to the latest version and try again",
+                details = StatusDetails(name = name, group = group.takeIf { it.isNotEmpty() }, kind = resource),
+            ),
+        )
+    }
+
+    /**
+     * 500 of a server-side apply whose [configuration] does not fit the schema of its kind. [detail] is what the
+     * server says about the field, for example `.spec.bogus: field not declared in schema`.
+     */
+    public fun applySchemaError(configuration: KubeObject, detail: String): KubeException.Api {
+        val key = listOfNotNull(configuration.namespace, configuration.name).joinToString("/")
+        val type = "${configuration.apiVersion.orEmpty()}, Kind=${configuration.kind.orEmpty()}"
+        return KubeException.Api(
+            KubeStatus(code = 500, status = "Failure", message = "failed to create typed patch object ($key; $type): $detail"),
+        )
+    }
+}
+
+/**
  * A scriptable, in-memory [KubeClient] for tests of code that uses the library. Hand-written, no mocking.
  *
  * - Objects are kept per resource: seed them with [put]; writes change them. Every write bumps a global
- *   resource version counter, as the API server does.
+ *   resource version counter, as the API server does. A dry run returns what the write would return and changes
+ *   nothing, the counter included.
+ * - Field managers: every write records who owns which field and writes `metadata.managedFields` in the server's
+ *   `FieldsV1` form (without times). A server-side apply creates a missing object, updates and removes the fields
+ *   its manager applied before, and fails with the server's 409 and one `FieldManagerConflict` cause per field and
+ *   owner when it changes a field another manager owns, unless it forces. A create, update or other patch takes
+ *   the fields it changes, under `WriteOptions.fieldManager` or [DEFAULT_FIELD_MANAGER]. An apply that changes
+ *   nothing keeps the resource version. Seeded objects keep the owners their `managedFields` name. The model has no
+ *   schema: ownership is per leaf field, and a list is one leaf, where the server tracks the items of keyed lists.
+ * - Subresources: `scale` reads and writes an `autoscaling/v1` `Scale` over `spec.replicas` and `status.replicas`,
+ *   and refuses negative replicas with a 422; a write to `status` changes only `status`. Any other subresource is
+ *   the object itself.
+ * - Validation: there is none beyond a required name, unless the test sets a rule with [setValidator]; its causes
+ *   fail the write, dry run included, with the server's 422.
+ * - Delete: preconditions fail with a 409; an object with finalizers gets a deletion timestamp and comes back as
+ *   pending; [deleteCollection] returns what it deleted. Propagation policy and grace period are recorded in
+ *   [calls], not acted on: nothing here owns dependents or waits.
  * - [list] honours scope, `limit`, `continue` and equality label selectors (`a=b,c!=d`); other selector
  *   forms and field selectors are ignored.
  * - [listTable] returns a table set with [setTable], else a synthesized table of the stored objects.
@@ -236,8 +358,9 @@ public object FakeLogErrors {
  *   not applied. Without follow, a scripted stream ends after its lines; with follow, or without script, the stream
  *   stays open until the test ends it. The fake does not apply the line limit, and does not look at stored pods.
  * - [failNext] scripts failures per verb, consumed in order; [calls] records every call.
- * - Merge, strategic merge and apply patches are applied as JSON merge patches (RFC 7386); JSON patches
- *   are not supported and throw [UnsupportedOperationException].
+ * - Patches: merge and strategic merge patches are applied as JSON merge patches (RFC 7386), so a strategic
+ *   merge replaces lists instead of merging them by key. JSON patches follow RFC 6902. An apply configuration must
+ *   be JSON, which is what `Patch.Apply.of` sends.
  * - After [close] every call throws [IllegalStateException].
  */
 public class FakeKubeClient(
@@ -247,6 +370,8 @@ public class FakeKubeClient(
     public var version: ServerVersion = ServerVersion("1", "31", "v1.31.0"),
 ) : KubeClient {
     private val objects = LinkedHashMap<GroupVersionResource, LinkedHashMap<ObjectKey, KubeObject>>()
+    private val owners = HashMap<GroupVersionResource, HashMap<ObjectKey, FieldOwners>>()
+    private val validators = HashMap<GroupVersionResource, (KubeObject) -> List<StatusCause>>()
     private val tables = HashMap<CollectionRef, KubeTable>()
     private val raw = HashMap<String, RawResponse>()
     private val failures = HashMap<Verb, ArrayDeque<Throwable>>()
@@ -271,13 +396,28 @@ public class FakeKubeClient(
     /** The current resource version counter. */
     public val resourceVersion: String get() = counter.toString()
 
-    /** Stores [items] as objects of [resource], replacing objects with the same key. Missing uids and versions are filled in. */
+    /**
+     * Stores [items] as objects of [resource], replacing objects with the same key. Missing uids and versions are
+     * filled in. `metadata.managedFields` of an item, as in an object copied from a cluster, sets its field owners.
+     */
     public fun put(resource: GroupVersionResource, vararg items: KubeObject) {
         val store = objects.getOrPut(resource) { LinkedHashMap() }
         for (item in items) {
             val stamped = stamp(item, keepVersion = true)
-            store[requireNotNull(stamped.key) { "objects need a name" }] = stamped
+            val key = requireNotNull(stamped.key) { "objects need a name" }
+            store[key] = stamped
+            owners.getOrPut(resource) { HashMap() }[key] = FieldOwners().also { it.read(stamped.raw) }
         }
+    }
+
+    /**
+     * Validation of [resource]: [validator] sees the object every create, update, patch and apply would store and
+     * returns the causes that make it invalid, as the server's validation would (`StatusCause("FieldValueInvalid",
+     * "Invalid value: -1: must be greater than or equal to 0", "spec.replicas")`). Any cause fails the write with
+     * [FakeWriteErrors.invalid]. Null removes the rule.
+     */
+    public fun setValidator(resource: GroupVersionResource, validator: ((KubeObject) -> List<StatusCause>)?) {
+        if (validator == null) validators.remove(resource) else validators[resource] = validator
     }
 
     /** The stored objects of [resource]. */
@@ -343,7 +483,7 @@ public class FakeKubeClient(
     override suspend fun serverVersion(): ServerVersion = call(Verb.SERVER_VERSION, "/version") { version }
 
     override suspend fun get(target: ObjectRef, options: GetOptions): KubeObject =
-        call(Verb.GET, KubeRequests.get(target, options).pathAndQuery, options) { find(target) }
+        call(Verb.GET, KubeRequests.get(target, options).pathAndQuery, options) { view(find(target), target.subresource) }
 
     override suspend fun list(target: CollectionRef, options: ListOptions): KubeList =
         call(Verb.LIST, KubeRequests.list(target, options).pathAndQuery, options) { page(target, options) }
@@ -415,65 +555,100 @@ public class FakeKubeClient(
     private fun asSent(line: LogLine, options: LogOptions): LogLine = if (options.timestamps) line else line.copy(timestamp = null)
 
     override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
-        call(Verb.CREATE, KubeRequests.create(target, obj, options).pathAndQuery, options) {
-            val store = objects.getOrPut(target.resource.resource) { LinkedHashMap() }
-            val withNamespace = target.namespace?.let { setMetadata(obj, "namespace", JsonPrimitive(it)) } ?: obj
-            val key = withNamespace.key ?: throw apiError(422, "Invalid", "metadata.name is required")
-            if (key in store) throw apiError(409, "AlreadyExists", "$key already exists")
-            stamp(withNamespace, keepVersion = false).also { if (!options.write.dryRun) store[key] = it }
+        call(Verb.CREATE, KubeRequests.create(target, obj, options), options) {
+            val resource = target.resource.resource
+            val body = target.namespace?.let { setMetadata(obj.raw, "namespace", JsonPrimitive(it)) } ?: obj.raw
+            val key = KubeObject(body).key ?: throw FakeWriteErrors.invalid(
+                kind = obj.kind.orEmpty(),
+                name = "",
+                causes = listOf(
+                    StatusCause(
+                        StatusCauseReasons.FIELD_VALUE_REQUIRED,
+                        "Required value: name or generateName is required",
+                        "metadata.name",
+                    ),
+                ),
+                group = resource.group,
+            )
+            if (key in
+                store(resource)
+            ) {
+                throw apiError(409, StatusReasons.ALREADY_EXISTS, "${resource.resource} \"${key.name}\" already exists")
+            }
+            val fields = FieldOwners()
+            fields.update(updater(options.write, subresource = null), old = null, new = body)
+            commit(resource, key, previous = null, next = body, fields = fields, dryRun = options.write.dryRun)
         }
 
     override suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions): KubeObject =
-        call(Verb.UPDATE, KubeRequests.update(target, obj, options).pathAndQuery, options) {
+        call(Verb.UPDATE, KubeRequests.update(target, obj, options), options) {
             val current = find(target)
             val expected = obj.resourceVersion
-            if (expected != null && expected != current.resourceVersion) throw apiError(409, "Conflict", "the object has been modified")
-            val updated = stamp(setMetadata(obj, "uid", JsonPrimitive(current.uid ?: "")), keepVersion = false)
-            updated.also { if (!options.write.dryRun) store(target)[target.key] = it }
+            if (expected != null && expected != current.resourceVersion) throw modified(target)
+            write(target, current, fromView(current, target.subresource, obj.raw), options.write)
         }
 
     override suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions): KubeObject =
-        call(Verb.PATCH, KubeRequests.patch(target, patch, options).pathAndQuery, options) {
-            if (patch is Patch.Json) throw UnsupportedOperationException("FakeKubeClient does not apply JSON patches")
+        call(Verb.PATCH, KubeRequests.patch(target, patch, options), options) {
+            if (patch is Patch.Apply) return@call apply(target, patch, options.write.dryRun)
             val current = find(target)
-            val body = KubeJson.parseObject(patch.body, what = "patch").element
-            val merged = KubeObject(mergePatch(current.raw, body) as JsonObject)
-            stamp(merged, keepVersion = false).also { if (!options.write.dryRun) store(target)[target.key] = it }
+            val shown = view(current, target.subresource).raw
+            val patched = when (patch) {
+                is Patch.Json -> jsonPatch(shown, patch.body)
+                else -> mergePatch(shown, KubeJson.parseObject(patch.body, what = "patch").element) as JsonObject
+            }
+            write(target, current, fromView(current, target.subresource, patched), options.write)
         }
 
     override suspend fun delete(target: ObjectRef, options: DeleteOptions): DeleteResult =
-        call(Verb.DELETE, KubeRequests.delete(target, options).path, options) {
+        call(Verb.DELETE, KubeRequests.delete(target, options), options) {
             val current = find(target)
+            val resource = target.resource.resource
             options.preconditions?.let { pre ->
-                val uidDiffers = pre.uid != null && pre.uid != current.uid
-                val versionDiffers = pre.resourceVersion != null && pre.resourceVersion != current.resourceVersion
-                if (uidDiffers || versionDiffers) {
-                    throw apiError(409, "Conflict", "precondition failed")
+                val kind = current.kind ?: resource.resource
+                val uid = pre.uid
+                val version = pre.resourceVersion
+                if (uid != null && uid != current.uid) {
+                    throw preconditionFailed(kind, target.name, "UID", uid, current.uid, "deleted and then recreated")
+                }
+                if (version != null && version != current.resourceVersion) {
+                    throw preconditionFailed(kind, target.name, "ResourceVersion", version, current.resourceVersion, "modified")
                 }
             }
-            when {
-                options.dryRun -> DeleteResult.Pending(current)
-                current.finalizers.isNotEmpty() -> {
-                    val marked = setMetadata(current, "deletionTimestamp", JsonPrimitive("1970-01-01T00:00:00Z"))
-                    val terminating = stamp(marked, keepVersion = false)
-                    store(target)[target.key] = terminating
-                    DeleteResult.Pending(terminating)
+            if (current.finalizers.isNotEmpty()) {
+                val marked = setMetadata(current.raw, "deletionTimestamp", JsonPrimitive("1970-01-01T00:00:00Z"))
+                val terminating = stamp(marked, current, options.dryRun)
+                if (!options.dryRun) store(resource)[target.key] = terminating
+                DeleteResult.Pending(terminating)
+            } else {
+                if (!options.dryRun) {
+                    store(resource).remove(target.key)
+                    owners[resource]?.remove(target.key)
                 }
-                else -> {
-                    store(target).remove(target.key)
-                    DeleteResult.Deleted(KubeStatus(code = 200, status = "Success", details = StatusDetails(name = target.name)))
-                }
+                val details =
+                    StatusDetails(
+                        name = target.name,
+                        group = resource.group.takeIf {
+                            it.isNotEmpty()
+                        },
+                        kind = resource.resource,
+                        uid = current.uid,
+                    )
+                DeleteResult.Deleted(KubeStatus(code = 200, status = "Success", details = details))
             }
         }
 
     override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): KubeList =
-        call(Verb.DELETE_COLLECTION, KubeRequests.deleteCollection(target, list, options).pathAndQuery, options) {
-            val deleted = matching(target, list)
+        call(Verb.DELETE_COLLECTION, KubeRequests.deleteCollection(target, list, options), options) {
+            val resource = target.resource.resource
+            val selected = matching(target, list)
             if (!options.dryRun) {
-                val store = objects[target.resource.resource]
-                deleted.forEach { obj -> obj.key?.let { store?.remove(it) } }
+                for (key in selected.mapNotNull { it.key }) {
+                    objects[resource]?.remove(key)
+                    owners[resource]?.remove(key)
+                }
             }
-            KubeList(deleted, resourceVersion, continueToken = null)
+            KubeList(selected, resourceVersion, continueToken = null)
         }
 
     override suspend fun getRaw(request: RawGet): RawResponse =
@@ -490,6 +665,14 @@ public class FakeKubeClient(
     private inline fun <R> call(verb: Verb, path: String, options: Any? = null, block: () -> R): R {
         check(!closed) { "The client is closed" }
         recorded += FakeCall(verb, path, options)
+        failures[verb]?.removeFirstOrNull()?.let { throw it }
+        return block()
+    }
+
+    /** A write: recorded with the body and content type the real client would send. */
+    private inline fun <R> call(verb: Verb, request: RequestSpec, options: Any?, block: () -> R): R {
+        check(!closed) { "The client is closed" }
+        recorded += FakeCall(verb, request.pathAndQuery, options, request.body, request.contentType)
         failures[verb]?.removeFirstOrNull()?.let { throw it }
         return block()
     }
@@ -512,11 +695,213 @@ public class FakeKubeClient(
         }
     }
 
-    private fun store(target: ObjectRef): LinkedHashMap<ObjectKey, KubeObject> =
-        objects.getOrPut(target.resource.resource) { LinkedHashMap() }
+    private fun store(resource: GroupVersionResource): LinkedHashMap<ObjectKey, KubeObject> = objects.getOrPut(resource) { LinkedHashMap() }
 
-    private fun find(target: ObjectRef): KubeObject =
-        objects[target.resource.resource]?.get(target.key) ?: throw apiError(404, "NotFound", "${target.key} not found")
+    private fun find(target: ObjectRef): KubeObject = objects[target.resource.resource]?.get(target.key) ?: throw notFound(target)
+
+    private fun fieldsOf(target: ObjectRef): FieldOwners = owners[target.resource.resource]?.get(target.key)?.copy() ?: FieldOwners()
+
+    /** A create, update or patch of [current] to [next], recorded under the field manager of [options]. */
+    private fun write(target: ObjectRef, current: KubeObject, next: JsonObject, options: WriteOptions): KubeObject {
+        val fields = fieldsOf(target)
+        fields.update(updater(options, target.subresource), current.raw, next)
+        val stored = commit(target.resource.resource, target.key, current, next, fields, options.dryRun)
+        return view(stored, target.subresource)
+    }
+
+    /** Server-side apply, on the field ownership model described at the class. */
+    private fun apply(target: ObjectRef, patch: Patch.Apply, dryRun: Boolean): KubeObject {
+        val resource = target.resource.resource
+        val subresource = modelled(target.subresource)
+        val configuration = KubeJson.parseObject(patch.body, what = "apply configuration").element
+        val body = KubeObject(configuration)
+        if (body.apiVersion == null || body.kind == null) {
+            throw apiError(400, StatusReasons.BAD_REQUEST, "invalid object type: ${body.apiVersion ?: "/"}, Kind=${body.kind.orEmpty()}")
+        }
+        if (body.name != target.name) {
+            val message = "the name of the object (${body.name.orEmpty()}) does not match the name on the URL (${target.name})"
+            throw apiError(400, StatusReasons.BAD_REQUEST, message)
+        }
+        if (!(body.metadata?.get("managedFields") as? JsonArray).isNullOrEmpty()) {
+            throw apiError(400, StatusReasons.BAD_REQUEST, "metadata.managedFields must be nil")
+        }
+        val owner = FieldOwner(patch.fieldManager, FieldOwner.APPLY, subresource)
+        val current = objects[resource]?.get(target.key)
+        if (current == null) {
+            if (subresource != null) throw notFound(target)
+            val identity = buildJsonObject {
+                put("apiVersion", body.apiVersion)
+                put("kind", body.kind)
+                put(
+                    "metadata",
+                    buildJsonObject {
+                        put("name", target.name)
+                        target.namespace?.let { put("namespace", it) }
+                    },
+                )
+            }
+            val fields = FieldOwners()
+            return commit(
+                resource,
+                target.key,
+                previous = null,
+                next = fields.apply(owner, identity, configuration),
+                fields = fields,
+                dryRun = dryRun,
+            )
+        }
+        body.resourceVersion?.let { if (it != current.resourceVersion) throw modified(target) }
+        val applied = when (subresource) {
+            SCALE -> JsonTree.set(JsonObject(emptyMap()), REPLICAS, scaleReplicas(target, configuration))
+            STATUS -> JsonObject(configuration.filterKeys { it == STATUS })
+            else -> configuration
+        }
+        val fields = fieldsOf(target)
+        val conflicts = fields.conflicts(owner, current.raw, applied, current.apiVersion)
+        if (conflicts.isNotEmpty() && !patch.force) throw FakeWriteErrors.fieldManagerConflict(conflicts)
+        val next = fields.apply(owner, current.raw, applied)
+        return view(commit(resource, target.key, current, next, fields, dryRun, keepUnchanged = true), target.subresource)
+    }
+
+    /**
+     * The end of every write: managed fields written, validated, stamped and, unless [dryRun], stored.
+     * With [keepUnchanged] a write that changes nothing returns [previous] as it is, as the server does for an apply.
+     */
+    private fun commit(
+        resource: GroupVersionResource,
+        key: ObjectKey,
+        previous: KubeObject?,
+        next: JsonObject,
+        fields: FieldOwners,
+        dryRun: Boolean,
+        keepUnchanged: Boolean = false,
+    ): KubeObject {
+        val managed = fields.toJson((next["apiVersion"] as? JsonPrimitive)?.content)
+        var raw = if (managed ==
+            null
+        ) {
+            JsonTree.remove(next, listOf("metadata", "managedFields"))
+        } else {
+            setMetadata(next, "managedFields", managed)
+        }
+        previous?.uid?.let { raw = setMetadata(raw, "uid", JsonPrimitive(it)) }
+        if (keepUnchanged && previous != null) {
+            val version = previous.resourceVersion
+            val unchanged = if (version == null) raw else setMetadata(raw, "resourceVersion", JsonPrimitive(version))
+            if (unchanged == previous.raw) return previous
+        }
+        val candidate = KubeObject(raw)
+        validators[resource]?.invoke(candidate)?.takeIf { it.isNotEmpty() }?.let { causes ->
+            throw FakeWriteErrors.invalid(candidate.kind.orEmpty(), key.name, causes, resource.group)
+        }
+        val stamped = stamp(raw, previous, dryRun)
+        if (!dryRun) {
+            store(resource)[key] = stamped
+            owners.getOrPut(resource) { HashMap() }[key] = fields
+        }
+        return stamped
+    }
+
+    /** What a get of [subresource] shows of [obj]: a `Scale` for `scale`, else the object. */
+    private fun view(obj: KubeObject, subresource: String?): KubeObject {
+        if (subresource != SCALE) return obj
+        return KubeObject(
+            buildJsonObject {
+                put("kind", "Scale")
+                put("apiVersion", "autoscaling/v1")
+                put(
+                    "metadata",
+                    buildJsonObject {
+                        for (field in listOf("name", "namespace", "uid", "resourceVersion", "creationTimestamp")) {
+                            obj.metadata?.get(field)?.let { put(field, it) }
+                        }
+                    },
+                )
+                put("spec", buildJsonObject { put("replicas", obj.long("spec", "replicas") ?: 0) })
+                put("status", buildJsonObject { put("replicas", obj.long("status", "replicas") ?: 0) })
+            },
+        )
+    }
+
+    /** The object after [written] was sent to [subresource] of [current]. */
+    private fun fromView(current: KubeObject, subresource: String?, written: JsonObject): JsonObject = when (subresource) {
+        SCALE -> JsonTree.set(current.raw, REPLICAS, scaleReplicas(current, written))
+        STATUS -> written[STATUS]?.let { JsonObject(current.raw + (STATUS to it)) } ?: JsonObject(current.raw - STATUS)
+        else -> written
+    }
+
+    private fun scaleReplicas(current: KubeObject, scale: JsonObject): JsonElement =
+        scaleReplicas(current.kind.orEmpty(), current.name.orEmpty(), scale)
+
+    private fun scaleReplicas(target: ObjectRef, scale: JsonObject): JsonElement = scaleReplicas("Scale", target.name, scale)
+
+    private fun scaleReplicas(kind: String, name: String, scale: JsonObject): JsonElement {
+        val replicas = (scale["spec"] as? JsonObject)?.get("replicas") ?: return JsonPrimitive(0)
+        val count = (replicas as? JsonPrimitive)?.content?.toLongOrNull()
+        if (count == null || count < 0) {
+            val text = (replicas as? JsonPrimitive)?.content ?: replicas.toString()
+            val cause = StatusCause(
+                StatusCauseReasons.FIELD_VALUE_INVALID,
+                "Invalid value: $text: must be greater than or equal to 0",
+                "spec.replicas",
+            )
+            throw FakeWriteErrors.invalid(kind, name, listOf(cause))
+        }
+        return JsonPrimitive(count)
+    }
+
+    private fun jsonPatch(document: JsonObject, body: String): JsonObject {
+        val operations = KubeJson.parse(body, what = "patch").element as? JsonArray
+            ?: throw apiError(400, StatusReasons.BAD_REQUEST, "a JSON patch is an array of operations")
+        val patched = try {
+            JsonPatch.apply(document, operations)
+        } catch (e: IllegalArgumentException) {
+            throw apiError(422, StatusReasons.INVALID, "the server rejected our request due to an error in our request: ${e.message}")
+        }
+        return patched as? JsonObject ?: throw apiError(422, StatusReasons.INVALID, "the patched document is not an object")
+    }
+
+    private fun updater(options: WriteOptions, subresource: String?): FieldOwner =
+        FieldOwner(options.fieldManager ?: DEFAULT_FIELD_MANAGER, FieldOwner.UPDATE, modelled(subresource))
+
+    private fun modelled(subresource: String?): String? = subresource?.takeIf { it == SCALE || it == STATUS }
+
+    private fun notFound(target: ObjectRef): KubeException.Api {
+        val resource = target.resource.resource
+        val what = if (resource.group.isEmpty()) resource.resource else "${resource.resource}.${resource.group}"
+        val details = StatusDetails(name = target.name, group = resource.group.takeIf { it.isNotEmpty() }, kind = resource.resource)
+        return KubeException.Api(
+            KubeStatus(
+                code = 404,
+                status = "Failure",
+                reason = StatusReasons.NOT_FOUND,
+                message = "$what \"${target.name}\" not found",
+                details = details,
+            ),
+        )
+    }
+
+    private fun modified(target: ObjectRef): KubeException.Api =
+        FakeWriteErrors.modified(target.resource.resource.resource, target.name, target.resource.resource.group)
+
+    private fun preconditionFailed(
+        kind: String,
+        name: String,
+        what: String,
+        expected: String,
+        actual: String?,
+        hint: String,
+    ): KubeException.Api =
+        KubeException.Api(
+            KubeStatus(
+                code = 409,
+                status = "Failure",
+                reason = StatusReasons.CONFLICT,
+                message = "Operation cannot be fulfilled on $kind \"$name\": the $what in the precondition ($expected) does not match " +
+                    "the $what in record (${actual.orEmpty()}). The object might have been $hint",
+                details = StatusDetails(name = name, kind = kind),
+            ),
+        )
 
     private fun matching(target: CollectionRef, options: ListOptions): List<KubeObject> {
         val all = objects[target.resource.resource]?.values.orEmpty()
@@ -544,22 +929,47 @@ public class FakeKubeClient(
 
     private fun stamp(obj: KubeObject, keepVersion: Boolean): KubeObject {
         counter++
-        var result = obj
+        var result = obj.raw
         if (obj.uid == null) result = setMetadata(result, "uid", JsonPrimitive("uid-$counter"))
         if (!keepVersion || obj.resourceVersion == null) result = setMetadata(result, "resourceVersion", JsonPrimitive(counter.toString()))
-        return result
+        return if (result === obj.raw) obj else KubeObject(result)
     }
 
-    private fun setMetadata(obj: KubeObject, field: String, value: JsonElement): KubeObject {
-        val metadata = LinkedHashMap(obj.metadata ?: JsonObject(emptyMap()))
-        metadata[field] = value
-        val raw = LinkedHashMap(obj.raw)
-        raw["metadata"] = JsonObject(metadata)
-        return KubeObject(JsonObject(raw))
+    /**
+     * The uid and resource version of a write. A dry run does not count: its answer keeps the version of
+     * [previous], and has none for an object that would be created, as on the server.
+     */
+    private fun stamp(raw: JsonObject, previous: KubeObject?, dryRun: Boolean): KubeObject {
+        val number = if (dryRun) counter + 1 else ++counter
+        var result = raw
+        if (KubeObject(result).uid == null) result = setMetadata(result, "uid", JsonPrimitive("uid-$number"))
+        val version = if (dryRun) previous?.resourceVersion else number.toString()
+        result =
+            if (version ==
+                null
+            ) {
+                JsonTree.remove(result, listOf("metadata", "resourceVersion"))
+            } else {
+                setMetadata(result, "resourceVersion", JsonPrimitive(version))
+            }
+        return KubeObject(result)
+    }
+
+    private fun setMetadata(raw: JsonObject, field: String, value: JsonElement): JsonObject {
+        val metadata = raw["metadata"] as? JsonObject ?: JsonObject(emptyMap())
+        return JsonObject(raw + ("metadata" to JsonObject(metadata + (field to value))))
     }
 
     private fun apiError(code: Int, reason: String, message: String): KubeException.Api =
         KubeException.Api(KubeStatus(code = code, status = "Failure", reason = reason, message = message))
+
+    public companion object {
+        /** The field manager of writes that name none. The API server takes the first word of the `User-Agent` then. */
+        public const val DEFAULT_FIELD_MANAGER: String = "unknown"
+        private const val SCALE = "scale"
+        private const val STATUS = "status"
+        private val REPLICAS = listOf("spec", "replicas")
+    }
 
     private data class LogKey(val namespace: String?, val name: String, val container: String?, val previous: Boolean)
 
