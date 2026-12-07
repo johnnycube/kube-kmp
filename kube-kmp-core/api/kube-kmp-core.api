@@ -35,6 +35,28 @@ public final class io/github/johnnycube/kubekmp/core/Condition {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/johnnycube/kubekmp/core/FieldManagerConflict {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/core/FieldManagerConflict;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/core/FieldManagerConflict;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/core/FieldManagerConflict;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getApiVersion ()Ljava/lang/String;
+	public final fun getField ()Ljava/lang/String;
+	public final fun getManager ()Ljava/lang/String;
+	public final fun getMessage ()Ljava/lang/String;
+	public final fun getSubresource ()Ljava/lang/String;
+	public final fun getTime ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/johnnycube/kubekmp/core/GroupVersion {
 	public static final field Companion Lio/github/johnnycube/kubekmp/core/GroupVersion$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
@@ -130,13 +152,16 @@ public final class io/github/johnnycube/kubekmp/core/KubeException$Api : io/gith
 	public static final field Companion Lio/github/johnnycube/kubekmp/core/KubeException$Api$Companion;
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/KubeStatus;Ljava/lang/Long;)V
 	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/core/KubeStatus;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCauses ()Ljava/util/List;
 	public final fun getCode ()I
 	public final fun getDetails ()Lio/github/johnnycube/kubekmp/core/StatusDetails;
+	public final fun getFieldManagerConflicts ()Ljava/util/List;
 	public final fun getRetryAfterSeconds ()Ljava/lang/Long;
 	public final fun getStatus ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
 	public final fun isAlreadyExists ()Z
 	public final fun isBadRequest ()Z
 	public final fun isConflict ()Z
+	public final fun isFieldManagerConflict ()Z
 	public final fun isForbidden ()Z
 	public final fun isGone ()Z
 	public final fun isInvalid ()Z
@@ -482,6 +507,20 @@ public final class io/github/johnnycube/kubekmp/core/StatusCause {
 	public final fun getReason ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/core/StatusCauseReasons {
+	public static final field FIELD_MANAGER_CONFLICT Ljava/lang/String;
+	public static final field FIELD_VALUE_DUPLICATE Ljava/lang/String;
+	public static final field FIELD_VALUE_FORBIDDEN Ljava/lang/String;
+	public static final field FIELD_VALUE_INVALID Ljava/lang/String;
+	public static final field FIELD_VALUE_NOT_FOUND Ljava/lang/String;
+	public static final field FIELD_VALUE_NOT_SUPPORTED Ljava/lang/String;
+	public static final field FIELD_VALUE_REQUIRED Ljava/lang/String;
+	public static final field FIELD_VALUE_TOO_LONG Ljava/lang/String;
+	public static final field FIELD_VALUE_TOO_MANY Ljava/lang/String;
+	public static final field FIELD_VALUE_TYPE_INVALID Ljava/lang/String;
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/core/StatusCauseReasons;
 }
 
 public final class io/github/johnnycube/kubekmp/core/StatusDetails {

@@ -49,17 +49,51 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
         /** 404: the object or the resource does not exist. */
         public val isNotFound: Boolean get() = code == 404
 
-        /** 409 with reason `Conflict`: the resource version is stale. Read again and retry the update. */
-        public val isConflict: Boolean get() = code == 409 && status.reason != StatusReasons.ALREADY_EXISTS
+        /** The causes in [details]: one per invalid field of a 422, one per field and owner of an apply conflict. Empty when the server sent none. */
+        public val causes: List<StatusCause> get() = status.details?.causes.orEmpty()
+
+        /**
+         * The fields a server-side apply could not set because other field managers own them with different values,
+         * each with its current owner. Empty for every other answer.
+         *
+         * An app shows them as a conflict view and offers the two ways out the API has: repeat the apply with
+         * `force`, which takes the fields over, or drop the fields from the applied configuration, which leaves them
+         * to their owner. A dry run reports the same conflicts without changing anything.
+         */
+        public val fieldManagerConflicts: List<FieldManagerConflict> =
+            if (status.code ==
+                CONFLICT
+            ) {
+                status.details?.causes.orEmpty().mapNotNull { FieldManagerConflictCauses.read(it) }
+            } else {
+                emptyList()
+            }
+
+        /** 409 from a server-side apply that sets fields other field managers own. [fieldManagerConflicts] lists them. */
+        public val isFieldManagerConflict: Boolean get() = fieldManagerConflicts.isNotEmpty()
+
+        /**
+         * 409 with a reason other than `AlreadyExists`: the write lost against the current state of the object.
+         *
+         * - [isFieldManagerConflict]: a server-side apply sets fields that other field managers own.
+         * - Otherwise the object changed since it was read: `metadata.resourceVersion` of an update, or of an apply
+         *   configuration that carries one, is stale; or a delete precondition (uid, resource version) did not hold.
+         *   Read the object again and repeat the write. These answers carry no causes.
+         */
+        public val isConflict: Boolean get() = code == CONFLICT && status.reason != StatusReasons.ALREADY_EXISTS
 
         /** 409 with reason `AlreadyExists`, on create. */
-        public val isAlreadyExists: Boolean get() = code == 409 && status.reason == StatusReasons.ALREADY_EXISTS
+        public val isAlreadyExists: Boolean get() = code == CONFLICT && status.reason == StatusReasons.ALREADY_EXISTS
 
         /** 410: the resource version or continue token expired. A watch must start again with a fresh list. */
         public val isGone: Boolean
             get() = code == 410 || status.reason == StatusReasons.EXPIRED || status.reason == StatusReasons.GONE
 
-        /** 422: the object failed validation. [StatusDetails.causes] lists the fields. */
+        /**
+         * 422: the object, or the options of the request, failed validation. [causes] lists the fields with a reason
+         * from [StatusCauseReasons] and the server's text. [details] names the object, or `PatchOptions` and the
+         * like when an option was refused (for example `fieldManager` for a server-side apply without one).
+         */
         public val isInvalid: Boolean get() = code == 422 || status.reason == StatusReasons.INVALID
 
         /** 400. */
@@ -77,6 +111,7 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
             get() = isTooManyRequests || isServerTimeout || code == 500 || code == 502 || code == 503
 
         public companion object {
+            private const val CONFLICT = 409
             private val REASONS = mapOf(
                 400 to StatusReasons.BAD_REQUEST,
                 401 to StatusReasons.UNAUTHORIZED,

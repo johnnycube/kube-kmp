@@ -2,15 +2,126 @@ package io.github.johnnycube.kubekmp.core
 
 import kotlinx.serialization.json.JsonObject
 
-/** One cause in [StatusDetails.causes], for example a field that failed validation. */
+/**
+ * One cause in [StatusDetails.causes], for example a field that failed validation.
+ *
+ * [field] comes in two notations, depending on who wrote the cause. Validation (422 `Invalid`) names the field as
+ * `spec.replicas` or `spec.template.spec.containers[0].name`: no leading dot, list items by index. Server-side
+ * apply (409 with [StatusCauseReasons.FIELD_MANAGER_CONFLICT]) names it as `.spec.replicas` or
+ * `.spec.template.spec.containers[name="web"].image`: a leading dot, items of keyed lists by their key. A cause
+ * about the request options instead of the object names the option, for example `fieldManager`.
+ */
 public data class StatusCause(
-    /** Machine-readable cause, for example `FieldValueRequired` or, for exec, `ExitCode`. */
+    /** Machine-readable cause, see [StatusCauseReasons]; for exec, `ExitCode`. */
     val reason: String? = null,
     /** Human-readable text. Untrusted. */
     val message: String? = null,
-    /** The field that caused the error, for example `spec.replicas`. */
+    /** The field that caused the error, for example `spec.replicas`. Untrusted. */
     val field: String? = null,
 )
+
+/** Well-known values of [StatusCause.reason]. The server may send others. */
+public object StatusCauseReasons {
+    /** Server-side apply: another field manager owns the field with a different value. See [FieldManagerConflict]. */
+    public const val FIELD_MANAGER_CONFLICT: String = "FieldManagerConflict"
+
+    /** The value is malformed or out of range. */
+    public const val FIELD_VALUE_INVALID: String = "FieldValueInvalid"
+
+    /** A required field is missing or empty. */
+    public const val FIELD_VALUE_REQUIRED: String = "FieldValueRequired"
+
+    /** The value must be unique and is not, for example two containers with the same name. */
+    public const val FIELD_VALUE_DUPLICATE: String = "FieldValueDuplicate"
+
+    /** The value refers to something that does not exist. */
+    public const val FIELD_VALUE_NOT_FOUND: String = "FieldValueNotFound"
+
+    /** The value is not one of the supported values; the message lists them. */
+    public const val FIELD_VALUE_NOT_SUPPORTED: String = "FieldValueNotSupported"
+
+    /** The field must not be set here, for example an immutable field that was changed. */
+    public const val FIELD_VALUE_FORBIDDEN: String = "FieldValueForbidden"
+
+    /** The value is too long. */
+    public const val FIELD_VALUE_TOO_LONG: String = "FieldValueTooLong"
+
+    /** A list or map has too many items. */
+    public const val FIELD_VALUE_TOO_MANY: String = "FieldValueTooMany"
+
+    /** The value has the wrong type. */
+    public const val FIELD_VALUE_TYPE_INVALID: String = "FieldValueTypeInvalid"
+}
+
+/**
+ * One field a server-side apply could not set, because another field manager owns it and holds a different value.
+ * The server sends one per field and owner in a 409, as a cause with reason
+ * [StatusCauseReasons.FIELD_MANAGER_CONFLICT]; [KubeException.Api.fieldManagerConflicts] reads them.
+ *
+ * The server does not send the owner as data. It writes it into the cause message, in a form that has been stable
+ * since server-side apply exists: `conflict with "<manager>"`, then ` with subresource "<subresource>"` when the
+ * owner wrote through one, then ` using <apiVersion>` when the owner wrote with update or patch instead of apply.
+ * This type holds what could be read from it. When a server words the message differently, [manager] is null and
+ * [message] still carries the text.
+ *
+ * All text is untrusted cluster content: a field manager name is chosen by whoever wrote the object.
+ */
+public data class FieldManagerConflict(
+    /**
+     * The field, in the notation of server-side apply: `.spec.replicas`, or
+     * `.spec.template.spec.containers[name="web"].image` for an item of a keyed list. Empty when the server named none.
+     */
+    val field: String,
+    /** The field manager that owns the field now, as in `metadata.managedFields[].manager`. Null when the message could not be read. */
+    val manager: String? = null,
+    /** The subresource the owner wrote through, for example `scale` or `status`. Null for the object itself. */
+    val subresource: String? = null,
+    /**
+     * The `apiVersion` the owner wrote with. The server names it only for an owner that wrote with update or patch
+     * (operation `Update` in `managedFields`); it is null for an owner that used server-side apply.
+     */
+    val apiVersion: String? = null,
+    /** RFC 3339 time of the owner's write, on the servers that name it. */
+    val time: String? = null,
+    /** The cause message as the server sent it. */
+    val message: String? = null,
+)
+
+/** Reads and writes the cause the API server sends for a [FieldManagerConflict]. Shared plumbing, also for test doubles. */
+@InternalKubeKmpApi
+public object FieldManagerConflictCauses {
+    /** Reads [cause], or returns null when it is not a field manager conflict. Never throws. */
+    public fun read(cause: StatusCause): FieldManagerConflict? {
+        if (cause.reason != StatusCauseReasons.FIELD_MANAGER_CONFLICT) return null
+        val message = cause.message
+        val field = cause.field.orEmpty()
+        val reader = QuotedReader(message.orEmpty())
+        val manager = if (reader.skip("conflict with ")) reader.quoted() else null
+        if (manager == null) return FieldManagerConflict(field = field, message = message)
+        val subresource = if (reader.skip(" with subresource ")) reader.quoted() else null
+        var apiVersion: String? = null
+        var time: String? = null
+        if (reader.skip(" using ")) {
+            val rest = reader.rest()
+            val at = rest.indexOf(" at ")
+            apiVersion = (if (at < 0) rest else rest.substring(0, at)).takeIf { it.isNotEmpty() }
+            time = if (at < 0) null else rest.substring(at + " at ".length).takeIf { it.isNotEmpty() }
+        }
+        return FieldManagerConflict(field, manager, subresource, apiVersion, time, message)
+    }
+
+    /** The cause the API server sends for [conflict]: its message when it has one, else the server's wording for its owner. */
+    public fun write(conflict: FieldManagerConflict): StatusCause = StatusCause(
+        reason = StatusCauseReasons.FIELD_MANAGER_CONFLICT,
+        message = conflict.message ?: buildString {
+            append("conflict with ").append(goQuote(conflict.manager.orEmpty()))
+            conflict.subresource?.let { append(" with subresource ").append(goQuote(it)) }
+            conflict.apiVersion?.let { append(" using ").append(it) }
+            if (conflict.apiVersion != null && conflict.time != null) append(" at ").append(conflict.time)
+        },
+        field = conflict.field,
+    )
+}
 
 /** The `details` of a `Status`: which object the error concerns and why. */
 public data class StatusDetails(
@@ -18,7 +129,10 @@ public data class StatusDetails(
     val name: String? = null,
     /** Group of the object. */
     val group: String? = null,
-    /** Kind of the object. */
+    /**
+     * Kind of the object. Servers are not consistent here: some answers carry the kind (`ConfigMap`), others the
+     * plural resource name (`configmaps`). Show it, do not compare it.
+     */
     val kind: String? = null,
     /** UID of the object. */
     val uid: String? = null,
@@ -42,7 +156,10 @@ public object StatusReasons {
     /** 409 on create. */
     public const val ALREADY_EXISTS: String = "AlreadyExists"
 
-    /** 409 on update with a stale resource version. */
+    /**
+     * 409: the write lost against the state of the object. A stale resource version on update or apply, a failed
+     * precondition on delete, or a server-side apply that sets fields another field manager owns.
+     */
     public const val CONFLICT: String = "Conflict"
 
     /** 410: the resource version or continue token is too old. */
@@ -120,4 +237,86 @@ public data class KubeStatus(
             retryAfterSeconds = json.long("retryAfterSeconds")?.takeIf { it > 0 },
         )
     }
+}
+
+/** Reads the Go-quoted strings (`%q`) the API server writes into cause messages. */
+private class QuotedReader(private val text: String) {
+    private var position = 0
+
+    /** Moves past [prefix] when the text continues with it. */
+    fun skip(prefix: String): Boolean {
+        if (!text.startsWith(prefix, position)) return false
+        position += prefix.length
+        return true
+    }
+
+    /** What is left. */
+    fun rest(): String = text.substring(position)
+
+    /** The quoted string at the position, unescaped, or null when there is none or it does not end. */
+    fun quoted(): String? {
+        if (position >= text.length || text[position] != '"') return null
+        val out = StringBuilder()
+        var index = position + 1
+        while (index < text.length) {
+            val char = text[index]
+            if (char == '"') {
+                position = index + 1
+                return out.toString()
+            }
+            if (char != '\\' || index + 1 >= text.length) {
+                out.append(char)
+                index++
+                continue
+            }
+            val escape = text[index + 1]
+            index += 2
+            val digits = when (escape) {
+                'x' -> 2
+                'u' -> 4
+                'U' -> 8
+                else -> 0
+            }
+            if (digits == 0) {
+                out.append(SIMPLE_ESCAPES[escape] ?: escape)
+                continue
+            }
+            val code =
+                text.substring(index, minOf(index + digits, text.length)).takeIf { it.length == digits }?.toIntOrNull(16) ?: return null
+            index += digits
+            appendCodePoint(out, code)
+        }
+        return null
+    }
+
+    private fun appendCodePoint(out: StringBuilder, code: Int) {
+        when (code) {
+            in 0..0xFFFF -> out.append(code.toChar())
+            in 0x10000..0x10FFFF -> {
+                val offset = code - 0x10000
+                out.append((0xD800 + (offset shr 10)).toChar()).append((0xDC00 + (offset and 0x3FF)).toChar())
+            }
+            else -> out.append('\uFFFD')
+        }
+    }
+
+    private companion object {
+        val SIMPLE_ESCAPES = mapOf('n' to '\n', 'r' to '\r', 't' to '\t')
+    }
+}
+
+/** Quotes [text] the way Go's `%q` does for the characters a field manager name may hold. */
+private fun goQuote(text: String): String = buildString(text.length + 2) {
+    append('"')
+    for (char in text) {
+        when (char) {
+            '"' -> append("\\\"")
+            '\\' -> append("\\\\")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> append(char)
+        }
+    }
+    append('"')
 }
