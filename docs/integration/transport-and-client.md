@@ -56,11 +56,16 @@ interface KubeClient : AutoCloseable {
     suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions = UpdateOptions()): KubeObject
     suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions = PatchOptions()): KubeObject
     suspend fun delete(target: ObjectRef, options: DeleteOptions = DeleteOptions()): DeleteResult // Deleted | Pending
-    suspend fun deleteCollection(target: CollectionRef, list: ListOptions = ListOptions(limit = null), options: DeleteOptions = DeleteOptions())
+    suspend fun deleteCollection(
+        target: CollectionRef,
+        list: ListOptions = ListOptions(limit = null),
+        options: DeleteOptions = DeleteOptions(),
+    ): KubeList // the deleted objects; with dry run, the ones that would go
     suspend fun getRaw(request: RawGet): RawResponse
     override fun close()
 }
 suspend fun KubeClient.listAll(target: CollectionRef, options: ListOptions = ListOptions(), maxRestarts: Int = 2): KubeList
+suspend fun KubeClient.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
 ```
 
 Per-verb options:
@@ -74,7 +79,9 @@ Per-verb options:
   - `initialEvents()`.
 - `GetOptions`.
 - `CreateOptions`, `UpdateOptions` and `PatchOptions` each carry `WriteOptions(dryRun, fieldManager, fieldValidation)`.
-- `DeleteOptions(preconditions, gracePeriodSeconds, propagationPolicy, dryRun)`, sent as the request body.
+- `ApplyOptions(fieldManager, force, dryRun, fieldValidation)` for `serverSideApply`; the field manager is required.
+- `DeleteOptions(gracePeriodSeconds, propagationPolicy, preconditions, dryRun)`, sent as the request body.
+- Writes, dry run and their errors are described in "Writes: server-side apply, dry run, conflicts" below.
 - `TableOptions(includeObject)`.
 - `LogOptions(container, follow, previous, tailLines, sinceSeconds, sinceTime, timestamps, limitBytes)`, validated
   like the server does: `tailLines >= 0`, `sinceSeconds > 0`, `limitBytes > 0`, `sinceSeconds` and `sinceTime`
@@ -419,8 +426,9 @@ TLS sessions.
   framing, ERROR, idle timeout, cancellation, close, Table and fallback, discovery ETags, log options, framing,
   timeouts and errors); `LogsTest` for the pure log parts.
 - `kube-kmp-client` `jvmTest`: `OkHttpTlsTest` against MockWebServer with `HeldCertificate`.
-- `kube-kmp-testing` `commonTest`: `KubeClientContract`, run against `FakeKubeClient` and against `KtorKubeClient`
-  over `FakeApiServer`, a MockEngine API server backed by a `FakeKubeClient`.
+- `kube-kmp-client` `commonTest`: `KtorWritesTest` for apply, dry run, delete options and write errors on the wire.
+- `kube-kmp-testing` `commonTest`: `KubeClientContract` and `WriteContract`, run against `FakeKubeClient` and against
+  `KtorKubeClient` over `FakeApiServer`, a MockEngine API server backed by a `FakeKubeClient`.
 - Live: `LiveConformanceTest` (`kube-kmp-client` `jvmTest`) runs when `KUBEKMP_IT_KUBECONFIG` names a kubeconfig
   of a local throwaway cluster, and is skipped otherwise:
 
@@ -431,6 +439,9 @@ TLS sessions.
   It uses the file's current context, refuses the default kubeconfig and any server not on loopback, and cleans
   up its `kubekmp-it-*` namespace and the `widgets.kubekmp.test` CRD. The log tests read the sample workloads of
   `.k3d/samples.yaml` (`shop/web`, `payments/api`, `payments/batch-worker`) and are skipped when they are missing.
+- Live: `LiveApplyTest`, gated the same way, covers apply with two field managers, force, dry run on every verb,
+  invalid objects, the scale and status subresources, delete options and the standard actions. It works in a
+  `kk-apply-*` namespace and deletes it; its only request outside is a dry-run patch of a node.
 
 ## Core URL types and ServerEndpoint
 
@@ -571,6 +582,118 @@ describes what was built.
 11. **Tests.** Add MockEngine contract tests in `kube-kmp-testing` that run the same scenarios against
     `FakeKubeClient` and the Ktor client, so the fake stays faithful.
 
+## Writes: server-side apply, dry run, conflicts
+
+### Calls
+
+```kotlin
+sealed interface Patch { Json(body); Merge(body); StrategicMerge(body); Apply(body, fieldManager, force = false) }
+fun Patch.Apply.Companion.of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Patch.Apply
+data class ApplyOptions(fieldManager: String, force: Boolean = false, dryRun: Boolean = false, fieldValidation: FieldValidation? = null)
+suspend fun KubeClient.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
+
+// Errors as data, on KubeException.Api
+val causes: List<StatusCause>                              // StatusCause(reason, message, field)
+val fieldManagerConflicts: List<FieldManagerConflict>      // FieldManagerConflict(field, manager, subresource, apiVersion, time, message)
+val isFieldManagerConflict: Boolean
+val KubeException.Api.isApplySchemaError: Boolean          // kube-kmp-client
+object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_VALUE_REQUIRED; ... }
+```
+
+- **Server-side apply** is `PATCH` with `application/apply-patch+yaml`, `fieldManager` and, to take fields over,
+  `force=true`. `serverSideApply` is the shorthand for `patch(target, Patch.Apply.of(...), PatchOptions(...))`. The
+  server creates the object when it does not exist and returns the object after the apply.
+- **The body is JSON.** JSON is valid YAML, so the media type is the YAML one that every server reads. The library
+  sends the caller's JSON tree as it is, because the tree that was validated and compared is then the tree the
+  server reads; the server's YAML parser has its own rules for unquoted scalars. A caller with YAML text decodes it
+  with `KubeYaml` first. `Patch.Apply(body, ...)` still takes any text, YAML included.
+- **The configuration** needs `apiVersion`, `kind` and the name of the target. `Patch.Apply.of` leaves out
+  `metadata.managedFields`, which the server refuses in a configuration. A `metadata.resourceVersion` in it turns
+  the apply into a compare-and-swap. An object read from the cluster can be edited and applied as a whole: a field
+  that keeps its value never conflicts, it becomes shared with its owner.
+- **Subresources** are addressed with `ObjectRef.subresource`. `status` takes a configuration of the kind itself,
+  of which only `status` is used. `scale` takes an `autoscaling/v1` `Scale` and returns one. The object must exist.
+- **Dry run** is `dryRun=All` on create, update, every patch and apply (`WriteOptions.dryRun`,
+  `ApplyOptions.dryRun`), and `dryRun: ["All"]` in the body of delete and delete collection
+  (`DeleteOptions.dryRun`). The server runs defaulting, validation and admission and answers as for the real call,
+  errors included; the result is the object to compare with the live one. Nothing is stored. The answer for an
+  object that would be created has a uid and no resource version; for an existing object it keeps the live version.
+- **Delete** answers `DeleteResult.Deleted` with the server's `Status` (its details carry the uid), or
+  `DeleteResult.Pending` with the object when it waits for finalizers, a grace period or foreground deletion. A dry
+  run answers in the same two shapes. `deleteCollection` returns the objects it deleted, or would delete.
+
+### Errors
+
+| Answer | Read it with | Meaning |
+| --- | --- | --- |
+| 409 `Conflict` with `FieldManagerConflict` causes | `isFieldManagerConflict`, `fieldManagerConflicts` | An apply changes fields other managers own. One entry per field and owner. Apply again with `force`, or leave the fields out |
+| 409 `Conflict` without causes | `isConflict` | The object changed: stale `metadata.resourceVersion` on update or apply, or a delete precondition failed. Read again |
+| 409 `AlreadyExists` | `isAlreadyExists` | Create of an existing name |
+| 422 `Invalid` | `isInvalid`, `causes` | Validation refused the object, or an option of the request. One cause per field |
+| 500 without reason, message `failed to create typed patch object ...` | `isApplySchemaError` | An apply configuration with a field the kind does not have, or a value of the wrong type. `fieldValidation` does not change it |
+| 400 `BadRequest` | `isBadRequest` | Unknown field on create, update or a JSON or merge patch with `FieldValidation.STRICT`; an apply configuration without `apiVersion` or `kind`, with another name than the target, or with `managedFields` |
+
+- The server does not send the owner of a conflicting field as data. It writes `conflict with "<manager>"`, then
+  ` with subresource "<name>"` and ` using <apiVersion>` where they apply, into the cause message.
+  `FieldManagerConflict` holds what was read from it; `manager` is null when a server words it differently, and
+  `message` keeps the text. `apiVersion` is present only for an owner that wrote with update or patch.
+- Field paths come in two notations. Conflicts use `.spec.replicas` and
+  `.spec.template.spec.containers[name="web"].image`; validation uses `spec.replicas` and
+  `spec.template.spec.containers[0].name`.
+- `isRetryable` is true for an apply schema error, because of its code: ask `isApplySchemaError` first. The client
+  itself never repeats a write the server answered, except after a 429.
+- An empty map in a configuration (`labels: {}`) is a field of its own. The server stores nothing for it, so a
+  second manager that applies the same empty map conflicts with the first. Leave empty maps out.
+- An update of a `Scale` carries the resource version of the workload, which its controller bumps with every status
+  it writes. Scale with a merge patch of the subresource, or expect the 409 and retry.
+
+### Who owns this field
+
+Reads keep `metadata.managedFields` as the server sends it: `get` returns it, live lists drop it
+(`KubeObject.slimmed()`), so a view that shows owners reads the object with `get`. Each entry names a `manager`,
+an `operation` (`Apply` or `Update`), an optional `subresource`, a `time`, and the fields in `fieldsV1`: a tree
+whose keys are `f:<field>` for a field, `k:{"name":"web"}` for the item of a list with that key, `v:<value>` for an
+item of a set, `i:<index>` for an item by position, and `.` for the item itself. The owners of a field are the
+entries whose tree holds its path:
+
+```kotlin
+/** The managers that own [field] of [obj], for example `owners(deployment, "spec", "replicas")`. */
+fun owners(obj: KubeObject, vararg field: String): List<String> {
+    val entries = obj.arrayAt("metadata", "managedFields")?.size ?: 0
+    val path = field.map { "f:$it" }.toTypedArray()
+    return (0 until entries).mapNotNull { index ->
+        val entry = arrayOf("metadata", "managedFields", index.toString())
+        obj.element(*entry, "fieldsV1", *path) ?: return@mapNotNull null
+        obj.string(*entry, "manager")
+    }
+}
+```
+
+An item of a keyed list is one more segment in the server's own spelling, for example
+`"f:containers", """k:{"name":"web"}""", "f:image"` below `f:spec`, `f:template`, `f:spec`.
+
+A manager name is untrusted text, like every string from the cluster. A write without `fieldManager` is recorded
+under the first word of the `User-Agent`, `kube-kmp` by default; `KubeClientConfig.defaultFieldManager` names the
+create, update and patch calls of a client that set none.
+
+### Standard actions
+
+The actions of an admin app are these calls. `LiveApplyTest` runs each against a real cluster.
+
+| Action | Call |
+| --- | --- |
+| Scale | `patch(ref.subresource("scale"), Patch.Merge("""{"spec":{"replicas":3}}"""))`; `get` of the same reference reads the current `Scale` |
+| Rollout restart | `patch(ref, Patch.StrategicMerge(...))` setting the pod template annotation `kubectl.kubernetes.io/restartedAt` to the current time. For custom resources `Patch.Merge` with the same body |
+| Rollout undo | `list` the ReplicaSets of the Deployment, take `spec.template` of the one with the wanted `deployment.kubernetes.io/revision`, remove its `pod-template-hash` label, and `patch(ref, Patch.Json("""[{"op":"replace","path":"/spec/template","value":...}]"""))`. StatefulSets and DaemonSets keep their history in ControllerRevisions, whose `data` is the patch to send |
+| Pause, resume | `patch(ref, Patch.Merge("""{"spec":{"paused":true}}"""))`, and `null` to resume |
+| Cordon, uncordon | `patch(node, Patch.StrategicMerge("""{"spec":{"unschedulable":true}}"""))`, and `null` to uncordon |
+| Delete | `delete(ref, DeleteOptions(propagationPolicy, gracePeriodSeconds, preconditions))`; `Preconditions(uid)` keeps a recreated object safe. With `dryRun` for the preview; `deleteCollection` for a selection |
+| Trigger a CronJob | `get` the CronJob, then `create` a Job in its namespace from `spec.jobTemplate` (its labels, annotations and `spec`), with the annotation `cronjob.kubernetes.io/instantiate: manual` and an owner reference to the CronJob |
+| Apply an edit | `serverSideApply` with `dryRun`, compare, then without; on a conflict show `fieldManagerConflicts` and offer `force` |
+
+Each of them takes `dryRun = true` in its options for a preview. Suspend and resume of a CronJob, or of a Flux or
+Argo CD object, are merge patches of the same shape as pause.
+
 ## Using FakeKubeClient in consumer tests
 
 Add `testImplementation(project(":kube-kmp-testing"))`, or the published artifact. `FakeKubeClient` implements
@@ -614,15 +737,34 @@ fun showsAnErrorWhenTheServerIsUnreachable() = runTest {
 What the fake models:
 - Objects per resource, a global resource version counter, uids, `AlreadyExists`, and `Conflict` on a stale
   `resourceVersion`.
+- Dry run on every write: the answer of the real call, nothing stored, the version counter untouched.
+- Field managers:
+  - every write records its owner and writes `metadata.managedFields` in the server's form, without times;
+  - a server-side apply creates a missing object, updates and removes the fields its manager applied before, shares
+    fields it leaves at their value, and fails with the server's 409 and `FieldManagerConflict` causes when it
+    changes a field of another manager, unless it forces;
+  - create, update and the other patches take the fields they change, under `WriteOptions.fieldManager` or
+    `FakeKubeClient.DEFAULT_FIELD_MANAGER`;
+  - an object seeded with `put` keeps the owners its `managedFields` name, so a manifest copied from a cluster
+    conflicts with its real managers;
+  - there is no schema: ownership is per leaf field and a list is one leaf, where the server tracks the items of
+    keyed lists. An empty map stays in the object, where the server would drop it.
+- Subresources: `scale` reads and writes a `Scale` over `spec.replicas` and `status.replicas` and refuses negative
+  replicas; a write to `status` changes only `status`.
+- Validation only where the test asks for it: `setValidator(resource) { obj -> causes }` fails create, update,
+  patch and apply with the server's 422, dry run included. A create without a name is always invalid.
+- `FakeWriteErrors` builds the server's write errors for `failNext`: `fieldManagerConflict`, `invalid`, `modified`,
+  `applySchemaError`.
 - Delete preconditions, and finalizers: `delete` returns `DeleteResult.Pending` with a deletion timestamp set.
+  `deleteCollection` returns what it deleted. Propagation policy and grace period are recorded, not acted on.
 - `list` honours scope, `limit`, `continue` and equality label selectors (`a=b,c!=d`). Other selector forms and
   field selectors are ignored.
 - `listTable` returns a table set with `setTable`, or else a synthesized Name/Age table (`serverRendered = false`).
-- Merge, strategic-merge and apply patches are applied as JSON merge patches. A JSON patch throws
-  `UnsupportedOperationException`.
+- Merge and strategic-merge patches are applied as JSON merge patches, so a strategic merge replaces lists. JSON
+  patches follow RFC 6902. An apply configuration must be JSON.
 - Scripted failures and recording:
   - `failNext(verb, error)` is consumed in order;
-  - `calls` records verb, path and options;
+  - `calls` records verb, path and options, and for writes the body and content type the real client sends;
   - `setRaw(path, response)` answers `getRaw`.
 - Watches are cold flows the test drives:
   - `awaitWatch()` / `awaitTableWatch()` return the next one opened;

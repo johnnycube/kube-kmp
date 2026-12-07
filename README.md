@@ -20,7 +20,8 @@ it may change in any 0.x release, and `api/` in each module records it. Not publ
 consume it as an included build.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
-`KtorKubeClient` with discovery, informers and pod log streaming, the exec and attach channel codec, OIDC session logic and the
+`KtorKubeClient` with discovery, informers, pod log streaming and all write paths (create, update, the patch types,
+server-side apply, delete with its options, each with dry run), the exec and attach channel codec, OIDC session logic and the
 OIDC HTTP client and login flow, kubeconfig parsing and mapping, safe YAML, platform crypto, and a fake client
 for consumers' tests.
 
@@ -31,9 +32,9 @@ What is tested, and where:
 - iOS: every module compiles for both iOS targets in CI on Linux. The common tests have not run on the iOS
   simulator yet, so the iOS crypto actuals are untested.
 - Not run anywhere yet: the Darwin HTTP engine (compiled, never exercised against a server).
-- Live tests: `LiveConformanceTest` needs a real cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`) and
-  `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). Both are skipped unless their variables are set,
-  so CI skips them.
+- Live tests: `LiveConformanceTest` and `LiveApplyTest` need a real cluster (a throwaway k3d cluster, via
+  `KUBEKMP_IT_KUBECONFIG`) and `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). They are skipped unless
+  their variables are set, so CI skips them.
 
 Not there yet: the WebSocket session for exec, attach and port-forward, cloud provider logins, typed models.
 

@@ -376,7 +376,7 @@ class LiveConformanceTest {
 }
 
 /** The current context of a kubeconfig, as test settings. */
-private class LiveCluster(
+internal class LiveCluster(
     val endpoint: ServerEndpoint,
     val trust: TlsTrust,
     val serverName: String?,
