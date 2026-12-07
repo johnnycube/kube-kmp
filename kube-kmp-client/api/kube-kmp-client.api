@@ -44,6 +44,29 @@ public final class io/github/johnnycube/kubekmp/client/ApiSubresource {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/johnnycube/kubekmp/client/ApplyKt {
+	public static final fun isApplySchemaError (Lio/github/johnnycube/kubekmp/core/KubeException$Api;)Z
+	public static final fun serverSideApply (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/ApplyOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/client/ApplyOptions {
+	public fun <init> (Ljava/lang/String;ZZLio/github/johnnycube/kubekmp/client/FieldValidation;)V
+	public synthetic fun <init> (Ljava/lang/String;ZZLio/github/johnnycube/kubekmp/client/FieldValidation;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Z
+	public final fun component3 ()Z
+	public final fun component4 ()Lio/github/johnnycube/kubekmp/client/FieldValidation;
+	public final fun copy (Ljava/lang/String;ZZLio/github/johnnycube/kubekmp/client/FieldValidation;)Lio/github/johnnycube/kubekmp/client/ApplyOptions;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/client/ApplyOptions;Ljava/lang/String;ZZLio/github/johnnycube/kubekmp/client/FieldValidation;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/ApplyOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDryRun ()Z
+	public final fun getFieldManager ()Ljava/lang/String;
+	public final fun getFieldValidation ()Lio/github/johnnycube/kubekmp/client/FieldValidation;
+	public final fun getForce ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/johnnycube/kubekmp/client/CreateOptions {
 	public fun <init> ()V
 	public fun <init> (Lio/github/johnnycube/kubekmp/client/WriteOptions;)V
@@ -498,6 +521,7 @@ public abstract interface class io/github/johnnycube/kubekmp/client/Patch {
 }
 
 public final class io/github/johnnycube/kubekmp/client/Patch$Apply : io/github/johnnycube/kubekmp/client/Patch {
+	public static final field Companion Lio/github/johnnycube/kubekmp/client/Patch$Apply$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Z)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
@@ -512,6 +536,11 @@ public final class io/github/johnnycube/kubekmp/client/Patch$Apply : io/github/j
 	public final fun getForce ()Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/Patch$Apply$Companion {
+	public final fun of (Lio/github/johnnycube/kubekmp/core/KubeObject;Ljava/lang/String;Z)Lio/github/johnnycube/kubekmp/client/Patch$Apply;
+	public static synthetic fun of$default (Lio/github/johnnycube/kubekmp/client/Patch$Apply$Companion;Lio/github/johnnycube/kubekmp/core/KubeObject;Ljava/lang/String;ZILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/Patch$Apply;
 }
 
 public final class io/github/johnnycube/kubekmp/client/Patch$Json : io/github/johnnycube/kubekmp/client/Patch {

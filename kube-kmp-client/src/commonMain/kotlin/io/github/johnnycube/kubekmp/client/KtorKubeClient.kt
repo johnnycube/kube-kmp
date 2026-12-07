@@ -183,9 +183,8 @@ public class KtorKubeClient(
     override suspend fun delete(target: ObjectRef, options: DeleteOptions): DeleteResult =
         exchange(KubeRequests.delete(target, options)) { KubeResponses.delete(it.status.value, bodyText(it), limits.json) }
 
-    override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions) {
-        exchange(KubeRequests.deleteCollection(target, list, options)) { bodyBytes(it) }
-    }
+    override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): KubeList =
+        exchange(KubeRequests.deleteCollection(target, list, options)) { KubeResponses.deletedCollection(bodyText(it), limits.json) }
 
     override suspend fun getRaw(request: RawGet): RawResponse =
         exchange(KubeRequests.raw(request)) { RawResponse(it.status.value, it.headers[HttpHeaders.ContentType], bodyBytes(it)) }

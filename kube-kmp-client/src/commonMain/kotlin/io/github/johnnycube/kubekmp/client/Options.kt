@@ -1,6 +1,7 @@
 package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
+import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeLimits
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -187,19 +188,30 @@ public data class GetOptions(
     public fun toQuery(): List<Pair<String, String>> = buildList { resourceVersion?.let { add("resourceVersion" to it) } }
 }
 
-/** Options shared by create, update and patch. */
+/**
+ * Options shared by create, update and patch.
+ *
+ * With [dryRun] the server runs the whole request, including defaulting, validation and admission, and returns
+ * the object it would have stored, without storing it: the call fails with the same errors as the real one and
+ * its result is what to compare with the live object. Dry run needs the same permission as the write itself.
+ */
 public data class WriteOptions(
-    /** Validate and admit, but do not persist. */
+    /** Validate and admit, but do not persist (`dryRun=All`). */
     val dryRun: Boolean = false,
-    /** Name of this client in `managedFields`. Required for server-side apply. */
+    /**
+     * Name of this client in `managedFields`. Required for server-side apply. For the other writes the server falls
+     * back to the first word of the `User-Agent`.
+     */
     val fieldManager: String? = null,
-    /** Server-side field validation. Null leaves the server default. */
+    /**
+     * What the server does with fields the kind does not have, and with duplicates. Null leaves the server default,
+     * [FieldValidation.WARN]. [FieldValidation.STRICT] fails create, update and the JSON and merge patches with a 400
+     * that names the field. A server-side apply refuses unknown fields whatever this says, see `isApplySchemaError`.
+     */
     val fieldValidation: FieldValidation? = null,
 ) {
     init {
-        require(fieldManager == null || (fieldManager.isNotBlank() && fieldManager.length <= MAX_FIELD_MANAGER)) {
-            "fieldManager must be 1 to 128 characters"
-        }
+        fieldManager?.let { requireFieldManager(it) }
     }
 
     /** Query parameters. Shared plumbing for the engines. */
@@ -209,9 +221,14 @@ public data class WriteOptions(
         fieldManager?.let { add("fieldManager" to it) }
         fieldValidation?.let { add("fieldValidation" to it.value) }
     }
+}
 
-    private companion object {
-        const val MAX_FIELD_MANAGER = 128
+private const val MAX_FIELD_MANAGER = 128
+
+/** The server's rule for field manager names, checked before the request. */
+internal fun requireFieldManager(name: String) {
+    require(name.isNotBlank() && name.length <= MAX_FIELD_MANAGER && name.none { it.code < 0x20 || it.code == 0x7F }) {
+        "fieldManager must be 1 to 128 printable characters"
     }
 }
 
@@ -233,23 +250,51 @@ public data class PatchOptions(
     val write: WriteOptions = WriteOptions(),
 )
 
-/** Preconditions of a delete: it fails with 409 unless the object still has this uid and resource version. */
+/** Options of [serverSideApply]. */
+public data class ApplyOptions(
+    /** Name of this client in `managedFields`, 1 to 128 printable characters. Use one name per actor, for example the app's name. */
+    val fieldManager: String,
+    /** Take over fields that other managers own instead of failing with a conflict. */
+    val force: Boolean = false,
+    /** Validate, admit and report conflicts, but do not persist (`dryRun=All`). */
+    val dryRun: Boolean = false,
+    /** Server-side field validation, see [WriteOptions.fieldValidation]. */
+    val fieldValidation: FieldValidation? = null,
+) {
+    init {
+        requireFieldManager(fieldManager)
+    }
+}
+
+/**
+ * Preconditions of a delete: it fails with a 409 ([KubeException.Api.isConflict], no causes) unless the object
+ * still has this uid and resource version.
+ */
 public data class Preconditions(
     /** Expected uid, so a recreated object with the same name is not deleted by mistake. */
     val uid: String? = null,
-    /** Expected resource version. */
+    /** Expected resource version, so an object that changed since it was shown is not deleted. */
     val resourceVersion: String? = null,
 )
 
 /** Options of delete and delete collection. Sent as a `DeleteOptions` body. */
 public data class DeleteOptions(
-    /** Grace period in seconds; 0 deletes immediately. Null uses the object's default. */
+    /**
+     * Grace period in seconds; 0 deletes immediately. Null uses the object's default, 30 seconds for a pod. An
+     * object that waits for its grace period comes back as [DeleteResult.Pending].
+     */
     val gracePeriodSeconds: Long? = null,
-    /** What happens to dependents. Null uses the resource's default. */
+    /**
+     * What happens to dependents, the objects whose owner reference names the deleted one. Null uses the
+     * resource's default, which is background for the built-in workloads.
+     */
     val propagationPolicy: PropagationPolicy? = null,
     /** Preconditions. */
     val preconditions: Preconditions? = null,
-    /** Validate, but do not delete. */
+    /**
+     * Run the delete without deleting (`dryRun: ["All"]`). The answer has the shape of the real one, see
+     * [DeleteResult]; a delete collection returns the objects it would delete.
+     */
     val dryRun: Boolean = false,
 ) {
     init {

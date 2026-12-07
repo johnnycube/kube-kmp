@@ -23,6 +23,8 @@ import io.github.johnnycube.kubekmp.core.long
 import io.github.johnnycube.kubekmp.core.obj
 import io.github.johnnycube.kubekmp.core.string
 import io.github.johnnycube.kubekmp.transport.HttpMethod
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 /**
  * One HTTP request, fully described without an engine. The Ktor client executes it as is: method, the path
@@ -206,9 +208,13 @@ public object KubeResponses {
     public fun list(body: String, limits: JsonLimits): KubeList {
         val parsed = KubeJson.parseObject(body, limits, what = "list")
         val items = parsed.element.array("items") ?: throw KubeException.Decode("Expected a list with items")
-        val metadata = parsed.element.obj("metadata")
+        return list(parsed.element, items, parsed.truncated)
+    }
+
+    private fun list(json: JsonObject, items: JsonArray, truncated: Boolean): KubeList {
+        val metadata = json.obj("metadata")
         return KubeList(
-            items = items.mapNotNull { it.asObjectOrNull()?.let { item -> KubeObject(item, parsed.truncated) } },
+            items = items.mapNotNull { it.asObjectOrNull()?.let { item -> KubeObject(item, truncated) } },
             resourceVersion = metadata?.string("resourceVersion")?.takeIf { it.isNotEmpty() },
             continueToken = metadata?.string("continue")?.takeIf { it.isNotEmpty() },
             remainingItemCount = metadata?.long("remainingItemCount"),
@@ -229,6 +235,15 @@ public object KubeResponses {
         } else {
             DeleteResult.Pending(KubeObject(parsed.element, parsed.truncated))
         }
+    }
+
+    /** The answer to a delete collection: the deleted objects, or nothing when the server sent a `Status` instead of a list. */
+    public fun deletedCollection(body: String, limits: JsonLimits): KubeList {
+        val none = KubeList(emptyList(), resourceVersion = null, continueToken = null)
+        if (body.isBlank()) return none
+        val parsed = KubeJson.parseObject(body, limits, what = "delete collection answer")
+        val items = parsed.element.array("items") ?: return none
+        return list(parsed.element, items, parsed.truncated).copy(continueToken = null, remainingItemCount = null)
     }
 
     /** The answer of `/version`. */

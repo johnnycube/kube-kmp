@@ -14,6 +14,7 @@ import io.github.johnnycube.kubekmp.core.TableWatchEvent
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.transport.TransportConfig
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.JsonObject
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -52,28 +53,76 @@ public sealed interface Patch {
         override val contentType: String get() = "application/strategic-merge-patch+json"
     }
 
-    /** Server-side apply. [fieldManager] names this client in `managedFields`; [force] takes over conflicting fields. */
+    /**
+     * Server-side apply: [body] is the apply configuration, the fields this client wants to own, with the values
+     * it wants them to have. The server merges it into the object, creates the object when it does not exist, and
+     * records the fields under [fieldManager] in `metadata.managedFields`.
+     *
+     * - [fieldManager] is required: it names this client as an owner, and a later apply under the same name updates
+     *   and removes exactly the fields the earlier one set. 1 to 128 printable characters.
+     * - A field that another manager owns with a different value fails the apply with a 409 whose
+     *   [KubeException.Api.fieldManagerConflicts] name each field and owner. [force] takes those fields over instead.
+     *   Setting a field to the value it already has never conflicts; the field is then owned by both.
+     * - The target may be a subresource. `status` takes a configuration of the kind itself with only `status` set;
+     *   `scale` takes an `autoscaling/v1` `Scale` (`{"apiVersion":"autoscaling/v1","kind":"Scale","metadata":{"name":..},
+     *   "spec":{"replicas":..}}`). The object must exist then.
+     * - The configuration needs `apiVersion`, `kind` and the `metadata.name` of the target, and must not carry
+     *   `metadata.managedFields` (400). A `metadata.resourceVersion` in it makes the apply fail with a plain conflict
+     *   when the object has changed since.
+     *
+     * The media type is `application/apply-patch+yaml`, the one every supported server reads. [body] may be YAML or
+     * JSON, since JSON is YAML. [of] sends JSON: see there for why.
+     */
     public data class Apply(
         override val body: String,
+        /** Name of this client in `managedFields`. */
         val fieldManager: String,
+        /** Take over fields that other managers own instead of failing with a conflict. */
         val force: Boolean = false,
     ) : Patch {
         init {
-            require(fieldManager.isNotBlank()) { "server-side apply needs a field manager" }
+            requireFieldManager(fieldManager)
         }
 
         override val contentType: String get() = "application/apply-patch+yaml"
+
+        public companion object {
+            /**
+             * The apply of [configuration] as it is, sent as JSON.
+             *
+             * JSON, not YAML, because the tree the caller validated and diffed is then exactly what the server
+             * reads: the server's YAML parser has its own rules for unquoted scalars (`no`, `0777`, `1e3`), and a
+             * round trip through YAML text could change a value on the way. JSON is valid YAML, so the media type
+             * stays `application/apply-patch+yaml`. A caller that holds YAML text decodes it with `KubeYaml` first.
+             *
+             * `metadata.managedFields` is left out, because the server refuses a configuration that carries it;
+             * nothing else is changed. An object read from the cluster can therefore be edited and applied: fields
+             * left as they are do not conflict, they become shared with their owner.
+             */
+            public fun of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Apply =
+                Apply(withoutManagedFields(configuration.raw).toString(), fieldManager, force)
+
+            private fun withoutManagedFields(raw: JsonObject): JsonObject {
+                val metadata = raw["metadata"] as? JsonObject ?: return raw
+                if (!metadata.containsKey("managedFields")) return raw
+                return JsonObject(raw + ("metadata" to JsonObject(metadata - "managedFields")))
+            }
+        }
     }
 }
 
-/** The answer to a delete. */
+/**
+ * The answer to a delete. A dry run answers in the same two shapes as the delete it stands for, and changes
+ * nothing.
+ */
 public sealed interface DeleteResult {
-    /** The object is gone. [status] is the server's `Status`. */
+    /** The object is gone. [status] is the server's `Status`; its details name the object and its uid. */
     public data class Deleted(val status: KubeStatus) : DeleteResult
 
     /**
      * The server returned the object: deletion has started but waits for finalizers, a grace period or
-     * foreground deletion of dependents; with dry run, it is the object that would be deleted.
+     * foreground deletion of dependents. `metadata.deletionTimestamp` is set, and for foreground deletion the
+     * `foregroundDeletion` finalizer.
      */
     public data class Pending(val obj: KubeObject) : DeleteResult
 }
@@ -186,6 +235,13 @@ public data class KubeClientConfig(
  * - Limits: bodies larger than the body limit fail with `ResponseTooLarge`; JSON depth and element limits are
  *   applied before objects are built.
  * - Lists use [KubeLimits.DEFAULT_PAGE_LIMIT] per page unless the options say otherwise.
+ * - Writes: [create], [update], [patch] and [delete] return what the server answered, so a dry run
+ *   (`WriteOptions.dryRun`, `DeleteOptions.dryRun`, sent as `dryRun=All`) gives the object to compare with the live
+ *   one. A dry run passes admission and validation and reports the same errors as the real call, and persists
+ *   nothing. Writes are never retried after the server answered, except on 429.
+ * - Write errors are data on [KubeException.Api]: `isInvalid` with `causes` per field (422), `isFieldManagerConflict`
+ *   with `fieldManagerConflicts` per field and owner (409 of a server-side apply), `isConflict` without them for a
+ *   stale resource version or a failed delete precondition, `isAlreadyExists` on create.
  * - [close] releases the client's resources; calls after it fail with [IllegalStateException].
  */
 public interface KubeClient : AutoCloseable {
@@ -261,24 +317,39 @@ public interface KubeClient : AutoCloseable {
      */
     public fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine>
 
-    /** Creates [obj] in [target], which must be one namespace or cluster scope, never all namespaces. */
+    /**
+     * Creates [obj] in [target], which must be one namespace or cluster scope, never all namespaces. Returns the
+     * object as stored; with dry run, as it would be stored, with a uid but without resource version.
+     */
     public suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions = CreateOptions()): KubeObject
 
-    /** Replaces the object (PUT). Fails with a conflict when `metadata.resourceVersion` of [obj] is stale. */
+    /**
+     * Replaces the object or the subresource of [target] (PUT). Fails with [KubeException.Api.isConflict] when
+     * `metadata.resourceVersion` of [obj] is stale. Returns the object as stored, or as it would be with dry run.
+     */
     public suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions = UpdateOptions()): KubeObject
 
-    /** Patches the object or the subresource of [target]. */
+    /**
+     * Patches the object or the subresource of [target] and returns the patched object, or what it would be with
+     * dry run. [Patch.Apply] is server-side apply, see there and [serverSideApply].
+     */
     public suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions = PatchOptions()): KubeObject
 
-    /** Deletes one object. */
+    /** Deletes one object. [DeleteOptions] carry grace period, propagation policy, preconditions and dry run. */
     public suspend fun delete(target: ObjectRef, options: DeleteOptions = DeleteOptions()): DeleteResult
 
-    /** Deletes every object of [target] that matches [list]. [target] must not be all namespaces. */
+    /**
+     * Deletes every object of [target] that matches [list]. [target] must not be all namespaces.
+     *
+     * Returns the objects the server reports as deleted, in one answer bounded by the body limit; with dry run,
+     * the objects that would be deleted, which is the preview of a bulk delete. Servers that answer with a `Status`
+     * instead give an empty list.
+     */
     public suspend fun deleteCollection(
         target: CollectionRef,
         list: ListOptions = ListOptions(limit = null),
         options: DeleteOptions = DeleteOptions(),
-    )
+    ): KubeList
 
     /** A raw GET. Errors are thrown like for every other call. */
     public suspend fun getRaw(request: RawGet): RawResponse

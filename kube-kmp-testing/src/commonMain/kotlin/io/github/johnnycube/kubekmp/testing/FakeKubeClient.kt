@@ -466,14 +466,15 @@ public class FakeKubeClient(
             }
         }
 
-    override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions) {
+    override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): KubeList =
         call(Verb.DELETE_COLLECTION, KubeRequests.deleteCollection(target, list, options).pathAndQuery, options) {
+            val deleted = matching(target, list)
             if (!options.dryRun) {
-                val store = objects[target.resource.resource] ?: return@call
-                matching(target, list).forEach { obj -> obj.key?.let { store.remove(it) } }
+                val store = objects[target.resource.resource]
+                deleted.forEach { obj -> obj.key?.let { store?.remove(it) } }
             }
+            KubeList(deleted, resourceVersion, continueToken = null)
         }
-    }
 
     override suspend fun getRaw(request: RawGet): RawResponse =
         call(Verb.GET_RAW, KubeRequests.raw(request).pathAndQuery, request) {
