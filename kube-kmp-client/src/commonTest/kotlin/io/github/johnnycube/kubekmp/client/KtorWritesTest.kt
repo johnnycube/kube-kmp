@@ -91,13 +91,33 @@ class KtorWritesTest {
 
     @Test
     fun fieldManagersAreCheckedBeforeAnyRequest() {
-        for (name in listOf("", " ", "m".repeat(129), "line\nbreak")) {
+        // What a 1.37 server refused when asked: nothing, more than 128 bytes of UTF-8, and characters that are neither
+        // letters, marks, numbers, punctuation, symbols nor the plain space. Spaces alone the server takes; not this client.
+        val refused = listOf(
+            "",
+            " ",
+            "m".repeat(129),
+            "\u00e9".repeat(65),
+            "line\nbreak",
+            "a\tb",
+            "a\u00a0b",
+            "a\u0085b",
+            "a\u00adb",
+            "a\u200bb",
+            "a\u2028b",
+            "lone\ud83d",
+        )
+        for (name in refused) {
             assertFailsWith<IllegalArgumentException>(name) { ApplyOptions(name) }
             assertFailsWith<IllegalArgumentException>(name) { Patch.Apply("{}", name) }
             assertFailsWith<IllegalArgumentException>(name) { WriteOptions(fieldManager = name) }
         }
-        assertEquals("m".repeat(128), ApplyOptions("m".repeat(128)).fieldManager)
-        assertEquals("kubectl-client-side-apply", Patch.Apply("{}", "kubectl-client-side-apply").fieldManager)
+        val accepted = listOf("m".repeat(128), "\u00e9".repeat(64), "my agent", "e\u0301", "\ud83d\ude80", "kubectl-client-side-apply")
+        for (name in accepted) {
+            assertEquals(name, ApplyOptions(name).fieldManager)
+            assertEquals(name, Patch.Apply("{}", name).fieldManager)
+            assertEquals(name, WriteOptions(fieldManager = name).fieldManager)
+        }
     }
 
     @Test
@@ -221,13 +241,43 @@ class KtorWritesTest {
         assertEquals(listOf("POST", "PUT", "PATCH", "PATCH", "DELETE", "DELETE"), api.seen.map { it.method })
         assertTrue(api.seen[2].contentType.orEmpty().startsWith("application/strategic-merge-patch+json"))
         assertTrue(api.seen[3].contentType.orEmpty().startsWith("application/json-patch+json"))
-        // A delete carries its options, dry run included, in the body.
+        // A delete carries its options in the body. Dry run goes into the query as well, so that an engine or a
+        // proxy that drops the body of a DELETE cannot turn a preview into a delete.
         assertEquals("""{"kind":"DeleteOptions","apiVersion":"v1","dryRun":["All"]}""", api.seen[4].body)
-        assertEquals("", api.seen[4].query)
+        assertEquals("dryRun=All", api.seen[4].query)
         assertEquals("uid-a", assertIs<DeleteResult.Deleted>(deleted).status.details?.uid)
         assertEquals("""{"kind":"DeleteOptions","apiVersion":"v1","dryRun":["All"]}""", api.seen[5].body)
-        assertEquals("labelSelector=tmp%3D1", api.seen[5].query)
+        assertEquals("labelSelector=tmp%3D1&dryRun=All", api.seen[5].query)
         assertEquals(listOf("a", "b"), wouldGo.items.map { it.name })
+    }
+
+    @Test
+    fun aDeleteCollectionNeverAsksForAPage() = runTest {
+        // With limit or continue the server deletes one page and answers with a continue token: a bulk delete that
+        // silently stops after 500 objects.
+        val api = MockApi(this).json(podList("9", null)).json(podList("9", null)).json(podList("9", null))
+        val client = api.client()
+        client.deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1"))
+        client.deleteCollection(
+            pods.inNamespace("shop"),
+            ListOptions(fieldSelector = "status.phase=Failed", limit = 5, continueToken = "next"),
+        )
+        client.deleteCollection(pods.inNamespace("shop"), ListOptions(resourceVersion = "7", timeoutSeconds = 30))
+        assertEquals(
+            listOf("labelSelector=tmp%3D1", "fieldSelector=status.phase%3DFailed", "resourceVersion=7&timeoutSeconds=30"),
+            api.seen.map { it.query },
+        )
+        assertEquals(emptyList(), api.seen.map { it.query }.filter { "limit" in it || "continue" in it })
+    }
+
+    @Test
+    fun aRealDeleteNamesNoDryRun() = runTest {
+        val api = MockApi(this).json("""{"kind":"Status","status":"Success"}""").json(podList("9", null))
+        val client = api.client()
+        client.delete(pods.obj("a", "shop"))
+        client.deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1"))
+        assertEquals(listOf("", "labelSelector=tmp%3D1"), api.seen.map { it.query })
+        assertEquals(listOf(false, false), api.seen.map { "dryRun" in it.body.orEmpty() })
     }
 
     @Test

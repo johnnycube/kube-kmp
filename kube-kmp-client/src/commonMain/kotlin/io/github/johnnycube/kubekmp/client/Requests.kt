@@ -136,21 +136,25 @@ public object KubeRequests {
         return RequestSpec(HttpMethod.PATCH, ResourcePaths.item(target), query, contentType = patch.contentType, body = patch.body)
     }
 
-    /** DELETE of one object, options in the body. */
+    /** DELETE of one object, options in the body; a dry run is named in the query as well. */
     public fun delete(target: ObjectRef, options: DeleteOptions): RequestSpec = RequestSpec(
         HttpMethod.DELETE,
         ResourcePaths.item(target),
+        options.toQuery(),
         contentType = KubeMediaTypes.JSON,
         body = options.toBody().toString(),
     )
 
-    /** DELETE of a collection, selectors in the query, options in the body. */
+    /**
+     * DELETE of a collection, selectors in the query, options in the body; a dry run is named in the query as well.
+     * `limit` and `continue` of [list] are never sent: the server would delete that one page and stop.
+     */
     public fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): RequestSpec {
         requireSingleScope(target, "delete a collection")
         return RequestSpec(
             HttpMethod.DELETE,
             ResourcePaths.collection(target),
-            list.toQuery(),
+            list.copy(limit = null, continueToken = null).toQuery() + options.toQuery(),
             contentType = KubeMediaTypes.JSON,
             body = options.toBody().toString(),
         )

@@ -139,7 +139,7 @@ internal class FakeApiServer(
                     val created = backing.create(collection, KubeObject.parse(body), CreateOptions(writeOptions(query)))
                     json(created.raw.toString(), CREATED)
                 }
-                "DELETE" -> json(listJson(backing.deleteCollection(collection, listOptions(query), deleteOptions(body))))
+                "DELETE" -> json(listJson(backing.deleteCollectionAsServed(collection, listOptions(query), deleteOptions(body, query))))
                 else -> json("""{"kind":"Status","code":405}""", METHOD_NOT_ALLOWED)
             }
         }
@@ -155,7 +155,7 @@ internal class FakeApiServer(
                 val options = PatchOptions(if (patch is Patch.Apply) write.copy(fieldManager = null) else write)
                 json(backing.patch(target, patch, options).raw.toString())
             }
-            "DELETE" -> when (val result = backing.delete(target, deleteOptions(body))) {
+            "DELETE" -> when (val result = backing.delete(target, deleteOptions(body, query))) {
                 is DeleteResult.Deleted -> json(statusJson(result.status).toString())
                 is DeleteResult.Pending -> json(result.obj.raw.toString())
             }
@@ -274,15 +274,17 @@ internal class FakeApiServer(
             else -> Patch.Merge(body)
         }
 
-    private fun deleteOptions(body: String): DeleteOptions {
-        if (body.isBlank()) return DeleteOptions()
+    /** The server reads delete options from the body, and `dryRun` from the query as well. */
+    private fun deleteOptions(body: String, query: Parameters): DeleteOptions {
+        val inQuery = query["dryRun"] == "All"
+        if (body.isBlank()) return DeleteOptions(dryRun = inQuery)
         val json = KubeJson.parseObject(body).element
         val preconditions = json.obj("preconditions")
         return DeleteOptions(
             gracePeriodSeconds = json.long("gracePeriodSeconds"),
             propagationPolicy = PropagationPolicy.entries.firstOrNull { it.value == json.string("propagationPolicy") },
             preconditions = preconditions?.let { Preconditions(it.string("uid"), it.string("resourceVersion")) },
-            dryRun = (json["dryRun"] as? JsonArray)?.isNotEmpty() == true,
+            dryRun = inQuery || (json["dryRun"] as? JsonArray)?.isNotEmpty() == true,
         )
     }
 

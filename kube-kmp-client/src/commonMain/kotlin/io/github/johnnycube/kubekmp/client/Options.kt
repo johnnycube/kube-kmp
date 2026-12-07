@@ -199,8 +199,9 @@ public data class WriteOptions(
     /** Validate and admit, but do not persist (`dryRun=All`). */
     val dryRun: Boolean = false,
     /**
-     * Name of this client in `managedFields`. Required for server-side apply. For the other writes the server falls
-     * back to the first word of the `User-Agent`.
+     * Name of this client in `managedFields`, see [ApplyOptions.fieldManager] for what a name may be. Required for
+     * server-side apply. For the other writes the server falls back to the `User-Agent`, up to its first `/`
+     * (`kube-kmp` for `kube-kmp/0.2.0`; observed on Kubernetes 1.37).
      */
     val fieldManager: String? = null,
     /**
@@ -223,14 +224,57 @@ public data class WriteOptions(
     }
 }
 
-private const val MAX_FIELD_MANAGER = 128
+private const val MAX_FIELD_MANAGER_BYTES = 128
 
-/** The server's rule for field manager names, checked before the request. */
+/**
+ * Refuses a field manager name the server would refuse, before the request. It follows what a Kubernetes 1.37
+ * server answered when asked: a name is not empty, at most 128 bytes of UTF-8, and made of letters, marks, numbers,
+ * punctuation, symbols and the plain space. Tabs, line breaks, no-break and zero-width spaces and other control or
+ * format characters are refused. Characters outside the Basic Multilingual Plane are let through as they are, since
+ * common code cannot classify them; the server has the last word in any case, with a 422.
+ *
+ * One rule is stricter than the server's: a name of spaces only is refused, as it always was here. The server takes
+ * it, and nobody means it.
+ */
 internal fun requireFieldManager(name: String) {
-    require(name.isNotBlank() && name.length <= MAX_FIELD_MANAGER && name.none { it.code < 0x20 || it.code == 0x7F }) {
-        "fieldManager must be 1 to 128 printable characters"
+    require(name.isNotBlank()) { "fieldManager must not be blank" }
+    require(name.encodeToByteArray().size <= MAX_FIELD_MANAGER_BYTES) { "fieldManager must not be longer than 128 bytes of UTF-8" }
+    for (index in name.indices) {
+        val char = name[index]
+        val allowed = when {
+            char.isHighSurrogate() -> index + 1 < name.length && name[index + 1].isLowSurrogate()
+            char.isLowSurrogate() -> index > 0 && name[index - 1].isHighSurrogate()
+            else -> char == ' ' || char.category in PRINTABLE
+        }
+        require(allowed) { "fieldManager must be printable: character at position $index is not" }
     }
 }
+
+// Go's unicode.IsPrint, which the server uses: letters, marks, numbers, punctuation, symbols, and the ASCII space.
+private val PRINTABLE = setOf(
+    CharCategory.UPPERCASE_LETTER,
+    CharCategory.LOWERCASE_LETTER,
+    CharCategory.TITLECASE_LETTER,
+    CharCategory.MODIFIER_LETTER,
+    CharCategory.OTHER_LETTER,
+    CharCategory.NON_SPACING_MARK,
+    CharCategory.ENCLOSING_MARK,
+    CharCategory.COMBINING_SPACING_MARK,
+    CharCategory.DECIMAL_DIGIT_NUMBER,
+    CharCategory.LETTER_NUMBER,
+    CharCategory.OTHER_NUMBER,
+    CharCategory.CONNECTOR_PUNCTUATION,
+    CharCategory.DASH_PUNCTUATION,
+    CharCategory.START_PUNCTUATION,
+    CharCategory.END_PUNCTUATION,
+    CharCategory.INITIAL_QUOTE_PUNCTUATION,
+    CharCategory.FINAL_QUOTE_PUNCTUATION,
+    CharCategory.OTHER_PUNCTUATION,
+    CharCategory.MATH_SYMBOL,
+    CharCategory.CURRENCY_SYMBOL,
+    CharCategory.MODIFIER_SYMBOL,
+    CharCategory.OTHER_SYMBOL,
+)
 
 /** Options of a create call. */
 public data class CreateOptions(
@@ -252,7 +296,11 @@ public data class PatchOptions(
 
 /** Options of [serverSideApply]. */
 public data class ApplyOptions(
-    /** Name of this client in `managedFields`, 1 to 128 printable characters. Use one name per actor, for example the app's name. */
+    /**
+     * Name of this client in `managedFields`. Use one name per actor, for example the app's name. Not empty, at most
+     * 128 bytes of UTF-8, printable characters and plain spaces only, not spaces alone; such a name fails here with
+     * [IllegalArgumentException] before any request.
+     */
     val fieldManager: String,
     /** Take over fields that other managers own instead of failing with a conflict. */
     val force: Boolean = false,
@@ -292,14 +340,23 @@ public data class DeleteOptions(
     /** Preconditions. */
     val preconditions: Preconditions? = null,
     /**
-     * Run the delete without deleting (`dryRun: ["All"]`). The answer has the shape of the real one, see
-     * [DeleteResult]; a delete collection returns the objects it would delete.
+     * Run the delete without deleting. Sent as `dryRun: ["All"]` in the body and as `dryRun=All` in the query. The
+     * answer has the shape of the real one, see [DeleteResult]; a delete collection returns the objects it would
+     * delete.
      */
     val dryRun: Boolean = false,
 ) {
     init {
         require(gracePeriodSeconds == null || gracePeriodSeconds >= 0) { "gracePeriodSeconds must not be negative" }
     }
+
+    /**
+     * The query parameters: `dryRun=All` for a dry run, nothing else. The options travel in the body, but a body on
+     * a DELETE is the one part of a request that an engine or a proxy may drop, and a dry run that loses its body
+     * would be a real delete. The server reads `dryRun` from the query too. Shared plumbing for the engines.
+     */
+    @InternalKubeKmpApi
+    public fun toQuery(): List<Pair<String, String>> = if (dryRun) listOf("dryRun" to "All") else emptyList()
 
     /** The `DeleteOptions` body. Shared plumbing for the engines. */
     @InternalKubeKmpApi

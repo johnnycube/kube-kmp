@@ -640,16 +640,29 @@ public class FakeKubeClient(
 
     override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): KubeList =
         call(Verb.DELETE_COLLECTION, KubeRequests.deleteCollection(target, list, options), options) {
-            val resource = target.resource.resource
-            val selected = matching(target, list)
-            if (!options.dryRun) {
-                for (key in selected.mapNotNull { it.key }) {
-                    objects[resource]?.remove(key)
-                    owners[resource]?.remove(key)
-                }
-            }
-            KubeList(selected, resourceVersion, continueToken = null)
+            // The client never sends limit or continue with a delete, so every match goes.
+            deletePage(target, list.copy(limit = null, continueToken = null), options)
         }
+
+    /**
+     * A DELETE on a collection as the API server executes the request it gets: with `limit` or `continue` in the
+     * query it deletes that one page and answers with a continue token. For [FakeApiServer]-like test servers that
+     * stand in front of this fake; [deleteCollection] is what a [KubeClient] does.
+     */
+    internal fun deleteCollectionAsServed(target: CollectionRef, list: ListOptions, options: DeleteOptions): KubeList =
+        call(Verb.DELETE_COLLECTION, KubeRequests.deleteCollection(target, list, options), options) { deletePage(target, list, options) }
+
+    private fun deletePage(target: CollectionRef, list: ListOptions, options: DeleteOptions): KubeList {
+        val resource = target.resource.resource
+        val page = page(target, list)
+        if (!options.dryRun) {
+            for (key in page.items.mapNotNull { it.key }) {
+                objects[resource]?.remove(key)
+                owners[resource]?.remove(key)
+            }
+        }
+        return page
+    }
 
     override suspend fun getRaw(request: RawGet): RawResponse =
         call(Verb.GET_RAW, KubeRequests.raw(request).pathAndQuery, request) {

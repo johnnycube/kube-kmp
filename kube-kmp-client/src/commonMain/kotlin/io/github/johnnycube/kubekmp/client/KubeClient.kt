@@ -59,7 +59,7 @@ public sealed interface Patch {
      * records the fields under [fieldManager] in `metadata.managedFields`.
      *
      * - [fieldManager] is required: it names this client as an owner, and a later apply under the same name updates
-     *   and removes exactly the fields the earlier one set. 1 to 128 printable characters.
+     *   and removes exactly the fields the earlier one set. See [ApplyOptions.fieldManager] for what a name may be.
      * - A field that another manager owns with a different value fails the apply with a 409 whose
      *   [KubeException.Api.fieldManagerConflicts] name each field and owner. [force] takes those fields over instead.
      *   Setting a field to the value it already has never conflicts; the field is then owned by both.
@@ -339,11 +339,16 @@ public interface KubeClient : AutoCloseable {
     public suspend fun delete(target: ObjectRef, options: DeleteOptions = DeleteOptions()): DeleteResult
 
     /**
-     * Deletes every object of [target] that matches [list]. [target] must not be all namespaces.
+     * Deletes every object of [target] that matches the selectors of [list]. [target] must not be all namespaces.
+     *
+     * [ListOptions.limit] and [ListOptions.continueToken] are never sent, whatever [list] holds: a server that gets
+     * a page size with a delete deletes that one page and stops, and a bulk delete would silently end after the
+     * first 500 objects. One call deletes every match.
      *
      * Returns the objects the server reports as deleted, in one answer bounded by the body limit; with dry run,
      * the objects that would be deleted, which is the preview of a bulk delete. Servers that answer with a `Status`
-     * instead give an empty list.
+     * instead give an empty list. An answer over the body limit fails with `ResponseTooLarge` after the delete has
+     * happened: the error is about the answer, the objects are gone.
      */
     public suspend fun deleteCollection(
         target: CollectionRef,

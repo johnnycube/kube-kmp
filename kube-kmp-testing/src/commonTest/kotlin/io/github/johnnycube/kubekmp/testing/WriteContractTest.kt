@@ -446,6 +446,25 @@ abstract class WriteContract {
     }
 
     @Test
+    fun aDeleteCollectionDeletesEveryMatchWhateverThePageSize() = runTest {
+        val backing = FakeKubeClient()
+        val client = connect(backing)
+        for (i in 1..3) {
+            client.create(configMaps.inNamespace("shop"), configMap("{}", name = "tmp-$i", metadata = ""","labels":{"tmp":"1"}"""))
+        }
+        client.create(configMaps.inNamespace("shop"), configMap("{}", name = "keep"))
+        // A page size belongs to lists. A server that got one with a delete would delete that page and stop.
+        val paged = ListOptions(labelSelector = "tmp=1", limit = 1)
+        val preview = client.deleteCollection(configMaps.inNamespace("shop"), paged, DeleteOptions(dryRun = true))
+        assertEquals(listOf("tmp-1", "tmp-2", "tmp-3"), preview.items.map { it.name })
+        assertEquals(4, backing.objects(configMapsGvr).size)
+        val gone = client.deleteCollection(configMaps.inNamespace("shop"), paged)
+        assertEquals(listOf("tmp-1", "tmp-2", "tmp-3"), gone.items.map { it.name })
+        assertNull(gone.continueToken)
+        assertEquals(listOf("keep"), backing.objects(configMapsGvr).map { it.name })
+    }
+
+    @Test
     fun jsonPatchesAndStrategicMergePatchesChangeTheObject() = runTest {
         val backing = FakeKubeClient()
         val client = connect(backing)
