@@ -99,7 +99,7 @@ public data class InformerOptions(
     val useWatchList: Boolean = false,
     /** Backoff after failures. */
     val backoff: Backoff = Backoff(initial = 1.seconds, max = 30.seconds),
-    /** Delay before retrying after 403 or 404. */
+    /** Delay before retrying after 403 or 404, varied by the jitter of [backoff]. */
     val parkedRetry: Duration = 1.minutes,
     /** Server-side watch timeout, chosen at random from this range per watch so clients do not reconnect in step. */
     val watchTimeoutSeconds: IntRange = 300..600,
@@ -122,11 +122,16 @@ public data class InformerOptions(
  *   the initial events of a WatchList no version is taken from events; only the initial-events-end bookmark
  *   sets it, because the events carry the versions of individual objects, not of the collection.
  * - 410 Gone during a watch, or any `ERROR` in the stream: relist (WatchList: restart the initial events).
- *   410 on a continue token: restart the list from the first page.
+ *   410 on a continue token: restart the list from the first page. Only the first 410 since the last watch event
+ *   relists at once; later ones back off, so a server that answers every watch with 410 is not relisted in a loop.
  * - Transport failures during a watch: re-watch from the resume version after backoff, keeping the data.
+ * - 429 on a watch: re-watch from the resume version after backoff, or after `Retry-After` when that is longer (at
+ *   most the backoff's maximum). A throttled server gets no relist. Other API errors of a watch relist after backoff.
  * - A watch that ends normally re-watches at once; one that ends without any event backs off first.
- * - 403 and 404 park the informer and retry after [InformerOptions.parkedRetry]. Unauthenticated stops it.
- * - Backoff grows with consecutive failures and resets on a complete list or a received event.
+ * - 403 and 404 park the informer and retry after [InformerOptions.parkedRetry], with the backoff's jitter.
+ *   Unauthenticated stops it.
+ * - Backoff grows with consecutive failures and resets only when a watch delivers an event or bookmark: a list
+ *   that works while every watch fails does not reset it.
  */
 public class InformerMachine<T>(
     private val identity: ItemIdentity<T>,
@@ -278,9 +283,11 @@ public class InformerMachine<T>(
         failures++
         setState(InformerState.Reconnecting(failures, error))
         val goneOnce = error is KubeException.Api && error.isGone && failures == 1
+        val throttled = error is KubeException.Api && error.isTooManyRequests
         return when {
-            phase == Phase.LIST -> if (goneOnce) restart() else backoffThen(restart())
-            error is KubeException.Api -> if (goneOnce) restart() else backoffThen(restart())
+            phase == Phase.LIST -> if (goneOnce) restart() else backoffThen(restart(), error)
+            throttled && !wasInitialEvents && resourceVersion != null -> backoffThen(watchFrom(resourceVersion), error)
+            error is KubeException.Api -> if (goneOnce) restart() else backoffThen(restart(), error)
             wasInitialEvents || resourceVersion == null -> backoffThen(restart())
             else -> backoffThen(watchFrom(resourceVersion))
         }
@@ -316,15 +323,21 @@ public class InformerMachine<T>(
     private fun park(newState: InformerState): Command {
         failures = 0
         setState(newState)
-        return Command.Wait(options.parkedRetry, restart())
+        // Informers refused together (one RBAC change, one deleted CRD) must not retry together for ever.
+        val jitter = options.backoff.jitter
+        return Command.Wait(options.parkedRetry * (1.0 - jitter + 2.0 * jitter * random.nextDouble()), restart())
     }
 
-    private fun backoffThen(next: Command): Command = Command.Wait(options.backoff.delay(maxOf(failures, 1), random), next)
+    /** Waits the backoff, or the error's `Retry-After` when that is longer, at most the backoff's maximum. */
+    private fun backoffThen(next: Command, error: KubeException? = null): Command {
+        val backoff = options.backoff.delay(maxOf(failures, 1), random)
+        val retryAfter = (error as? KubeException.Api)?.retryAfterSeconds?.seconds?.coerceAtMost(options.backoff.max)
+        return Command.Wait(if (retryAfter != null && retryAfter > backoff) retryAfter else backoff, next)
+    }
 
     private fun watchTimeout(): Int = random.nextInt(options.watchTimeoutSeconds.first, options.watchTimeoutSeconds.last + 1)
 
     private fun markSynced() {
-        failures = 0
         hasSynced = true
         state = InformerState.Synced
         version++

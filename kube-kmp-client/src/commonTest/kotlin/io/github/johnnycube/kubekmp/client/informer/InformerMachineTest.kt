@@ -172,6 +172,70 @@ class InformerMachineTest {
     }
 
     @Test
+    fun goneOnEveryWatchRelistsAtOnceOnlyTheFirstTime() {
+        val m = machine()
+        m.start()
+        m.onListPage(page())
+        val gone = KubeException.Api.fromWatchError(KubeStatus(code = 410))
+        assertIs<InformerMachine.Command.List>(m.onFailure(gone, InformerMachine.Phase.WATCH))
+        // A relist that works proves nothing about the watch: a server that answers every watch with 410 gets
+        // relists with growing backoff, not a loop.
+        m.onListPage(page(version = "20"))
+        val second = assertIs<InformerMachine.Command.Wait>(m.onFailure(gone, InformerMachine.Phase.WATCH))
+        assertEquals(2.seconds, second.delay)
+        assertIs<InformerMachine.Command.List>(second.then)
+        m.onListPage(page(version = "30"))
+        assertEquals(4.seconds, assertIs<InformerMachine.Command.Wait>(m.onFailure(gone, InformerMachine.Phase.WATCH)).delay)
+        // An event shows the watch works: the next 410 relists at once again.
+        m.onListPage(page(version = "40"))
+        m.onWatchEvent(event(WatchEvent.Bookmark("41")))
+        assertIs<InformerMachine.Command.List>(m.onFailure(gone, InformerMachine.Phase.WATCH))
+    }
+
+    @Test
+    fun aWatchRefusedAfterEveryListBacksOffLongerEachTime() {
+        val m = machine()
+        m.start()
+        val refused = KubeException.Api.fromResponse(500, null)
+        val delays = (1..4).map {
+            m.onListPage(page())
+            assertIs<InformerMachine.Command.Wait>(m.onFailure(refused, InformerMachine.Phase.WATCH)).delay
+        }
+        assertEquals(listOf(1.seconds, 2.seconds, 4.seconds, 8.seconds), delays)
+        assertEquals(4, assertIs<InformerState.Reconnecting>(m.state).attempt)
+    }
+
+    @Test
+    fun tooManyRequestsOnAWatchRewatchesFromTheSameVersionAfterRetryAfter() {
+        val m = machine()
+        m.start()
+        m.onListPage(page(version = "10"))
+        m.onWatchEvent(event(WatchEvent.Bookmark("12")))
+        val throttled = KubeException.Api.fromResponse(429, null, "3")
+        val wait = assertIs<InformerMachine.Command.Wait>(m.onFailure(throttled, InformerMachine.Phase.WATCH))
+        assertEquals(3.seconds, wait.delay)
+        assertEquals("12", assertIs<InformerMachine.Command.Watch>(wait.then).options.resourceVersion)
+        // Without Retry-After the backoff decides.
+        val again =
+            assertIs<InformerMachine.Command.Wait>(m.onFailure(KubeException.Api.fromResponse(429, null), InformerMachine.Phase.WATCH))
+        assertEquals(2.seconds, again.delay)
+        assertIs<InformerMachine.Command.Watch>(again.then)
+    }
+
+    @Test
+    fun parkedRetriesAreJittered() {
+        val jittered = InformerOptions(backoff = Backoff(initial = 1.seconds, max = 8.seconds, jitter = 0.2), parkedRetry = 1.minutes)
+        val forbidden = KubeException.Api.fromResponse(403, null)
+        val delays = (1..20).map { seed ->
+            val m = InformerMachine(KubeObjectIdentity, jittered, Random(seed))
+            m.start()
+            assertIs<InformerMachine.Command.Wait>(m.onFailure(forbidden, InformerMachine.Phase.LIST)).delay
+        }
+        assertTrue(delays.all { it in 48.seconds..72.seconds }, delays.toString())
+        assertTrue(delays.toSet().size > 10, "informers that were refused together retry together: $delays")
+    }
+
+    @Test
     fun backoffIsCapped() {
         val m = machine()
         m.start()
