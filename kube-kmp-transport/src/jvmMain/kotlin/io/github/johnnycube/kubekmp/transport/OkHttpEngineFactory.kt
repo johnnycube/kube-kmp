@@ -4,7 +4,10 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,10 +28,17 @@ import java.util.concurrent.TimeUnit
  *    reports `TransportFailure.CaChanged`.
  * 7. [TlsConfig.clientIdentity] must be a [JvmClientIdentity]; its key manager is used by this engine only.
  *    Other identities are rejected with [IllegalArgumentException].
- * 8. WebSockets go through the same OkHttp client, so the same TLS setup.
+ * 8. WebSockets go through the same OkHttp client, so the same TLS setup, connection pool and dispatcher. Their
+ *    client differs in one setting only: it sends a ping every [Timeouts.webSocketPing] and fails a session whose
+ *    pong does not come back within that interval.
  * 9. `followRedirects` and `followSslRedirects` are off.
- * 10. The connect, read and write timeouts are set on the client; the WebSocket frame limit is applied by the
- *     Ktor WebSockets plugin of the stream module (`maxFrameSize`), because OkHttp has no such setting.
+ * 10. The connect, read and write timeouts are set on the client. OkHttp has no WebSocket frame limit, and Ktor's
+ *     `maxFrameSize` throws on this engine; the exec session checks [TransportLimits.maxWebSocketFrameBytes] on every
+ *     frame it receives instead.
+ *
+ * A WebSocket upgrade that the server refuses (403 without `create` on `pods/exec`, 404 for a missing pod) fails
+ * inside OkHttp, which drops the server's answer. [UpgradeRefusalInterceptor] keeps its start for the client, so the
+ * failure carries the server's `Status` as a REST call's does (see `EngineErrors.upgradeRefusal`).
  *
  * On Android, OkHttp refuses cleartext connections when the network security config forbids them. Opted-in
  * `http://` clusters therefore use [PlainHttpEngineFactory].
@@ -51,12 +61,51 @@ public class OkHttpEngineFactory : EngineFactory<HttpClientEngine> {
             .readTimeout(timeouts.read.inWholeMilliseconds, TimeUnit.MILLISECONDS)
             .writeTimeout(timeouts.read.inWholeMilliseconds, TimeUnit.MILLISECONDS)
             .sslSocketFactory(tls.socketFactory, tls.trustManager)
+            .addInterceptor(UpgradeRefusalInterceptor())
         tls.hostnameVerifier?.let { base.hostnameVerifier(it) }
         val client = base.build()
-        return OkHttp.create { preconfigured = client }
+        val ping = timeouts.webSocketPing
+        val webSockets = if (ping.isPositive()) {
+            client.newBuilder().pingInterval(
+                ping.inWholeMilliseconds,
+                TimeUnit.MILLISECONDS,
+            ).build()
+        } else {
+            null
+        }
+        return OkHttp.create {
+            preconfigured = client
+            webSockets?.let { webSocketFactory = it }
+        }
     }
 
     private companion object {
         const val MAX_CONCURRENT_CALLS = 256
+    }
+}
+
+/**
+ * Keeps the answer of a refused WebSocket upgrade. OkHttp fails an upgrade that is not answered with 101 and closes
+ * the answer before anyone reads it; this interceptor reads its start ([UPGRADE_REFUSAL_MAX_BODY_BYTES]) first and
+ * fails the call with [UpgradeRefusedException], which `EngineErrors.upgradeRefusal` finds. Every other request
+ * passes untouched.
+ */
+internal class UpgradeRefusalInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val response = chain.proceed(request)
+        if (response.code == SWITCHING_PROTOCOLS || !request.header("Upgrade").equals("websocket", ignoreCase = true)) return response
+        val body = response.use {
+            try {
+                it.peekBody(UPGRADE_REFUSAL_MAX_BODY_BYTES).string()
+            } catch (e: IOException) {
+                null
+            }
+        }
+        throw UpgradeRefusedException(response.code, body)
+    }
+
+    private companion object {
+        const val SWITCHING_PROTOCOLS = 101
     }
 }

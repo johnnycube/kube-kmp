@@ -38,3 +38,9 @@ internal actual fun platformFailure(related: List<Throwable>): TransportFailure?
         else -> TransportFailure.ConnectionLost
     }
 }
+
+/**
+ * iOS: none known. How the Darwin engine reports a refused WebSocket upgrade is untested; the client falls back to
+ * [platformFailure] then.
+ */
+internal actual fun platformUpgradeRefusal(related: List<Throwable>): UpgradeRefusal? = null

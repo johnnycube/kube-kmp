@@ -354,7 +354,7 @@ final class io.github.johnnycube.kubekmp.transport/StaticTokenCredentialSource :
 }
 
 final class io.github.johnnycube.kubekmp.transport/Timeouts { // io.github.johnnycube.kubekmp.transport/Timeouts|null[0]
-    constructor <init>(kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ...) // io.github.johnnycube.kubekmp.transport/Timeouts.<init>|<init>(kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration){}[0]
+    constructor <init>(kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ...) // io.github.johnnycube.kubekmp.transport/Timeouts.<init>|<init>(kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration){}[0]
 
     final val connect // io.github.johnnycube.kubekmp.transport/Timeouts.connect|{}connect[0]
         final fun <get-connect>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.connect.<get-connect>|<get-connect>(){}[0]
@@ -364,12 +364,15 @@ final class io.github.johnnycube.kubekmp.transport/Timeouts { // io.github.johnn
         final fun <get-request>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.request.<get-request>|<get-request>(){}[0]
     final val watchIdle // io.github.johnnycube.kubekmp.transport/Timeouts.watchIdle|{}watchIdle[0]
         final fun <get-watchIdle>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.watchIdle.<get-watchIdle>|<get-watchIdle>(){}[0]
+    final val webSocketPing // io.github.johnnycube.kubekmp.transport/Timeouts.webSocketPing|{}webSocketPing[0]
+        final fun <get-webSocketPing>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.webSocketPing.<get-webSocketPing>|<get-webSocketPing>(){}[0]
 
     final fun component1(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.component1|component1(){}[0]
     final fun component2(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.component2|component2(){}[0]
     final fun component3(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.component3|component3(){}[0]
     final fun component4(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.component4|component4(){}[0]
-    final fun copy(kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ...): io.github.johnnycube.kubekmp.transport/Timeouts // io.github.johnnycube.kubekmp.transport/Timeouts.copy|copy(kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration){}[0]
+    final fun component5(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.component5|component5(){}[0]
+    final fun copy(kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ...): io.github.johnnycube.kubekmp.transport/Timeouts // io.github.johnnycube.kubekmp.transport/Timeouts.copy|copy(kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/Timeouts.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/Timeouts.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/Timeouts.toString|toString(){}[0]
@@ -425,7 +428,7 @@ final class io.github.johnnycube.kubekmp.transport/TransportConfig { // io.githu
 }
 
 final class io.github.johnnycube.kubekmp.transport/TransportLimits { // io.github.johnnycube.kubekmp.transport/TransportLimits|null[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Int = ..., kotlin/Int = ..., io.github.johnnycube.kubekmp.core/JsonLimits = ..., kotlin/Int = ...) // io.github.johnnycube.kubekmp.transport/TransportLimits.<init>|<init>(kotlin.Long;kotlin.Int;kotlin.Int;io.github.johnnycube.kubekmp.core.JsonLimits;kotlin.Int){}[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Int = ..., kotlin/Int = ..., io.github.johnnycube.kubekmp.core/JsonLimits = ..., kotlin/Int = ..., kotlin/Int = ...) // io.github.johnnycube.kubekmp.transport/TransportLimits.<init>|<init>(kotlin.Long;kotlin.Int;kotlin.Int;io.github.johnnycube.kubekmp.core.JsonLimits;kotlin.Int;kotlin.Int){}[0]
 
     final val json // io.github.johnnycube.kubekmp.transport/TransportLimits.json|{}json[0]
         final fun <get-json>(): io.github.johnnycube.kubekmp.core/JsonLimits // io.github.johnnycube.kubekmp.transport/TransportLimits.json.<get-json>|<get-json>(){}[0]
@@ -433,6 +436,8 @@ final class io.github.johnnycube.kubekmp.transport/TransportLimits { // io.githu
         final fun <get-maxBodyBytes>(): kotlin/Long // io.github.johnnycube.kubekmp.transport/TransportLimits.maxBodyBytes.<get-maxBodyBytes>|<get-maxBodyBytes>(){}[0]
     final val maxLogLineBytes // io.github.johnnycube.kubekmp.transport/TransportLimits.maxLogLineBytes|{}maxLogLineBytes[0]
         final fun <get-maxLogLineBytes>(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.maxLogLineBytes.<get-maxLogLineBytes>|<get-maxLogLineBytes>(){}[0]
+    final val maxStreamBacklogBytes // io.github.johnnycube.kubekmp.transport/TransportLimits.maxStreamBacklogBytes|{}maxStreamBacklogBytes[0]
+        final fun <get-maxStreamBacklogBytes>(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.maxStreamBacklogBytes.<get-maxStreamBacklogBytes>|<get-maxStreamBacklogBytes>(){}[0]
     final val maxWatchLineBytes // io.github.johnnycube.kubekmp.transport/TransportLimits.maxWatchLineBytes|{}maxWatchLineBytes[0]
         final fun <get-maxWatchLineBytes>(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.maxWatchLineBytes.<get-maxWatchLineBytes>|<get-maxWatchLineBytes>(){}[0]
     final val maxWebSocketFrameBytes // io.github.johnnycube.kubekmp.transport/TransportLimits.maxWebSocketFrameBytes|{}maxWebSocketFrameBytes[0]
@@ -443,7 +448,8 @@ final class io.github.johnnycube.kubekmp.transport/TransportLimits { // io.githu
     final fun component3(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.component3|component3(){}[0]
     final fun component4(): io.github.johnnycube.kubekmp.core/JsonLimits // io.github.johnnycube.kubekmp.transport/TransportLimits.component4|component4(){}[0]
     final fun component5(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.component5|component5(){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Int = ..., kotlin/Int = ..., io.github.johnnycube.kubekmp.core/JsonLimits = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.transport/TransportLimits // io.github.johnnycube.kubekmp.transport/TransportLimits.copy|copy(kotlin.Long;kotlin.Int;kotlin.Int;io.github.johnnycube.kubekmp.core.JsonLimits;kotlin.Int){}[0]
+    final fun component6(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.component6|component6(){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Int = ..., kotlin/Int = ..., io.github.johnnycube.kubekmp.core/JsonLimits = ..., kotlin/Int = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.transport/TransportLimits // io.github.johnnycube.kubekmp.transport/TransportLimits.copy|copy(kotlin.Long;kotlin.Int;kotlin.Int;io.github.johnnycube.kubekmp.core.JsonLimits;kotlin.Int;kotlin.Int){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/TransportLimits.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/TransportLimits.toString|toString(){}[0]

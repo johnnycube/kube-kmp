@@ -280,19 +280,21 @@ public final class io/github/johnnycube/kubekmp/transport/StaticTokenCredentialS
 
 public final class io/github/johnnycube/kubekmp/transport/Timeouts {
 	public fun <init> ()V
-	public synthetic fun <init> (JJJJILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (JJJJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JJJJJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JJJJJLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-UwyO8pc ()J
 	public final fun component2-UwyO8pc ()J
 	public final fun component3-UwyO8pc ()J
 	public final fun component4-UwyO8pc ()J
-	public final fun copy-InTURus (JJJJ)Lio/github/johnnycube/kubekmp/transport/Timeouts;
-	public static synthetic fun copy-InTURus$default (Lio/github/johnnycube/kubekmp/transport/Timeouts;JJJJILjava/lang/Object;)Lio/github/johnnycube/kubekmp/transport/Timeouts;
+	public final fun component5-UwyO8pc ()J
+	public final fun copy-ppdbICw (JJJJJ)Lio/github/johnnycube/kubekmp/transport/Timeouts;
+	public static synthetic fun copy-ppdbICw$default (Lio/github/johnnycube/kubekmp/transport/Timeouts;JJJJJILjava/lang/Object;)Lio/github/johnnycube/kubekmp/transport/Timeouts;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getConnect-UwyO8pc ()J
 	public final fun getRead-UwyO8pc ()J
 	public final fun getRequest-UwyO8pc ()J
 	public final fun getWatchIdle-UwyO8pc ()J
+	public final fun getWebSocketPing-UwyO8pc ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -378,19 +380,21 @@ public final class io/github/johnnycube/kubekmp/transport/TransportConfig$Compan
 
 public final class io/github/johnnycube/kubekmp/transport/TransportLimits {
 	public fun <init> ()V
-	public fun <init> (JIILio/github/johnnycube/kubekmp/core/JsonLimits;I)V
-	public synthetic fun <init> (JIILio/github/johnnycube/kubekmp/core/JsonLimits;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (JIILio/github/johnnycube/kubekmp/core/JsonLimits;II)V
+	public synthetic fun <init> (JIILio/github/johnnycube/kubekmp/core/JsonLimits;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()J
 	public final fun component2 ()I
 	public final fun component3 ()I
 	public final fun component4 ()Lio/github/johnnycube/kubekmp/core/JsonLimits;
 	public final fun component5 ()I
-	public final fun copy (JIILio/github/johnnycube/kubekmp/core/JsonLimits;I)Lio/github/johnnycube/kubekmp/transport/TransportLimits;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/transport/TransportLimits;JIILio/github/johnnycube/kubekmp/core/JsonLimits;IILjava/lang/Object;)Lio/github/johnnycube/kubekmp/transport/TransportLimits;
+	public final fun component6 ()I
+	public final fun copy (JIILio/github/johnnycube/kubekmp/core/JsonLimits;II)Lio/github/johnnycube/kubekmp/transport/TransportLimits;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/transport/TransportLimits;JIILio/github/johnnycube/kubekmp/core/JsonLimits;IIILjava/lang/Object;)Lio/github/johnnycube/kubekmp/transport/TransportLimits;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getJson ()Lio/github/johnnycube/kubekmp/core/JsonLimits;
 	public final fun getMaxBodyBytes ()J
 	public final fun getMaxLogLineBytes ()I
+	public final fun getMaxStreamBacklogBytes ()I
 	public final fun getMaxWatchLineBytes ()I
 	public final fun getMaxWebSocketFrameBytes ()I
 	public fun hashCode ()I

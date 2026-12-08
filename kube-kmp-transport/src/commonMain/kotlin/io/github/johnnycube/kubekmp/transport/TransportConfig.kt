@@ -31,11 +31,18 @@ public data class Timeouts(
      * so a silent watch is a dead connection.
      */
     val watchIdle: Duration = 3.minutes,
+    /**
+     * Interval of the WebSocket pings of exec sessions, so that a connection that died without a word (a phone that
+     * lost its network) ends the session instead of waiting for ever: a ping without pong within the interval fails
+     * it. Zero sends no pings. Applied by the OkHttp engine; the CIO and Darwin engines send none.
+     */
+    val webSocketPing: Duration = 30.seconds,
 ) {
     init {
         require(connect.isPositive() && read.isPositive() && request.isPositive() && watchIdle.isPositive()) {
             "timeouts must be positive"
         }
+        require(!webSocketPing.isNegative()) { "webSocketPing must not be negative" }
     }
 }
 
@@ -162,15 +169,25 @@ public data class TransportLimits(
     val maxBodyBytes: Long = KubeLimits.MAX_BODY_BYTES,
     /** Longest watch line. */
     val maxWatchLineBytes: Int = KubeLimits.MAX_WATCH_LINE_BYTES,
-    /** Largest WebSocket frame; also the engine's `maxFrameSize`. */
+    /**
+     * Largest WebSocket frame. The exec session checks every frame it receives against it; the OkHttp engine has no
+     * frame limit of its own and has read the frame into memory by then.
+     */
     val maxWebSocketFrameBytes: Int = KubeLimits.MAX_WEBSOCKET_FRAME_BYTES,
     /** Depth and element limits applied before any `KubeObject` is built. */
     val json: JsonLimits = JsonLimits(),
     /** Longest pod log line kept. Longer lines are cut and flagged as truncated instead of failing the stream. */
     val maxLogLineBytes: Int = KubeLimits.MAX_LOG_LINE_BYTES,
+    /**
+     * Most output of an exec session held for a consumer that has not read it yet. More fails the session with
+     * `ResponseTooLarge(STREAM_BACKLOG)`.
+     */
+    val maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES,
 ) {
     init {
-        require(maxBodyBytes > 0 && maxWatchLineBytes > 0 && maxWebSocketFrameBytes > 0 && maxLogLineBytes > 0) {
+        require(
+            maxBodyBytes > 0 && maxWatchLineBytes > 0 && maxWebSocketFrameBytes > 0 && maxLogLineBytes > 0 && maxStreamBacklogBytes > 0,
+        ) {
             "limits must be positive"
         }
     }

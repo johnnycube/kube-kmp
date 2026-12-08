@@ -252,6 +252,9 @@ public enum class SizeLimit {
 
     /** [KubeLimits.MAX_WEBSOCKET_FRAME_BYTES] or its configured value. */
     WEBSOCKET_FRAME,
+
+    /** [KubeLimits.MAX_STREAM_BACKLOG_BYTES] or its configured value: output the consumer did not read in time. */
+    STREAM_BACKLOG,
 }
 
 /** Why a request failed below the HTTP level. */

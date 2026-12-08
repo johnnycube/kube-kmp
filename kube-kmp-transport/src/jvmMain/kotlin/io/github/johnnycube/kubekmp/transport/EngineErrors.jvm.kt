@@ -35,3 +35,29 @@ internal actual fun platformFailure(related: List<Throwable>): TransportFailure?
     }
     return if (chain.any { it is IOException }) TransportFailure.ConnectionLost else null
 }
+
+/** OkHttp's message for a refused WebSocket upgrade: `Expected HTTP 101 response but was '403 Forbidden'`. */
+private val EXPECTED_101 = Regex("""^Expected HTTP 101 response but was '(\d{3})[ ']""")
+
+/**
+ * JVM and Android: the answer [UpgradeRefusalInterceptor] kept, or else the status of OkHttp's own message for an
+ * OkHttp engine that was not built by [OkHttpEngineFactory].
+ */
+internal actual fun platformUpgradeRefusal(related: List<Throwable>): UpgradeRefusal? {
+    related.firstNotNullOfOrNull { it as? UpgradeRefusedException }?.let { return UpgradeRefusal(it.status, it.body) }
+    for (cause in related) {
+        if (cause !is ProtocolException) continue
+        val match = EXPECTED_101.find(cause.message.orEmpty()) ?: continue
+        return UpgradeRefusal(match.groupValues[1].toInt(), null)
+    }
+    return null
+}
+
+/**
+ * A WebSocket upgrade answered with [status] instead of 101, with the start of the answer. Thrown by
+ * [UpgradeRefusalInterceptor] inside OkHttp; the message never carries the body.
+ */
+internal class UpgradeRefusedException(
+    val status: Int,
+    val body: String?,
+) : IOException("The WebSocket upgrade was refused with HTTP $status")

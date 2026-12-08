@@ -202,6 +202,7 @@ public final class io/github/johnnycube/kubekmp/core/KubeLimits {
 	public static final field MAX_JSON_DEPTH I
 	public static final field MAX_JSON_ELEMENTS I
 	public static final field MAX_LOG_LINE_BYTES I
+	public static final field MAX_STREAM_BACKLOG_BYTES I
 	public static final field MAX_WATCH_LINE_BYTES I
 	public static final field MAX_WEBSOCKET_FRAME_BYTES I
 }
@@ -488,6 +489,7 @@ public final class io/github/johnnycube/kubekmp/core/Sha256Fingerprint$Companion
 
 public final class io/github/johnnycube/kubekmp/core/SizeLimit : java/lang/Enum {
 	public static final field BODY Lio/github/johnnycube/kubekmp/core/SizeLimit;
+	public static final field STREAM_BACKLOG Lio/github/johnnycube/kubekmp/core/SizeLimit;
 	public static final field WATCH_LINE Lio/github/johnnycube/kubekmp/core/SizeLimit;
 	public static final field WEBSOCKET_FRAME Lio/github/johnnycube/kubekmp/core/SizeLimit;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

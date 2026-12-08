@@ -28,6 +28,7 @@ final enum class io.github.johnnycube.kubekmp.core/PathComponent : kotlin/Enum<i
 
 final enum class io.github.johnnycube.kubekmp.core/SizeLimit : kotlin/Enum<io.github.johnnycube.kubekmp.core/SizeLimit> { // io.github.johnnycube.kubekmp.core/SizeLimit|null[0]
     enum entry BODY // io.github.johnnycube.kubekmp.core/SizeLimit.BODY|null[0]
+    enum entry STREAM_BACKLOG // io.github.johnnycube.kubekmp.core/SizeLimit.STREAM_BACKLOG|null[0]
     enum entry WATCH_LINE // io.github.johnnycube.kubekmp.core/SizeLimit.WATCH_LINE|null[0]
     enum entry WEBSOCKET_FRAME // io.github.johnnycube.kubekmp.core/SizeLimit.WEBSOCKET_FRAME|null[0]
 
@@ -990,6 +991,8 @@ final object io.github.johnnycube.kubekmp.core/KubeLimits { // io.github.johnnyc
         final fun <get-MAX_JSON_ELEMENTS>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_JSON_ELEMENTS.<get-MAX_JSON_ELEMENTS>|<get-MAX_JSON_ELEMENTS>(){}[0]
     final const val MAX_LOG_LINE_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_LOG_LINE_BYTES|{}MAX_LOG_LINE_BYTES[0]
         final fun <get-MAX_LOG_LINE_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_LOG_LINE_BYTES.<get-MAX_LOG_LINE_BYTES>|<get-MAX_LOG_LINE_BYTES>(){}[0]
+    final const val MAX_STREAM_BACKLOG_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_STREAM_BACKLOG_BYTES|{}MAX_STREAM_BACKLOG_BYTES[0]
+        final fun <get-MAX_STREAM_BACKLOG_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_STREAM_BACKLOG_BYTES.<get-MAX_STREAM_BACKLOG_BYTES>|<get-MAX_STREAM_BACKLOG_BYTES>(){}[0]
     final const val MAX_WATCH_LINE_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WATCH_LINE_BYTES|{}MAX_WATCH_LINE_BYTES[0]
         final fun <get-MAX_WATCH_LINE_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WATCH_LINE_BYTES.<get-MAX_WATCH_LINE_BYTES>|<get-MAX_WATCH_LINE_BYTES>(){}[0]
     final const val MAX_WEBSOCKET_FRAME_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WEBSOCKET_FRAME_BYTES|{}MAX_WEBSOCKET_FRAME_BYTES[0]

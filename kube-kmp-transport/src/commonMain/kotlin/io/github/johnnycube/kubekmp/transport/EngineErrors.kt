@@ -31,6 +31,17 @@ public object EngineErrors {
     }
 
     /**
+     * The HTTP answer of a WebSocket upgrade that [error] reports, or null when [error] is no refused upgrade.
+     * Engines that hand the client the refused answer as a response (CIO) never get here; OkHttp fails the upgrade
+     * instead and drops the answer, so the engines of `OkHttpEngineFactory` keep its start in the exception, and
+     * for other OkHttp engines the status is taken from OkHttp's message, without body.
+     */
+    public fun upgradeRefusal(error: Throwable): UpgradeRefusal? {
+        if (error is CancellationException) return null
+        return platformUpgradeRefusal(related(error))
+    }
+
+    /**
      * [error], its causes and its suppressed exceptions, breadth first. Engines that try several addresses
      * (OkHttp: IPv6 then IPv4) throw the last failure and suppress the earlier ones, which may be the TLS
      * failure that matters.
@@ -54,3 +65,26 @@ public object EngineErrors {
  * failure first, then its causes and suppressed exceptions.
  */
 internal expect fun platformFailure(related: List<Throwable>): TransportFailure?
+
+/** The platform part of [EngineErrors.upgradeRefusal]. */
+internal expect fun platformUpgradeRefusal(related: List<Throwable>): UpgradeRefusal?
+
+/**
+ * A WebSocket upgrade the server answered with [status] instead of `101 Switching Protocols`: an error of the API
+ * server before the session started (403 without `create` on `pods/exec`, 404 for a missing pod), or 403 with an
+ * empty body when the server accepts none of the offered subprotocols. [body] is the start of the answer, at most
+ * [UPGRADE_REFUSAL_MAX_BODY_BYTES] (64 KiB), or null when the engine dropped it. It is the server's answer, untrusted, and never logged:
+ * [toString] names its length only.
+ */
+@InternalKubeKmpApi
+public class UpgradeRefusal(
+    /** HTTP status of the answer. */
+    public val status: Int,
+    /** The start of the answer's body, or null. */
+    public val body: String?,
+) {
+    override fun toString(): String = "UpgradeRefusal($status, ${body?.length ?: "no"} body chars)"
+}
+
+/** How much of a refused upgrade's body is kept: enough for a `Status`. */
+internal const val UPGRADE_REFUSAL_MAX_BODY_BYTES: Long = 64L * 1024
