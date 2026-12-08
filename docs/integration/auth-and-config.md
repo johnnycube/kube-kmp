@@ -304,6 +304,10 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
   TransportLimits()))`: system roots, or the provider's own CA (`TlsTrust.CustomCa`, optionally `Pinned`). An
   `InsecureAcknowledged` trust is refused for providers.
 - No redirects (`REDIRECT_REFUSED`), bodies bounded, every exchange bounded by `requestTimeout`.
+- Every request is sent once, never again: neither the client nor the OkHttp engine retries. A token request whose
+  connection broke after it was sent is `TRANSPORT` with `ConnectionLost`, for a refresh a `TransientFailure`. Sent
+  twice, a refresh with a rotating refresh token would come back as `invalid_grant` and end the session
+  (`OidcNoResendTest`).
 - Discovery: `GET <issuer>/.well-known/openid-configuration`, then `ProviderMetadata.fromJson` (exact issuer, https
   endpoints, S256). Problems are `METADATA_REJECTED` with `metadataProblem`.
 - Client authentication: a public client sends `client_id` in the body. With a client secret, `AUTO` uses

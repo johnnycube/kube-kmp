@@ -1,0 +1,19 @@
+<!--
+  Draft for the next release. Rename to v<version>.md when the release is cut.
+-->
+
+## Fixed
+
+- **A write is no longer sent twice when its connection breaks.** The OkHttp engines kept OkHttp's
+  `retryOnConnectionFailure`, which Ktor's OkHttp engine also turns on over a preconfigured client. When a connection
+  broke after the server had read a request, OkHttp sent the request again on a new connection, POST, PUT, PATCH and
+  DELETE included, below the client's `RetryPolicy`, which refuses to retry them. An applied create then came back as
+  409 `AlreadyExists` and an applied delete as 404 `NotFound`, a create with `generateName` made two objects, and a
+  JSON patch that appends to a list was applied twice. The OIDC token request ran on the same engines, so a refresh
+  could be sent twice too, and a provider that rotates refresh tokens answers the second with `invalid_grant`. Now the
+  engines never send a request again on their own: such a write fails with `TransportFailure.ConnectionLost`, and the
+  server may have applied it, so read before you repeat it. Reads are unaffected: a GET on a pooled connection that
+  the server had closed fails once with `ConnectionLost` and `RetryPolicy` sends it again; a watch or a log is sent
+  again the same way, but only when no answer had arrived. The CIO engine of plain http clusters never resent a
+  request, and now has a test that says so. The Darwin engine on iOS is not covered: whether NSURLSession resends a
+  write on a reused connection is not verified.

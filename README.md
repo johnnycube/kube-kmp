@@ -24,7 +24,8 @@ retrieve container logs" used to arrive as a line, for example the previous log 
 `limitBytes` counts the timestamps. It adds the app link redirect of the OIDC login (`AppLinkRedirects`) beside the
 loopback receiver, ends a login only on a callback that carries its state, and adds exec over WebSocket
 (`KubeClient.exec`). `main` adds port-forward over WebSocket (`KubeClient.portForward`, and `forwardLocalPort` for a
-local port on loopback, JVM and Android), not released yet. The API is not stable yet: it may change in any 0.x
+local port on loopback, JVM and Android), and stops the OkHttp engines from sending a write a second time when its
+connection breaks (`docs/releases/unreleased.md`), not released yet. The API is not stable yet: it may change in any 0.x
 release, and `api/` in each module records it. Any 0.x release may add entries to an enum such as
 `LogUnavailableReason`, so a `when` over one keeps an `else` branch. Not published to a Maven repository; consume it
 as an included build.

@@ -23,7 +23,7 @@ internal actual fun platformQueuedBytes(call: Job): Long? = OkHttpWebSockets.ope
  *   refusal: the rest of the data would be lost while the session ends like a clean one. A message that would not
  *   fit fails the WebSocket instead ([WebSocket.cancel]), which the client reports as a lost connection.
  */
-internal class OkHttpWebSockets(private val delegate: WebSocket.Factory) : WebSocket.Factory {
+internal class OkHttpWebSockets(internal val delegate: WebSocket.Factory) : WebSocket.Factory {
     override fun newWebSocket(request: Request, listener: WebSocketListener): WebSocket {
         val call = (listener as? CoroutineScope)?.coroutineContext?.get(Job)
         val tracking = if (call == null) listener else Forgetting(call, listener)

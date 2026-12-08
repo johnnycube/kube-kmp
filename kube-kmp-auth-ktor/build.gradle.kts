@@ -33,6 +33,7 @@ kotlin {
             implementation(libs.ktor.client.mock)
         }
         jvmTest.dependencies {
+            implementation(libs.okhttp.mockwebserver)
             implementation(libs.okhttp.tls)
         }
     }

@@ -618,8 +618,17 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
 ### What the client guarantees on top of the `KubeClient` contract
 
 - Every call: `KubeRequests` builds the request, the URL is `endpoint.url(pathAndQuery)`, `CredentialExecutor` adds
-  the token inside the attempt only, and `RetryPolicy` retries around it (never watches). Retry delays run on the
-  caller's coroutine clock.
+  the token inside the attempt only, and `RetryPolicy` retries around it. A watch or a log is retried only when its
+  connection broke before any answer arrived, never after its answer started. Retry delays run on the caller's
+  coroutine clock.
+- Writes are sent at most once per attempt. The engines never send a request a second time on their own (see "TLS
+  per engine"), and `RetryPolicy` starts a new attempt of a POST, PUT, PATCH or DELETE only after a failure to
+  connect or a 429, which the server answers before it applies anything; a 401 is retried once by
+  `CredentialExecutor`. When the connection breaks after a write was sent, the call fails with
+  `Transport(ConnectionLost)` and the write is not sent again: the server may have applied it. Read the object
+  before repeating the write; a create with `generateName` in particular would make a second object.
+- Reads on a pooled connection that the server closed (a keep-alive connection that timed out on the server, a NAT
+  that forgot it) fail with `ConnectionLost` on the first attempt and are sent again by `RetryPolicy`, as GET.
 - Errors: 3xx is `Transport(RedirectRefused)` and nothing is followed; any other non-2xx is
   `KubeException.Api.fromResponse` with the code of the status line and `Retry-After`; an error body larger than
   the body limit is dropped, not fatal. Engine exceptions become `Transport` failures without the engine
@@ -630,8 +639,9 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
 - Watches: no request or socket timeout, the idle timer (`Timeouts.watchIdle`) instead; lines through
   `WatchLineFramer`; a plain cold flow, so a busy collector stops reading. Cancelling the collector cancels the
   HTTP call and closes the stream.
-- Logs: never retried, no request timeout; without follow the read timeout bounds silence between bytes, with follow
-  only the connect timeout applies. Lines through `LogLineFramer`; cancellation closes the stream as for watches.
+- Logs: retried only before their answer, as watches; no request timeout; without follow the read timeout bounds
+  silence between bytes, with follow only the connect timeout applies. Lines through `LogLineFramer`; cancellation
+  closes the stream as for watches.
 - `close()` cancels calls in flight, which then fail with `IllegalStateException`; the pooled engine stays open.
 - Logging: none. An `HttpEventListener` gets method, path without query, status or failure, time and headers after
   `SensitiveHeaders.redact`; never bodies. Keep it out of release builds or log at INFO at most.
@@ -648,10 +658,15 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
 | `InsecureAcknowledged` | Trust-all manager and verifier, the only such path | Server trust accepted without evaluation |
 | Client certificate | `JvmClientIdentity.keyManager()` | `DarwinClientIdentity.identity` in the client certificate challenge |
 | Redirects | `followRedirects` and `followSslRedirects` off | Ktor's session delegate refuses them |
+| Resending | `retryOnConnectionFailure` off, for requests and WebSockets: OkHttp never sends a request again on its own. Ktor's OkHttp engine turns it on over a preconfigured client, so the factory turns it off in the engine's `config` too | Not controlled and not verified: whether NSURLSession sends a write again on a reused connection that broke is open |
 
 Each OkHttp engine has its own connection pool and a dispatcher allowing 256 concurrent calls per host, because
 every watch holds a call. `EnginePool.evict(spec)` after the user confirmed a new CA drops the old engine and its
 TLS sessions.
+
+The CIO engine of opted-in plain http clusters (`PlainHttpEngineFactory`) has no pipelining, so it opens a
+connection per request and never sends one again after it was written; only the connect is repeated
+(`connectAttempts`), before anything was sent. `NoResendTest` checks both engines.
 
 ### Tests
 
@@ -659,6 +674,10 @@ TLS sessions.
   running on the test scheduler (verbs, paging, continue expiry, 401, Retry-After, redirects, limits, redaction, watch
   framing, ERROR, idle timeout, cancellation, close, Table and fallback, discovery ETags, log options, framing,
   timeouts and errors); `LogsTest` for the pure log parts.
+- `kube-kmp-client` `jvmTest`: `NoResendTest`, create, update, patch and delete over HTTP/1.1 and HTTP/2 (OkHttp)
+  and over plain http (CIO), where the server reads the write and then closes the connection or resets the stream:
+  the server sees each write once and the call fails with `ConnectionLost`; a GET and a watch on a pooled connection
+  that the server closed or reset are sent again by `RetryPolicy`, a watch whose answer started is not.
 - `kube-kmp-client` `jvmTest`: `OkHttpTlsTest` against MockWebServer with `HeldCertificate`; `KtorExecTest`, exec
   through the OkHttp and CIO engines against MockWebServer's WebSocket server (handshake, frames, refused upgrades,
   the 401 retry, a lost connection, a silent peer and the ping).
@@ -772,7 +791,9 @@ describes what was built.
      - write `Authorization: Bearer ${token.reveal()}` only inside the attempt.
    - Wrap that in a retry loop driven by `RetryPolicy.decide`:
      - transient failures are retried for GET and HEAD only;
-     - nothing is retried when `spec.streaming` is set.
+     - when `spec.streaming` is set, only a `ConnectionLost` before any answer is retried (amended with the
+       transport resend fix: OkHttp used to cover a stale pooled connection itself).
+   - The engines must not resend a request on their own: OkHttp's `retryOnConnectionFailure` off.
 3. **Errors.**
    - Any non-2xx answer → `KubeException.Api.fromResponse(status.value, bodyTextBoundedBy(maxBodyBytes), headers["Retry-After"])`.
    - Any 3xx → `Transport(RedirectRefused)`. Set `followRedirects = false`.
