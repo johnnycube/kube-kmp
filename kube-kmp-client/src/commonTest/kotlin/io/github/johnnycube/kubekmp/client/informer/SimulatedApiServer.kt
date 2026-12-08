@@ -15,6 +15,7 @@ import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.writeStringUtf8
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -49,7 +50,9 @@ internal data class Version(val uid: String, val resourceVersion: String)
  *   a 200 with an `ERROR` frame for 410 at once, as the watch cache answers, sometimes a plain 410 answer.
  * - With [Behaviour.lagging], some watches reach a second API server whose watch cache is a few revisions behind,
  *   as in an HA control plane. A watch from a version that server has not seen yet waits three seconds and gets
- *   504 "Too large resource version", until the test clears [lagging].
+ *   504 "Too large resource version", until the test clears [lagging]. That is what the watch cache does for a get
+ *   or list from a future version; for a watch it more likely holds the watch until it has caught up. The fault is
+ *   kept because a client must survive it either way.
  * - With `allowWatchBookmarks`, bookmarks with the newest revision, now and then and before the server ends a
  *   watch at its `timeoutSeconds`.
  * - With `sendInitialEvents=true` (when [Behaviour.watchList]): the current objects as `ADDED`, then the bookmark
@@ -58,10 +61,10 @@ internal data class Version(val uid: String, val resourceVersion: String)
  *
  * Faults, injected by the test: a connection lost before the answer, mid-stream or in the middle of a watch
  * line; a stream that ends cleanly in the middle of a line; a watch closed early; 410 and 500 frames in a watch;
- * 500, 429 (with [retryAfter]), 410, 403 and 404 answers; a list body cut short; a [storm] that fails every
- * watch for a while. With [Behaviour.replays] a watch also replays changes the client already has, from an older
- * version than it asked for, and swaps neighbouring replayed changes of different objects: duplicates and changes
- * out of order, which a correct client must survive.
+ * 500, 429 (with [retryAfter]), 410, 403 and 404 answers; a watch that never gets an answer; a list body cut
+ * short; a [storm] that fails every watch for a while. With [Behaviour.replays] a watch also replays changes the
+ * client already has, from an older version than it asked for, and swaps neighbouring replayed changes of
+ * different objects: duplicates and changes out of order, which a correct client must survive.
  *
  * Every request the informer should never send is recorded in [violations].
  */
@@ -83,7 +86,7 @@ internal class SimulatedApiServer(
     )
 
     /** A fault of the next list or watch request. */
-    enum class RequestFault { CONNECTION_LOST, INTERNAL_ERROR, TOO_MANY_REQUESTS, GONE, TRUNCATED, FORBIDDEN, NOT_FOUND }
+    enum class RequestFault { CONNECTION_LOST, INTERNAL_ERROR, TOO_MANY_REQUESTS, GONE, TRUNCATED, FORBIDDEN, NOT_FOUND, NO_ANSWER }
 
     /** A fault of the open watch streams. */
     enum class StreamFault { CUT_MID_EVENT, EOF_MID_EVENT, CUT, CLOSE, EXPIRED, INTERNAL_ERROR, BOOKMARK }
@@ -250,7 +253,7 @@ internal class SimulatedApiServer(
         return if (query["watch"] == "true") watch(query) else list(query)
     }
 
-    private fun MockRequestHandleScope.list(query: Parameters): HttpResponseData {
+    private suspend fun MockRequestHandleScope.list(query: Parameters): HttpResponseData {
         lists++
         if (query["resourceVersion"] != null || query["resourceVersionMatch"] != null) {
             violations += "a list with a resource version: $query"
@@ -322,6 +325,7 @@ internal class SimulatedApiServer(
             if (lagging && random.nextInt(4) == 0) {
                 val seen = revision - random.nextLong(0, 4)
                 if (from > seen) {
+                    // The 504 of a get or list from a future version; a real watch cache may instead hold the watch.
                     // The watch cache waits up to three seconds for the version, then gives up.
                     delay(3.seconds)
                     tooLarge++
@@ -442,7 +446,7 @@ internal class SimulatedApiServer(
         return streamed(stream)
     }
 
-    private fun MockRequestHandleScope.failed(fault: RequestFault): HttpResponseData = when (fault) {
+    private suspend fun MockRequestHandleScope.failed(fault: RequestFault): HttpResponseData = when (fault) {
         // A cause the engine error mapping finds on every platform; a JVM engine throws an IOException here.
         RequestFault.CONNECTION_LOST -> throw lost()
         RequestFault.INTERNAL_ERROR -> status(500, "InternalError", "etcdserver: request timed out")
@@ -450,6 +454,9 @@ internal class SimulatedApiServer(
         RequestFault.GONE -> status(410, "Expired", "too old resource version")
         RequestFault.FORBIDDEN -> status(403, "Forbidden", "configmaps is forbidden: User cannot list resource")
         RequestFault.NOT_FOUND -> status(404, "NotFound", "the server could not find the requested resource")
+        // A request sent over a connection that died without a word: no answer at all. Watches only; a list relies
+        // on the engine's socket timeout, which the mock engine does not apply.
+        RequestFault.NO_ANSWER -> awaitCancellation()
         RequestFault.TRUNCATED -> error("handled by the caller")
     }
 

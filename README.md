@@ -28,11 +28,12 @@ local port on loopback, JVM and Android), and stops the OkHttp engines from send
 connection breaks (`docs/releases/unreleased.md`), not released yet. On `main` since 0.2.0 the informer backs off on
 repeated failures even when its lists succeed (a server that answered every watch with 410 got relists in a loop),
 watches again after a 429 instead of relisting, jitters the retry of a forbidden collection, shows a resumed watch as
-synced a second after the server accepted it (`WatchOpenListener`), and treats a quiet watch that lasted as healthy;
-an acceptance test holds its store equal to the server's through forced disconnects. The API is not stable yet: it
-may change in any 0.x release, and `api/` in each module records it. Any 0.x release may add entries to an enum such
-as `LogUnavailableReason`, so a `when` over one keeps an `else` branch. Not published to a Maven repository; consume
-it as an included build.
+synced a second after the server accepted it (`WatchOpenListener`), and treats a quiet watch on a server without
+bookmarks that lasted as healthy; a watch whose headers do not arrive within the read timeout fails. An acceptance
+test holds its store equal to the server's through forced disconnects. The API is not stable yet: it may change in
+any 0.x release, and `api/` in each module records it. Any 0.x release may add entries to an enum such as
+`LogUnavailableReason`, so a `when` over one keeps an `else` branch. Not published to a Maven repository; consume it
+as an included build.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
 `KtorKubeClient` with discovery, informers, pod log streaming, exec over WebSocket (terminal, resize, exit code),

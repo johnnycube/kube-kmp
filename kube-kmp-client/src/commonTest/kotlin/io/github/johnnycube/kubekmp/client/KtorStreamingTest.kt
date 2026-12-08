@@ -16,6 +16,7 @@ import io.github.johnnycube.kubekmp.transport.TransportConfig
 import io.github.johnnycube.kubekmp.transport.TransportLimits
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.toList
@@ -31,6 +32,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
@@ -104,6 +107,43 @@ class KtorStreamingTest {
         body.end()
         job.join()
         assertEquals(listOf(0), opened)
+        assertEquals(1, events.size)
+    }
+
+    @Test
+    fun aWatchWhoseHeadersNeverArriveFailsAfterTheReadTimeout() = runTest {
+        // A watch sent over a dead connection: the watch idle timer only starts with the body.
+        val api = MockApi(this).reply { awaitCancellation() }.reply { awaitCancellation() }
+        val client = api.client(MockApi.fastConfig(TransportConfig(timeouts = Timeouts(read = 5.seconds))))
+        val failures = ArrayList<Throwable>()
+        launch { runCatching { client.watch(pods.inNamespace("shop")).collect { } }.onFailure { failures += it } }
+        launch { runCatching { client.watchTable(pods.inNamespace("shop")).collect { } }.onFailure { failures += it } }
+        testScheduler.advanceTimeBy(5.seconds - 1.milliseconds)
+        runCurrent()
+        assertTrue(failures.isEmpty())
+        testScheduler.advanceTimeBy(2.milliseconds)
+        runCurrent()
+        assertEquals(2, failures.size)
+        for (failure in failures) {
+            assertEquals(TransportFailure.Timeout(TimeoutPhase.READ), assertIs<KubeException.Transport>(failure).failure)
+        }
+        // Not retried: over the same dead connection a retry would only wait again.
+        assertEquals(2, api.seen.size)
+    }
+
+    @Test
+    fun theReadTimeoutDoesNotEndAWatchOnceItsHeadersArrived() = runTest {
+        val body = WatchBody()
+        val api = MockApi(this).stream(body.channel)
+        val client = api.client(MockApi.fastConfig(TransportConfig(timeouts = Timeouts(read = 5.seconds, watchIdle = 1.minutes))))
+        val events = ArrayList<WatchEvent<KubeObject>>()
+        val job = launch { client.watch(pods.inNamespace("shop")).collect { events += it } }
+        testScheduler.advanceTimeBy(50.seconds)
+        runCurrent()
+        assertTrue(job.isActive)
+        body.line(event("ADDED", "a"))
+        body.end()
+        job.join()
         assertEquals(1, events.size)
     }
 

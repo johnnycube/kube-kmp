@@ -11,6 +11,7 @@ import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.NoCredentialSource
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.TlsConfig
+import io.github.johnnycube.kubekmp.transport.TransportConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -34,10 +35,10 @@ private val configMaps = ResourceRef(GroupVersionResource("", "v1", "configmaps"
  * Each scenario runs `KtorKubeClient` and an informer against a [SimulatedApiServer] of its own, on virtual time,
  * with a seeded random mix of writes and faults: connections lost before an answer, in a stream and in the middle
  * of a watch line, streams that end cleanly in the middle of a line, early closes, 410 and 500 in and before a
- * watch, 403, 404 and 429 (some with a `Retry-After` longer than the backoff), list pages that fail, expire or
- * arrive cut short, compactions, bookmarks or none, WatchList served or refused, and, on some servers, replayed
- * changes, duplicated and out of order across objects, or a lagging second server that answers 504 "Too large
- * resource version". Some scenarios keep the server's watch timeout above the client's watch idle timeout and
+ * watch, 403, 404 and 429 (some with a `Retry-After` longer than the backoff), watches that never get an answer
+ * (a dead connection), list pages that fail, expire or arrive cut short, compactions, bookmarks or none, WatchList
+ * served or refused, and, on some servers, replayed changes, duplicated and out of order across objects, or a
+ * lagging second server that answers 504 "Too large resource version". Some scenarios keep the server's watch timeout above the client's watch idle timeout and
  * wait for minutes, so quiet watches without bookmarks end by the idle timer. Small pages make every list a paged
  * one, and writes land between its pages.
  *
@@ -216,7 +217,7 @@ class InformerConsistencyTest {
                 server.disturbWatches(fault)
             }
             roll < 93 -> {
-                val fault = RequestFault.entries.random(random)
+                val fault = (RequestFault.entries - RequestFault.NO_ANSWER).random(random)
                 val times = random.nextInt(1, 4)
                 note("next $times lists $fault")
                 repeat(times) { server.failNextList(fault) }
@@ -253,7 +254,10 @@ class InformerConsistencyTest {
         server.retryAfter = 1
         val watched = server.watches - watches
         val listed = server.lists - lists
-        if (watched > 15) problems += "$watched watch requests in a two minute storm of $fault"
+        // The client sends a watch again itself when its connection broke before any answer (RetryPolicy, three
+        // attempts), so a storm of lost connections costs up to three requests per watch of the informer.
+        val perWatch = if (fault == RequestFault.CONNECTION_LOST) TransportConfig().retry.maxAttempts else 1
+        if (watched > 15 * perWatch) problems += "$watched watch requests in a two minute storm of $fault"
         if (retryAfter == 40 && watched > 6) problems += "$watched watch requests in two minutes with Retry-After 40"
         if (fault == RequestFault.TOO_MANY_REQUESTS && listed > PAGES_PER_LIST) {
             problems += "$listed list requests in a storm of 429. The last requests:\n" + server.trace.joinToString("\n")

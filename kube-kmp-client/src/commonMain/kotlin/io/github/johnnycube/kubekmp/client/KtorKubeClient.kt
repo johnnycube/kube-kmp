@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
@@ -92,9 +93,10 @@ import kotlin.time.TimeSource
  *    `KubeException.Transport` without the engine exception as cause.
  * 5. Bodies are read with the body limit, counted after decompression, and decoded with the JSON limits.
  *
- * Watches ([watch], [watchTable]) run without a request timeout. Lines are framed with the watch line limit and
- * decoded one by one into a plain cold flow, so a slow collector suspends reading from the network. When no
- * byte arrives for `Timeouts.watchIdle` the flow fails with `Timeout(WATCH_IDLE)`.
+ * Watches ([watch], [watchTable]) run without a request timeout. Their headers must arrive within `Timeouts.read`,
+ * else the flow fails with `Timeout(READ)`. Lines are framed with the watch line limit and decoded one by one into
+ * a plain cold flow, so a slow collector suspends reading from the network. When no byte arrives for
+ * `Timeouts.watchIdle` the flow fails with `Timeout(WATCH_IDLE)`.
  *
  * Exec ([exec]) upgrades one GET to a WebSocket through the same engine, credential executor and checks as every
  * other call (origin, redirects, a 401 retried once), and runs the session of `ExecSessions` over it. A refused
@@ -270,21 +272,24 @@ public class KtorKubeClient(
     ): R = guarded {
         var attempt = 1
         var result: Result<R>? = null
-        val answer = AnswerMark()
+        val progress = AttemptProgress()
         while (result == null) {
             try {
                 result = Result.success(
                     executor.execute { credentials ->
-                        answer.arrived = false
-                        attempt(spec, credentials, headers, allowNotModified, answer, handle)
+                        progress.reset()
+                        attempt(spec, credentials, headers, allowNotModified, progress, handle)
                     },
                 )
             } catch (e: KubeException) {
                 val decision = when {
                     !spec.streaming -> transport.retry.decide(attempt, spec.method, e, random)
                     // A stream is retried only when its connection broke before any answer, as on a pooled connection
-                    // the server had closed: nothing reached the collector yet. Once the answer started, never.
-                    !answer.arrived && e is KubeException.Transport && e.failure == TransportFailure.ConnectionLost ->
+                    // the server had closed: nothing reached the collector yet. Once the answer started, never. A watch
+                    // whose headers did not arrive in time (`Timeout(READ)` from untilHeaders) is not retried either:
+                    // on a dead pooled connection the engine would likely reuse it and wait again; the caller (the
+                    // informer) watches or lists again instead.
+                    !progress.arrived && e is KubeException.Transport && e.failure == TransportFailure.ConnectionLost ->
                         transport.retry.decide(attempt, spec.method, e, random)
                     else -> RetryDecision.GiveUp
                 }
@@ -305,7 +310,7 @@ public class KtorKubeClient(
         credentials: Credentials,
         headers: List<Pair<String, String>>,
         allowNotModified: Boolean,
-        answer: AnswerMark,
+        progress: AttemptProgress,
         handle: suspend (HttpResponse) -> R,
     ): AttemptOutcome<R> {
         val url = endpoint.url(spec.pathAndQuery)
@@ -317,18 +322,20 @@ public class KtorKubeClient(
                 build(spec, url, credentials, headers)
                 sentHeaders = this.headers.entries().flatMap { (name, values) -> values.map { name to it } }
             }
-            return statement.execute { response ->
-                answer.arrived = true
-                report(spec, response.status.value, null, started, sentHeaders, response)
-                val status = response.status.value
-                when {
-                    status == UNAUTHORIZED -> AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(status, errorBody(response)))
-                    status == NOT_MODIFIED && allowNotModified -> AttemptOutcome.Done(handle(response))
-                    status in REDIRECTS -> throw KubeException.Transport(TransportFailure.RedirectRefused, "The server sent a redirect")
-                    status !in SUCCESS -> {
-                        throw KubeException.Api.fromResponse(status, errorBody(response), response.headers[HttpHeaders.RetryAfter])
+            return untilHeaders(spec, progress) {
+                statement.execute { response ->
+                    progress.headersArrived()
+                    report(spec, response.status.value, null, started, sentHeaders, response)
+                    val status = response.status.value
+                    when {
+                        status == UNAUTHORIZED -> AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(status, errorBody(response)))
+                        status == NOT_MODIFIED && allowNotModified -> AttemptOutcome.Done(handle(response))
+                        status in REDIRECTS -> throw KubeException.Transport(TransportFailure.RedirectRefused, "The server sent a redirect")
+                        status !in SUCCESS -> {
+                            throw KubeException.Api.fromResponse(status, errorBody(response), response.headers[HttpHeaders.RetryAfter])
+                        }
+                        else -> AttemptOutcome.Done(handle(response))
                     }
-                    else -> AttemptOutcome.Done(handle(response))
                 }
             }
         } catch (e: DownstreamFailure) {
@@ -490,6 +497,32 @@ public class KtorKubeClient(
         }
     }
 
+    /**
+     * Runs [block], which calls [AttemptProgress.headersArrived] of [progress] once the response headers arrived. For
+     * a watch the wait for them is limited to `Timeouts.read` and fails with `Timeout(READ)`, which is not retried
+     * (see [exchange]): a watch has no socket timeout, because its body
+     * may be quiet for minutes, so without this limit a watch sent over a dead connection (an HTTP/2 connection
+     * whose peer vanished) would wait for ever, and the watch idle timer starts only with the body. The read
+     * timeout, not `watchIdle`, because the server answers a watch at once, as any other request; and `READ`, not
+     * `WATCH_IDLE`, because the watch never started. Other requests run as they are: the engine's socket timeout
+     * covers their headers, and a followed log keeps only the connect timeout.
+     */
+    private suspend fun <R> untilHeaders(spec: RequestSpec, progress: AttemptProgress, block: suspend () -> R): R {
+        if (spec.stream != StreamKind.WATCH) return block()
+        return coroutineScope {
+            val deadline = launch {
+                delay(transport.timeouts.read)
+                throw KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.READ), "The server did not answer the watch in time")
+            }
+            progress.headerDeadline = deadline
+            try {
+                block()
+            } finally {
+                deadline.cancel()
+            }
+        }
+    }
+
     /** Reads a watch body line by line, failing with `Timeout(WATCH_IDLE)` after `watchIdle` without bytes. */
     private suspend fun streamLines(response: HttpResponse, onLine: suspend (String) -> Unit) {
         val framer = WatchLineFramer(limits.maxWatchLineBytes)
@@ -598,9 +631,25 @@ public class KtorKubeClient(
         }
     }
 
-    /** Whether the server's answer to the current attempt arrived; a stream is retried only before it did. */
-    private class AnswerMark {
+    /**
+     * How far the current attempt got. [headersArrived], called at the first line of the answer, marks it as arrived,
+     * which the retry loop reads (a stream is retried only before it did), and stops the header deadline of a watch
+     * ([untilHeaders]).
+     */
+    private class AttemptProgress {
         var arrived = false
+            private set
+        var headerDeadline: Job? = null
+
+        fun headersArrived() {
+            arrived = true
+            headerDeadline?.cancel()
+        }
+
+        fun reset() {
+            arrived = false
+            headerDeadline = null
+        }
     }
 
     /** Wraps an exception of the flow collector so it is not mistaken for an engine failure. */

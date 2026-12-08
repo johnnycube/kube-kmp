@@ -305,9 +305,13 @@ How the informer recovers. `InformerMachine`'s KDoc has the full rules; in short
   event with 410. The informer gives the listener to the source's watch flow with `flowOn`, so its own collector
   does not see it, and heeds only the first call per watch.
 - A watch that stays open for a minute resets the backoff, even without an event. If such a watch ends by the
-  client's watch idle timeout (3 minutes without a byte, a quiet collection on a server without bookmarks), the
-  informer watches again and stays synced, as after a normal end. The server timeout stays at 5 to 10 minutes, as
-  in client-go, so such watches end by the idle timer.
+  client's watch idle timeout (3 minutes without a byte) and the informer has never had a bookmark outside the
+  initial events of a WatchList, the server sends none and the collection is just quiet: the informer watches again
+  and stays synced, as after a normal end. The server timeout stays at 5 to 10 minutes, as in client-go, so such
+  watches end by the idle timer. Once a bookmark arrived, the server sends one about once a minute, so a silent
+  watch is a dead connection and its idle end a failure. On a server without bookmarks a dead connection looks
+  like a quiet collection until the next watch: that one fails if its headers do not arrive within the read
+  timeout.
 - 410 in a watch: a relist, at once the first time since the last event or lasting watch, whatever failed before
   it, with backoff after that. 410 on a continue token restarts the list. 429 on a watch: the same watch again
   after the backoff or `Retry-After` (at most the backoff's maximum), no relist. Other API errors, such as 504 "Too
@@ -679,7 +683,8 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
   the presented pins, refused or unresolvable hosts are `Unreachable`, broken streams `ConnectionLost`, Android's
   cleartext refusal `InsecureTransportRefused`.
 - Bodies are read up to `maxBodyBytes`, counted after the engine's transparent gzip decompression.
-- Watches: no request or socket timeout, the idle timer (`Timeouts.watchIdle`) instead; lines through
+- Watches: no request or socket timeout; the headers must arrive within `Timeouts.read` (`Timeout(READ)`, so a
+  watch sent over a dead connection does not wait for ever), then the idle timer (`Timeouts.watchIdle`); lines through
   `WatchLineFramer`; a plain cold flow, so a busy collector stops reading. Cancelling the collector cancels the
   HTTP call and closes the stream.
 - Logs: retried only before their answer, as watches; no request timeout; without follow the read timeout bounds
@@ -858,7 +863,7 @@ describes what was built.
    - Stop reading at `maxBodyBytes` and throw `Transport(ResponseTooLarge(BODY, n))`.
    - With gzip on, count the decompressed size.
 5. **Watches.**
-   - No request timeout.
+   - No request timeout. Fail with `Timeout(READ)` when the headers do not arrive within `Timeouts.read`.
    - Push bytes into `WatchLineFramer(limits.maxWatchLineBytes)`.
    - For each line call `WatchEvents.eventOrThrow(WatchEvents.parseLine(line, limits.json))`. For `watchTable`, use
      one `TableWatchDecoder` per connection instead.

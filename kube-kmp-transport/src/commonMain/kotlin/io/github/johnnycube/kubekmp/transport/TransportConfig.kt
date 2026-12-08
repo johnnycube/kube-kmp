@@ -20,8 +20,9 @@ public data class Timeouts(
     /** TCP plus TLS setup. */
     val connect: Duration = 10.seconds,
     /**
-     * Longest silence between two reads of a response, including a pod log without follow. Not applied to watches
-     * (see [watchIdle]) nor to a followed log, which stays open while the container is quiet.
+     * Longest silence between two reads of a response, including a pod log without follow. Applied to a watch only
+     * until its headers arrive (see [watchIdle] for its body), and not to a followed log, which stays open while the
+     * container is quiet.
      */
     val read: Duration = 30.seconds,
     /** A whole non-streaming request, body included. Not applied to watches, logs and WebSockets. */

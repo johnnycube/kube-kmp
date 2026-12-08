@@ -9,6 +9,7 @@ import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.ResourceRef
+import io.github.johnnycube.kubekmp.core.TimeoutPhase
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.core.WatchEvent
@@ -31,6 +32,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -147,6 +149,65 @@ class InformerTest {
         runCurrent()
         assertEquals(InformerState.Synced, snapshots.last().state)
         assertFalse(snapshots.last().isStale)
+        job.cancel()
+    }
+
+    @Test
+    fun aReWatchThatTheServerNeverAnswersFailsAfterTheReadTimeout() = runTest {
+        // A quiet watch without bookmarks ends by the idle timer; the next one goes out over a dead connection and
+        // never gets its headers. It must fail, not leave the informer synced without a watch.
+        val first = WatchBody()
+        val third = WatchBody()
+        val api = MockApi(this)
+            .json("""{"kind":"PodList","metadata":{"resourceVersion":"10"},"items":[]}""")
+            .stream(first.channel)
+            .reply { awaitCancellation() }
+            .stream(third.channel)
+        val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
+        val states = mutableListOf<InformerState>()
+        val job = launch {
+            api.client().informer(pods.inNamespace("shop"), options, Random(1)).snapshots.collect { states += it.state }
+        }
+        testScheduler.advanceTimeBy(3.minutes + 1.seconds + 1.milliseconds)
+        runCurrent()
+        assertEquals(3, api.seen.size)
+        assertEquals(InformerState.Synced, states.last())
+        testScheduler.advanceTimeBy(30.seconds)
+        runCurrent()
+        val reconnecting = assertIs<InformerState.Reconnecting>(states.last())
+        assertEquals(TransportFailure.Timeout(TimeoutPhase.READ), assertIs<KubeException.Transport>(reconnecting.cause).failure)
+        testScheduler.advanceTimeBy(1.seconds + InformerMachine.WATCH_SETTLE)
+        runCurrent()
+        assertEquals(4, api.seen.size)
+        assertEquals(InformerState.Synced, states.last())
+        job.cancel()
+    }
+
+    @Test
+    fun aSilentWatchOnAServerThatSendsBookmarksIsADeadConnection() = runTest {
+        // The server sent a bookmark, so it sends one about once a minute; three silent minutes mean the
+        // connection died without a word, even though the watch had lasted.
+        val first = WatchBody()
+        val second = WatchBody()
+        val api = MockApi(this)
+            .json("""{"kind":"PodList","metadata":{"resourceVersion":"10"},"items":[]}""")
+            .stream(first.channel)
+            .stream(second.channel)
+        val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
+        val states = mutableListOf<InformerState>()
+        val job = launch {
+            api.client().informer(pods.inNamespace("shop"), options, Random(1)).snapshots.collect { states += it.state }
+        }
+        runCurrent()
+        first.line("""{"type":"BOOKMARK","object":{"kind":"Pod","apiVersion":"v1","metadata":{"resourceVersion":"11"}}}""")
+        testScheduler.advanceTimeBy(3.minutes + 1.milliseconds)
+        runCurrent()
+        val reconnecting = assertIs<InformerState.Reconnecting>(states.last())
+        assertEquals(TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE), assertIs<KubeException.Transport>(reconnecting.cause).failure)
+        testScheduler.advanceTimeBy(1.seconds + InformerMachine.WATCH_SETTLE)
+        runCurrent()
+        assertEquals("11", api.seen.last().url.parameters["resourceVersion"])
+        assertEquals(InformerState.Synced, states.last())
         job.cancel()
     }
 

@@ -22,3 +22,15 @@
   `accept()` then waited forever and the port stayed bound. Cancellation and the timeout now close the listener, and
   the connection being served, on the cancelling thread, whatever the caller's dispatcher. A client that sends its
   request head a byte at a time is cut off after `READ_TIMEOUT` in total, not per read.
+- **The informer no longer relists in a loop, nor shows stale data as current.** A server that answered every watch
+  with 410 got relists at once, in a loop: the backoff now resets only when a watch delivers an event or bookmark, or
+  stays open for a minute, not when a list works. A 429 on a watch now leads to the same watch again after the backoff
+  or `Retry-After` (at most the backoff's maximum), not to a relist. The first 410 since the last event relists at
+  once even after other failures. Informers refused together with 403 or 404 retry at jittered times, not in step.
+  A resumed watch counts as synced a second after the server answered it (`WatchOpenListener`), not at once: the
+  watch cache may answer a too old version with 200 and then an `ERROR` event with 410. A quiet collection on a
+  server without bookmarks no longer counts reconnects up for ever; on a server that sends bookmarks, a silent watch
+  is a dead connection and shows reconnecting.
+- **A watch over a dead connection no longer waits for ever.** `watch` and `watchTable` fail with `Timeout(READ)` when
+  the response headers do not arrive within `Timeouts.read`; the watch idle timer only covers the body. Such a watch
+  is not sent again by the client; an informer watches or lists again after its backoff.

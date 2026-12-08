@@ -64,7 +64,7 @@ public enum class StreamKind {
     /** One answer read whole: connect, read and request timeouts; transient failures are retried. */
     NONE,
 
-    /** A watch: no request or socket timeout, the watch idle timeout instead. Never retried. */
+    /** A watch: no request or socket timeout; the read timeout for its headers, the watch idle timeout for its body. Never retried. */
     WATCH,
 
     /** A log without follow: no request timeout, the read timeout between bytes. Never retried. */
