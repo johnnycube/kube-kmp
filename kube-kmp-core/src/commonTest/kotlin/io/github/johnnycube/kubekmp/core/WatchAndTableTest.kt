@@ -138,6 +138,14 @@ class TableTest {
                 """"rows":[{"cells":[],"object":{"metadata":{"resourceVersion":"10"}}}]}}""",
         ).single()
         assertEquals(WatchEvent.Bookmark("10"), rowBookmark.event)
+        // The end of a WatchList in Table form as k3s 1.37 sends it: the Table has a resource version of its own, the
+        // annotation is only on the row's object.
+        val served = decoder.decode(
+            """{"type":"BOOKMARK","object":{"kind":"Table","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"115988"},""" +
+                """"columnDefinitions":null,"rows":[{"cells":["",0,"<unknown>"],"object":{"kind":"ConfigMap",""" +
+                """"apiVersion":"v1","metadata":{"resourceVersion":"115988","annotations":{"k8s.io/initial-events-end":"true"}}}}]}}""",
+        ).single()
+        assertEquals(WatchEvent.Bookmark("115988", initialEventsEnd = true), served.event)
         assertEquals(emptyList(), decoder.decode("""{"type":"SOMETHING","object":{}}"""))
         val error = assertFailsWith<KubeException.Api> { decoder.decode("""{"type":"ERROR","object":{"kind":"Status","code":403}}""") }
         assertTrue(error.isForbidden)

@@ -187,14 +187,22 @@ public class TableWatchDecoder(
         }
     }
 
+    /**
+     * A bookmark in Table form. The API server (seen on k3s 1.37) gives the Table a resource version of its own and
+     * puts the bookmark object, with the `k8s.io/initial-events-end` annotation, in the first row; so the row wins,
+     * and the end of the initial events counts when either carries it.
+     */
     private fun bookmark(payload: JsonObject): List<TableWatchEvent> {
-        val direct = WatchEvents.bookmark(payload)
-        val frame = if (direct is WatchFrame.Event || !KubeTable.isTable(payload)) {
-            direct
+        val direct = (WatchEvents.bookmark(payload) as? WatchFrame.Event)?.event as? WatchEvent.Bookmark
+        val inRow = if (KubeTable.isTable(payload)) {
+            val rowObject = payload.array("rows")?.firstOrNull()?.asObjectOrNull()?.obj("object")
+            (rowObject?.let(WatchEvents::bookmark) as? WatchFrame.Event)?.event as? WatchEvent.Bookmark
         } else {
-            payload.array("rows")?.firstOrNull()?.asObjectOrNull()?.obj("object")?.let(WatchEvents::bookmark) ?: direct
+            null
         }
-        return if (frame is WatchFrame.Event) listOf(TableWatchEvent(columns, frame.event)) else emptyList()
+        val event = inRow ?: direct ?: return emptyList()
+        val end = direct?.initialEventsEnd == true || inRow?.initialEventsEnd == true
+        return listOf(TableWatchEvent(columns, event.copy(initialEventsEnd = end)))
     }
 
     private fun objectOf(json: JsonObject, truncated: Boolean): KubeObject {
