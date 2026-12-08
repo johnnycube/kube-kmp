@@ -26,7 +26,10 @@ import kotlin.time.Duration.Companion.seconds
  */
 @InternalKubeKmpApi
 public object PortForwardSessions {
-    /** The one subprotocol of port-forward over WebSocket: the API servers of 1.34 to 1.37 pass it to the kubelet. */
+    /**
+     * The one subprotocol of port-forward over WebSocket: the API server passes it to the kubelet. Measured on 1.37;
+     * expected from 1.34 on, not measured there (?).
+     */
     public const val SUBPROTOCOL: String = "v4.channel.k8s.io"
 
     /** How long closing the connection may take after the block ended. */

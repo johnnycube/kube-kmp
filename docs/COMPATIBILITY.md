@@ -72,7 +72,10 @@ repository); the workflow warns when a newer one appears.
    k3d cluster `k3d-test` (`v1.37.3+k3s1`), and passed; not recorded as "tested" demands. The protocol, the
    wording of the failures and the RBAC verbs were measured there first with a WebSocket client of its own. It has
    not run against 1.34, 1.35, 1.36 or on kind yet. The wording of the port-forward failures in the code ("seen on
-   1.37") comes from k3s with containerd.
+   1.37") comes from k3s with containerd. The changes after the review (send backpressure, close codes other than
+   1000 as a lost connection, the listener's own threads, `open()` for Android 30) ran against local test servers
+   only, not against a cluster yet. The first two apply to exec too (the same WebSocket), and `LiveExecTest` has not
+   run with them either.
 
 `ci.yml` sets neither `KUBEKMP_IT_KUBECONFIG` nor `KUBEKMP_IT_DEX_ISSUER`, so the build skips the live tests. The
 workflow `compatibility.yml` runs them against every supported minor, see "The test matrix".

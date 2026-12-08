@@ -131,7 +131,13 @@ public class KtorKubeClient(
         followRedirects = false
         install(HttpTimeout)
         // No maxFrameSize: the OkHttp engine throws when it is set. The exec session checks the frame limit itself.
-        install(WebSockets)
+        install(WebSockets) {
+            // A bounded outgoing channel: sending waits while an engine that waits for the network is behind
+            // (KtorFrameSocket). The incoming channel stays unbounded; OkHttp's engine refuses any other.
+            channels {
+                outgoing = bounded(KtorFrameSocket.OUTGOING_FRAMES)
+            }
+        }
     }
 
     /**

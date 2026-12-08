@@ -56,8 +56,8 @@ public data class PortForwardOptions(
  * There is no half-close: `v4.channel.k8s.io` cannot tell the pod that this side sent all it will send. The
  * application sees the end of input only when the connection ends.
  *
- * Backpressure: towards the pod, [write] returns once its frames are queued in the engine, not when the network
- * took them. From the pod, the session reads the WebSocket on its own and keeps unread data up to
+ * Backpressure: towards the pod, [write] waits while the engine holds more than about 1 MiB of the connection unsent
+ * (the client's WebSocket; a fake may differ), so a pod that reads slowly slows the writer down. From the pod, the session reads the WebSocket on its own and keeps unread data up to
  * [PortForwardOptions.maxBufferedBytes]; more fails the connection with `ResponseTooLarge(STREAM_BACKLOG)` rather
  * than hold more. The OkHttp engine reads a WebSocket as fast as the network delivers and has no way to pause it, so
  * a reader that stops reading cannot slow the pod down: it loses the connection instead.
@@ -76,8 +76,8 @@ public interface PortForwardConnection {
     public suspend fun read(): ByteArray?
 
     /**
-     * Sends [data] to the application in the pod, in frames of at most 32 KiB. Returns when they are queued in the
-     * engine; see "Backpressure" above. One writer at a time keeps the data in order. Throws the connection's failure
+     * Sends [data] to the application in the pod, in frames of at most 32 KiB. Returns when they are handed to the
+     * engine, which waits while the network is behind; see "Backpressure" above. One writer at a time keeps the data in order. Throws the connection's failure
      * once it failed; after the application closed its side, the data is dropped, as a closed TCP connection drops it.
      */
     public suspend fun write(data: ByteArray)
@@ -91,7 +91,8 @@ public enum class PortForwardFailureReason {
     /**
      * 403: the caller may not open `pods/portforward` of this pod. A WebSocket port-forward is a GET, which the API
      * server authorizes as `get` on `pods/portforward`, and from Kubernetes 1.35 also as `create`
-     * (`AuthorizePodWebsocketUpgradeCreatePermission`): measured on 1.34 and 1.37, see `docs/COMPATIBILITY.md`.
+     * (`AuthorizePodWebsocketUpgradeCreatePermission`): measured on 1.37; `get` alone before 1.35 is expected, not
+     * measured (?), see `docs/COMPATIBILITY.md`.
      */
     FORBIDDEN,
 

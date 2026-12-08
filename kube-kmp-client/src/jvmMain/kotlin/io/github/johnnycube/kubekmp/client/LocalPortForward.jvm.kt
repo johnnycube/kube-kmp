@@ -4,7 +4,10 @@ import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.stream.PortForwardFailureReason
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
@@ -18,6 +21,8 @@ import java.nio.ByteBuffer
 import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
 import java.nio.channels.UnsupportedAddressTypeException
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Forwards a local port on a loopback address to a port of [pod] while [block] runs, the way `kubectl port-forward`
@@ -41,15 +46,19 @@ import java.nio.channels.UnsupportedAddressTypeException
  * ([PortForwardFailureReason.PROTOCOL_NOT_SUPPORTED]), [KubeException.Unauthenticated], and TLS failures. A local
  * client whose connection could not be forwarded sees it closed without data.
  *
- * Each connection uses a thread of `Dispatchers.IO` for the local socket while it waits for data, so
- * [LocalPortForwardOptions.maxConnections] connections use as many threads.
+ * The local sockets block threads while they wait: the listener one, each connection up to two (one reading from the
+ * local client, one writing to it while the client is behind), so up to `2 * maxConnections + 1` threads. They come
+ * from a view of `Dispatchers.IO` of the forward's own with that parallelism; views of `Dispatchers.IO` do not count
+ * against its limit of 64 threads, so a forward neither waits for other blocking work of the app nor makes it wait.
+ * The WebSockets themselves block no thread of the forward.
  */
 public suspend fun <R> KubeClient.forwardLocalPort(
     pod: ObjectRef,
     options: LocalPortForwardOptions,
     block: suspend (LocalPortForward) -> R,
 ): R {
-    val listener = JvmLoopbackListener.bind(options.address, options.localPort, backlog = options.maxConnections)
+    val io = Dispatchers.IO.limitedParallelism(2 * options.maxConnections + 1)
+    val listener = JvmLoopbackListener.bind(options.address, options.localPort, backlog = options.maxConnections, io)
     @OptIn(InternalKubeKmpApi::class)
     return LocalPortForwards.run(this, pod, options, listener, block)
 }
@@ -67,24 +76,48 @@ public class LocalBindException(
     detail: String,
 ) : Exception("Cannot listen on ${address.literal} port $port: $detail")
 
-/** A [LoopbackListener] on a `ServerSocketChannel` in blocking mode; accept and read are interruptible. */
+/**
+ * A [LoopbackListener] on a `ServerSocketChannel` in blocking mode; accept, read and write run on [io], and read
+ * and write are interruptible. Only API that Android 30 has (`checkAndroidApi`).
+ */
 @OptIn(InternalKubeKmpApi::class)
 internal class JvmLoopbackListener private constructor(
     override val address: LoopbackAddress,
     private val channel: ServerSocketChannel,
+    private val io: CoroutineDispatcher,
 ) : LoopbackListener {
     override val localPort: Int = (channel.localAddress as InetSocketAddress).port
 
+    /**
+     * Cancelling closes the listener instead of interrupting the blocked thread: an interrupt that comes just after
+     * the system accepted a connection makes the JDK throw `ClosedByInterruptException` and lose the new connection
+     * without closing it. A connection accepted while the caller was cancelled is closed here.
+     */
     override suspend fun accept(): LocalSocket {
-        val accepted = try {
-            runInterruptible(Dispatchers.IO) { channel.accept() }
-        } catch (e: IOException) {
-            // Cancelling interrupts the thread, which closes the channel: that is the cancellation, not a failure.
-            currentCoroutineContext().ensureActive()
+        val accepted = AtomicReference<SocketChannel?>()
+        try {
+            coroutineScope {
+                val accepting = async(io) { accepted.set(channel.accept()) }
+                try {
+                    accepting.await()
+                } catch (e: CancellationException) {
+                    close()
+                    throw e
+                }
+            }
+        } catch (e: Throwable) {
+            accepted.getAndSet(null)?.closeQuietly()
+            // The listener closed by a cancellation: that is the cancellation, not a failure.
+            if (e is IOException) currentCoroutineContext().ensureActive()
             throw e
         }
-        accepted.setOption(StandardSocketOptions.TCP_NODELAY, true)
-        return JvmLocalSocket(accepted)
+        val socket = checkNotNull(accepted.get())
+        try {
+            socket.setOption(StandardSocketOptions.TCP_NODELAY, true)
+        } catch (e: IOException) {
+            // The client is gone already; reading will tell.
+        }
+        return JvmLocalSocket(socket, io)
     }
 
     override fun close() {
@@ -101,7 +134,7 @@ internal class JvmLoopbackListener private constructor(
          * protocol family: `open(ProtocolFamily)` is JDK 15 and Android 34. The channel is dual-stack where the
          * system has IPv6 and binds either address; on an IPv4-only stack, `::1` fails to bind.
          */
-        fun bind(address: LoopbackAddress, port: Int, backlog: Int): JvmLoopbackListener {
+        fun bind(address: LoopbackAddress, port: Int, backlog: Int, io: CoroutineDispatcher): JvmLoopbackListener {
             val inet = inetAddress(address)
             val channel = try {
                 ServerSocketChannel.open()
@@ -122,7 +155,7 @@ internal class JvmLoopbackListener private constructor(
                 channel.close()
                 throw e
             }
-            return JvmLoopbackListener(address, channel)
+            return JvmLoopbackListener(address, channel, io)
         }
 
         /** The address from its bytes: no name lookup, and no way to name another one. */
@@ -135,17 +168,17 @@ internal class JvmLoopbackListener private constructor(
     }
 }
 
-/** A local connection on a blocking `SocketChannel`. */
+/** A local connection on a blocking `SocketChannel`, read and written on [io]. */
 @OptIn(InternalKubeKmpApi::class)
-private class JvmLocalSocket(private val channel: SocketChannel) : LocalSocket {
+private class JvmLocalSocket(private val channel: SocketChannel, private val io: CoroutineDispatcher) : LocalSocket {
     override suspend fun read(buffer: ByteArray): Int = try {
-        runInterruptible(Dispatchers.IO) { channel.read(ByteBuffer.wrap(buffer)) }
+        runInterruptible(io) { channel.read(ByteBuffer.wrap(buffer)) }
     } catch (e: IOException) {
         -1
     }
 
     override suspend fun write(data: ByteArray): Boolean = try {
-        runInterruptible(Dispatchers.IO) {
+        runInterruptible(io) {
             val bytes = ByteBuffer.wrap(data)
             while (bytes.hasRemaining()) channel.write(bytes)
         }
@@ -154,11 +187,13 @@ private class JvmLocalSocket(private val channel: SocketChannel) : LocalSocket {
         false
     }
 
-    override fun close() {
-        try {
-            channel.close()
-        } catch (e: IOException) {
-            // Closed already.
-        }
+    override fun close() = channel.closeQuietly()
+}
+
+private fun java.nio.channels.Channel.closeQuietly() {
+    try {
+        close()
+    } catch (e: IOException) {
+        // Closed already.
     }
 }

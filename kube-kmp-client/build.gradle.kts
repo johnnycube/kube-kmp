@@ -40,3 +40,22 @@ kotlin {
         }
     }
 }
+
+// LocalPortForwardIoTest needs a small Dispatchers.IO, which is fixed when the JVM first uses it: it runs alone, in a
+// JVM of its own, and jvmTest leaves it out.
+val ioStarvationTest = "*.LocalPortForwardIoTest"
+val jvmTest = tasks.named<Test>("jvmTest") {
+    filter { excludeTestsMatching(ioStarvationTest) }
+}
+val jvmIoStarvationTest = tasks.register<Test>("jvmIoStarvationTest") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Runs LocalPortForwardIoTest with kotlinx.coroutines.io.parallelism=4."
+    testClassesDirs = jvmTest.get().testClassesDirs
+    classpath = jvmTest.get().classpath
+    useJUnit()
+    filter { includeTestsMatching(ioStarvationTest) }
+    systemProperty("kotlinx.coroutines.io.parallelism", "4")
+}
+tasks.named("check") {
+    dependsOn(jvmIoStarvationTest)
+}

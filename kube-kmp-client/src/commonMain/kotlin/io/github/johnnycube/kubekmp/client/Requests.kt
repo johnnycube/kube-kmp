@@ -206,8 +206,8 @@ public object KubeRequests {
     /**
      * The WebSocket upgrade of the `portforward` subresource of [pod], which must be the pod itself, like for [logs],
      * with the one port of [options] as `ports`. The API server authorizes the GET as `get` on `pods/portforward`, and
-     * from Kubernetes 1.35 also as `create`, like [exec]: measured on 1.34 (`get` alone works) and 1.37 (both
-     * needed).
+     * from Kubernetes 1.35 also as `create`, like [exec]: measured on 1.37 (both needed). That `get` alone works
+     * before 1.35 is expected from exec, not measured (?).
      */
     public fun portForward(pod: ObjectRef, options: PortForwardOptions): RequestSpec {
         requirePod(pod, "portForward")

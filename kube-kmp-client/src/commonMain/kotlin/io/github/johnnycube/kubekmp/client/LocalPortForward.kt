@@ -9,6 +9,7 @@ import io.github.johnnycube.kubekmp.stream.PortForwardFailureReason
 import io.github.johnnycube.kubekmp.stream.PortForwardOptions
 import io.github.johnnycube.kubekmp.stream.portForwardFailureReason
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -19,6 +20,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -120,8 +124,8 @@ public interface LocalPortForward {
  * A listening socket on a loopback address: the port between the forwarding of [LocalPortForwards] and the platform.
  * The JVM implements it with a `ServerSocketChannel`; iOS has none yet.
  *
- * Contract: [accept] suspends until a local client connects and is cancellable; it throws when the listener is
- * closed. [close] never throws and may be called more than once.
+ * Contract: [accept] suspends until a local client connects and is cancellable (cancelling may close the listener);
+ * it throws when the listener is closed. [close] never throws and may be called more than once.
  */
 @InternalKubeKmpApi
 public interface LoopbackListener {
@@ -177,8 +181,8 @@ public object LocalPortForwards {
         listener: LoopbackListener,
         block: suspend (LocalPortForward) -> R,
     ): R {
+        val forward = Forward(client, pod, options, listener)
         try {
-            val forward = Forward(client, pod, options, listener)
             return coroutineScope {
                 val accepting = launch { forward.acceptLoop() }
                 try {
@@ -190,6 +194,7 @@ public object LocalPortForwards {
             }
         } finally {
             listener.close()
+            forward.closeAll()
         }
     }
 
@@ -213,6 +218,7 @@ public object LocalPortForwards {
         else -> false
     }
 
+    @OptIn(ExperimentalAtomicApi::class)
     private class Forward(
         private val client: KubeClient,
         override val pod: ObjectRef,
@@ -227,6 +233,9 @@ public object LocalPortForwards {
         override val localPort: Int get() = listener.localPort
         override val state: StateFlow<LocalPortForwardState> = mutableState.asStateFlow()
 
+        /** The local connections accepted and not closed yet. */
+        private val open = AtomicReference(emptySet<LocalSocket>())
+
         suspend fun acceptLoop() = coroutineScope {
             val slots = Semaphore(options.maxConnections)
             while (true) {
@@ -237,19 +246,28 @@ public object LocalPortForwards {
                     slots.release()
                     throw e
                 }
+                open.update { it + local }
                 mutableState.update {
                     it.copy(activeConnections = it.activeConnections + 1, acceptedConnections = it.acceptedConnections + 1)
                 }
-                launch {
+                // ATOMIC: the finally runs even when the forward is cancelled before the coroutine starts, so the
+                // socket is closed and the slot freed.
+                launch(start = CoroutineStart.ATOMIC) {
                     try {
                         serve(local)
                     } finally {
                         local.close()
+                        open.update { it - local }
                         mutableState.update { it.copy(activeConnections = it.activeConnections - 1) }
                         slots.release()
                     }
                 }
             }
+        }
+
+        /** Closes the local connections still open: none after a normal end, this is the backstop. */
+        fun closeAll() {
+            open.exchange(emptySet()).forEach { it.close() }
         }
 
         /** One local connection over one WebSocket. A failure that ends the forward is thrown, any other recorded. */

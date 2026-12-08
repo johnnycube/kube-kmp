@@ -144,13 +144,13 @@ public data class ExecExit(
  * connection. A command still running then loses its input and output; whether the container stops it is up to the
  * command (a shell with a terminal gets a hangup).
  *
- * Backpressure: there is none towards the network, either way. [write] returns once the frame is queued in the
- * engine, not when the network took it: a server or command that does not read lets input pile up in memory, and
- * OkHttp closes the connection when more than 16 MiB wait in its queue (the session then fails with
- * [TransportFailure.ConnectionLost]). Send large input in steps the command answers, or not at all. Output is
- * buffered for a collector that is behind, up to `TransportLimits.maxStreamBacklogBytes`; past that the session
- * fails with `ResponseTooLarge(STREAM_BACKLOG)` rather than hold more. The engines read the connection as fast as
- * it delivers, so a slow collector cannot slow the command down.
+ * Backpressure: towards the command, [write] waits while the engine holds more than about 1 MiB of the connection
+ * unsent (the client's WebSocket; a fake may differ), so a server or command that does not read makes [write] wait
+ * instead of filling memory. A message the engine refuses fails the session with [TransportFailure.ConnectionLost].
+ * From the command there is none: output is buffered for a collector that is behind, up to
+ * `TransportLimits.maxStreamBacklogBytes`; past that the session fails with `ResponseTooLarge(STREAM_BACKLOG)` rather
+ * than hold more. The engines read the connection as fast as it delivers, so a slow collector cannot slow the command
+ * down.
  */
 public interface ExecSession {
     /** The subprotocol the server selected. [ChannelProtocol.V4] has no [closeStdin]. */
@@ -164,8 +164,8 @@ public interface ExecSession {
     public val output: Flow<ExecOutput>
 
     /**
-     * Sends [data] to the command's input, in frames of at most 32 KiB. Returns when they are queued in the engine,
-     * not when the network took them; see "Backpressure" above. Writers on several coroutines at once may interleave
+     * Sends [data] to the command's input, in frames of at most 32 KiB. Returns when they are handed to the engine,
+     * which may take a while when the network is behind; see "Backpressure" above. Writers on several coroutines at once may interleave
      * their frames: one writer at a time keeps the input in order. Throws [IllegalStateException] without
      * [ExecOptions.stdin] or after [closeStdin], and the session's failure once the connection failed. After the
      * command ended, input is dropped.

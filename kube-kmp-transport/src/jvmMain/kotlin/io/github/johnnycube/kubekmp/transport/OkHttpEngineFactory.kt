@@ -30,7 +30,9 @@ import java.util.concurrent.TimeUnit
  *    Other identities are rejected with [IllegalArgumentException].
  * 8. WebSockets go through the same OkHttp client, so the same TLS setup, connection pool and dispatcher. Their
  *    client differs in one setting only: it sends a ping every [Timeouts.webSocketPing] and fails a session whose
- *    pong does not come back within that interval.
+ *    pong does not come back within that interval. They are made through [OkHttpWebSockets], which lets the
+ *    client read OkHttp's send queue for backpressure and fails a WebSocket instead of letting OkHttp refuse a
+ *    message with a close that looks normal.
  * 9. `followRedirects` and `followSslRedirects` are off.
  * 10. The connect, read and write timeouts are set on the client. OkHttp has no WebSocket frame limit, and Ktor's
  *     `maxFrameSize` throws on this engine; the exec session checks [TransportLimits.maxWebSocketFrameBytes] on every
@@ -75,7 +77,7 @@ public class OkHttpEngineFactory : EngineFactory<HttpClientEngine> {
         }
         return OkHttp.create {
             preconfigured = client
-            webSockets?.let { webSocketFactory = it }
+            webSocketFactory = OkHttpWebSockets(webSockets ?: client)
         }
     }
 

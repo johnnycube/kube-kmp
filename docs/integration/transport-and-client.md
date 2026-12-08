@@ -373,10 +373,13 @@ TransportLimits.maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES
   `awaitExit` never waits for the consumer, and a command that writes a lot must be read while it runs.
 - Frames larger than `TransportLimits.maxWebSocketFrameBytes` fail the session (`ResponseTooLarge`). Input is sent
   in frames of 32 KiB at most.
-- No backpressure towards the network: `write` returns once its frames are queued in the engine. Input that the
-  server or the command does not read waits in memory, and OkHttp closes the connection with more than 16 MiB
-  queued (`ConnectionLost`). `execAndCollect` takes at most 1 MiB of input. Writers on several coroutines may
-  interleave their frames.
+- Backpressure towards the network: `write` waits while the engine holds more than 1 MiB of this WebSocket unsent,
+  so input that the server or the command does not read makes `write` wait instead of filling memory. OkHttp queues
+  every message at once, so the client reads OkHttp's send queue (the engines of `OkHttpEngineFactory` only) and
+  polls it while it is over the bound; CIO waits for the network itself behind Ktor's outgoing channel of 8
+  messages (Darwin is expected to, not verified). A message OkHttp would refuse (its queue holds 16 MiB at most)
+  fails the connection with `ConnectionLost`; it never ends like a clean close. `execAndCollect` takes at most
+  1 MiB of input. Writers on several coroutines may interleave their frames.
 - The initial `terminalSize` is sent first, but the server applies it asynchronously: a command that asks at once
   may see 0x0 and get the size a moment later as a resize (about one v5 session of eight on k3s 1.37).
 - `execAndCollect` with input fails at once with `PROTOCOL_NOT_SUPPORTED` when the server speaks v4 only, which
@@ -410,14 +413,16 @@ TransportLimits.maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES
 token through `CredentialExecutor` with the 401 retry, the TLS engine of the connection, the origin and redirect
 checks, the mapping of a refused upgrade to `KubeException`, and the pings. It hands the session a `FrameSocket`
 (`@InternalKubeKmpApi` in `kube-kmp-stream`): binary frames in and out, a normal close as null, failures as
-`KubeException`. Exec is `ExecSessions.run` over that socket, port-forward `PortForwardSessions.run`, both pure and
+`KubeException`. Only a close with code 1000 is the end of the stream; any other code (1001 going away, 1011, 1006
+without close message) is `ConnectionLost` with the code in the message. Exec is `ExecSessions.run` over that socket, port-forward `PortForwardSessions.run`, both pure and
 tested against a scripted socket.
 
 #### Port-forward
 
 The protocol. `KubeRequests.portForward` is `GET /api/v1/namespaces/{ns}/pods/{name}/portforward?ports={port}`,
 upgraded to a WebSocket that offers `v4.channel.k8s.io` alone. The API server passes it to the kubelet, which speaks
-the port-forward variant of that channel protocol (measured on k3s 1.34.11 and 1.37.3):
+the port-forward variant of that channel protocol (measured on k3s 1.37.3; 1.34 to 1.36 are not measured (?), the
+live test is meant to run there through `compatibility.yml`):
 
 - The `i`-th port of the request has the data channel `2i` and the error channel `2i + 1`. Every frame starts with
   its channel byte, as for exec.
@@ -442,14 +447,20 @@ this client does not speak SPDY.
 The connection (`KubeClient.portForward`) lives while its block runs, like exec. A reader takes the frames on its
 own and keeps unread data up to `PortForwardOptions.maxBufferedBytes` (4 MiB, never more than
 `TransportLimits.maxStreamBacklogBytes`); past it the connection fails with `ResponseTooLarge(STREAM_BACKLOG)`. That
-is the only backpressure there is: OkHttp reads a WebSocket as fast as the network delivers and Ktor's OkHttp
-engine cannot pause it. Writes return when the frames are queued in the engine.
+is the only backpressure from the pod there is: OkHttp reads a WebSocket as fast as the network delivers and Ktor's
+OkHttp engine cannot pause it. Towards the pod `write` waits while more than 1 MiB is unsent, as for exec.
+
+Memory, worst case: each connection holds up to `maxBufferedBytes` from the pod and about 1.3 MiB towards it (1 MiB
+in the engine, 8 frames of 32 KiB in Ktor's channel). A local forward at its defaults (16 connections of 4 MiB)
+holds up to about 85 MiB, 64 MiB of it from the pod; at the maximum (64 connections, `maxBufferedBytes` up to the
+16 MiB of `maxStreamBacklogBytes`) about 1.1 GiB. There is no total cap across connections; an app that forwards
+more than one port should lower `maxBufferedBytes`.
 
 Typed failures (`portForwardFailureReason`), seen on k3s 1.37:
 
 | Reason | Server answer | Where it arrives |
 | --- | --- | --- |
-| `FORBIDDEN` | 403: no `get` on `pods/portforward` (`cannot get resource "pods/portforward"`), or from 1.35 no `create` (`pods "p" is forbidden: ` without more) | `portForward` throws |
+| `FORBIDDEN` | 403: no `get` on `pods/portforward` (`cannot get resource "pods/portforward"`), or from 1.35 no `create` (`pods "p" is forbidden: ` without more; measured on 1.37, `get` alone before 1.35 is expected, not measured (?)) | `portForward` throws |
 | `POD_NOT_FOUND` | 404 | `portForward` throws |
 | `POD_NOT_RUNNING` | 400 `pod p does not have a host assigned`; the kubelet's 500 `pod not found ("p_ns")` in plain text for a pod that ended | `portForward` throws |
 | `PORT_NOT_LISTENING` | `error forwarding port 81 to pod ...: connect: connection refused` on the error channel | `read` throws, at once |
@@ -474,8 +485,11 @@ accepted connection over its own `portForward`:
   `PROTOCOL_NOT_SUPPORTED`, `Unauthenticated`, and the TLS and redirect failures.
 - Leaving the block, a failure in it or cancelling the caller closes the listener, every local connection and every
   WebSocket.
-- Each connection holds a thread of `Dispatchers.IO` while it waits for local data (blocking NIO channels,
-  interrupted on cancellation).
+- The local sockets are blocking NIO channels, interrupted on cancellation. Each connection blocks up to two
+  threads (a read from the local client, a write to it while the client is behind), the listener one more: up to
+  `2 * maxConnections + 1` threads, from a view of `Dispatchers.IO` of the forward's own
+  (`limitedParallelism`). Such views do not count against the 64 threads of `Dispatchers.IO`, so a forward neither
+  waits for the app's other blocking work nor starves it. The WebSockets block no thread.
 - `LocalBindException` when the address or port cannot be bound (in use, or no `::1` on the device).
 
 Security: any process on the device can connect to a loopback port, on Android every other app too, and reach the

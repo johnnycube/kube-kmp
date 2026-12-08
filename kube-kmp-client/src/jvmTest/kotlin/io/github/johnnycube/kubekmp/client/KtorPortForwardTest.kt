@@ -28,7 +28,9 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
@@ -50,7 +52,11 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.Volatile
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -134,25 +140,47 @@ private class PodPorts(private val pod: () -> PodPort) : Dispatcher() {
 }
 
 /**
- * Port-forward of [KtorKubeClient] against a local WebSocket server: the handshake, the frames both ways, the end
- * of the stream, the refusals with their typed reasons; and the local listener of [forwardLocalPort] with real
- * loopback sockets: parallel connections, the connection limit, loopback only, cancellation and the failures that
- * end a forward.
+ * The pod's side of an upload to an application that stops reading for a while: it takes the first message, then
+ * holds OkHttp's reader thread for [stall], so the client's data backs up in the TCP buffers and OkHttp's send queue.
  */
-class KtorPortForwardTest {
+private class StallingPod(private val stall: Long = 4_000) : WebSocketListener() {
+    val receivedBytes = AtomicLong()
+    val closed = CompletableDeferred<String>()
+
+    @Volatile
+    private var stalled = false
+
+    override fun onOpen(webSocket: WebSocket, response: Response) {
+        val portBytes = byteArrayOf((8080 and 0xFF).toByte(), (8080 shr 8).toByte())
+        webSocket.send((byteArrayOf(0) + portBytes).toByteString())
+        webSocket.send((byteArrayOf(1) + portBytes).toByteString())
+    }
+
+    override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+        if (!stalled) {
+            stalled = true
+            Thread.sleep(stall)
+        }
+        receivedBytes.addAndGet((bytes.size - 1).toLong())
+    }
+
+    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+        closed.complete("closing $code")
+        webSocket.close(1000, null)
+    }
+
+    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+        closed.complete("failure")
+    }
+}
+
+/** Local TLS servers with certificates of one test CA, and clients that trust it. [close] after the test. */
+private class TlsServers {
     private val root = HeldCertificate.Builder().certificateAuthority(0).commonName("cluster-ca").ecdsa256().build()
     private val servers = ArrayList<MockWebServer>()
     private val engines = KubeEngines(EnginePool(OkHttpEngineFactory()), EnginePool(PlainHttpEngineFactory()))
 
-    @AfterTest
-    fun tearDown() {
-        runBlocking { engines.close() }
-        servers.forEach { it.close() }
-    }
-
-    private fun forwardTest(block: suspend CoroutineScope.() -> Unit) = runBlocking<Unit> { withTimeout(30.seconds) { block() } }
-
-    private fun tlsServer(): MockWebServer {
+    fun server(): MockWebServer {
         val leaf = HeldCertificate.Builder().commonName(
             "localhost",
         ).addSubjectAlternativeName("localhost").signedBy(root).ecdsa256().build()
@@ -163,7 +191,7 @@ class KtorPortForwardTest {
         return server
     }
 
-    private suspend fun client(server: MockWebServer, credentials: CredentialSource = NoCredentialSource): KubeClient =
+    suspend fun client(server: MockWebServer, credentials: CredentialSource = NoCredentialSource): KubeClient =
         KubeClients.create(
             ClusterConnection(
                 ServerEndpoint.parse("https://localhost:${server.port}"),
@@ -172,6 +200,31 @@ class KtorPortForwardTest {
             ),
             engines,
         )
+
+    fun close() {
+        runBlocking { engines.close() }
+        servers.forEach { it.close() }
+    }
+}
+
+/**
+ * Port-forward of [KtorKubeClient] against a local WebSocket server: the handshake, the frames both ways, the end
+ * of the stream, the refusals with their typed reasons; and the local listener of [forwardLocalPort] with real
+ * loopback sockets: parallel connections, the connection limit, loopback only, cancellation and the failures that
+ * end a forward.
+ */
+class KtorPortForwardTest {
+    private val servers = TlsServers()
+
+    @AfterTest
+    fun tearDown() = servers.close()
+
+    private fun forwardTest(block: suspend CoroutineScope.() -> Unit) = runBlocking<Unit> { withTimeout(30.seconds) { block() } }
+
+    private fun tlsServer(): MockWebServer = servers.server()
+
+    private suspend fun client(server: MockWebServer, credentials: CredentialSource = NoCredentialSource): KubeClient =
+        servers.client(server, credentials)
 
     private fun upgrade(listener: WebSocketListener, protocol: String? = "v4.channel.k8s.io"): MockResponse =
         MockResponse.Builder().apply { protocol?.let { addHeader("Sec-WebSocket-Protocol", it) } }.webSocketUpgrade(listener).build()
@@ -370,7 +423,7 @@ class KtorPortForwardTest {
     fun ipv6LoopbackWorksWhereTheDeviceHasIt() = forwardTest {
         val server = tlsServer()
         server.dispatcher = PodPorts { PodPort(echo = true) }
-        val bound = runCatching { JvmLoopbackListener.bind(LoopbackAddress.IPV6, 0, 1) }
+        val bound = runCatching { JvmLoopbackListener.bind(LoopbackAddress.IPV6, 0, 1, Dispatchers.IO) }
         val listener = bound.getOrNull()
         if (listener == null) {
             assertIs<LocalBindException>(bound.exceptionOrNull())
@@ -468,7 +521,12 @@ class KtorPortForwardTest {
         )
         val error = assertFailsWith<KubeException.Api> {
             client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
-                withContext(Dispatchers.IO) { Socket(LOOPBACK, forward.localPort).use { it.getInputStream().read() } }
+                withContext(Dispatchers.IO) {
+                    Socket(LOOPBACK, forward.localPort).use { socket ->
+                        socket.soTimeout = 10_000
+                        socket.getInputStream().read()
+                    }
+                }
                 awaitCancellation()
             }
         }
@@ -504,11 +562,109 @@ class KtorPortForwardTest {
     }
 
     @Test
+    fun aLargeUploadToASlowPodArrivesWhole() = runBlocking<Unit> {
+        // 40 MiB is more than OkHttp queues (16 MiB) before it gives up on a WebSocket with a normal-looking close.
+        val server = tlsServer()
+        val pod = StallingPod()
+        server.enqueue(upgrade(pod))
+        val total = 40 * 1024 * 1024
+        withTimeout(90.seconds) {
+            client(server).portForward(web, PortForwardOptions(8080)) { connection ->
+                connection.write(ByteArray(total))
+                while (pod.receivedBytes.get() < total) delay(50)
+            }
+        }
+        assertEquals(total.toLong(), pod.receivedBytes.get())
+        assertEquals("closing 1000", withTimeout(10.seconds) { pod.closed.await() })
+    }
+
+    @Test
+    fun aCloseOtherThanNormalIsALostConnection() = forwardTest {
+        for (code in listOf(1001, 1011)) {
+            val server = tlsServer()
+            val pod = PodPort()
+            server.enqueue(upgrade(pod))
+            val error = assertFailsWith<KubeException.Transport> {
+                client(server).portForward(web, PortForwardOptions(8080)) { connection ->
+                    pod.send(0, "partial")
+                    assertEquals("partial", connection.read()?.decodeToString())
+                    pod.opened.await().close(code, null)
+                    connection.read()
+                }
+            }
+            assertEquals(PortForwardFailureReason.CONNECTION_LOST, error.portForwardFailureReason)
+            assertTrue(error.message.orEmpty().contains("$code"), error.message)
+        }
+    }
+
+    @Test
+    fun anAcceptCancelledAsAClientConnectsLeaksNoSocket() = forwardTest {
+        // A connection the system accepts just as accept is cancelled must be closed, not lost: an interrupted accept
+        // lost it in the JDK, and a result that arrives after the cancellation is dropped by the coroutine. A socket
+        // accept does return is the caller's, as the forward's accept loop takes it. The race is hit some of the
+        // rounds; every round, the client must see its connection end once the listener is closed.
+        withContext(Dispatchers.IO) {
+            repeat(200) { round ->
+                val listener = JvmLoopbackListener.bind(LoopbackAddress.IPV4, 0, backlog = 4, Dispatchers.IO)
+                val accepted = AtomicReference<LocalSocket?>()
+                val accepting = launch { accepted.set(listener.accept()) }
+                val client = Socket(LOOPBACK, listener.localPort).apply { soTimeout = 5_000 }
+                if (round % 2 == 1) delay(1)
+                accepting.cancel()
+                accepting.join()
+                accepted.get()?.close()
+                listener.close()
+                val end = runCatching { client.getInputStream().read() }
+                client.close()
+                assertTrue(end.getOrNull() == -1 || end.exceptionOrNull() is SocketException, "round $round: $end")
+            }
+        }
+    }
+
+    @Test
     fun optionsAreValidated() {
         assertFailsWith<IllegalArgumentException> { LocalPortForwardOptions(podPort = 0) }
         assertFailsWith<IllegalArgumentException> { LocalPortForwardOptions(podPort = 80, localPort = -1) }
         assertFailsWith<IllegalArgumentException> { LocalPortForwardOptions(podPort = 80, maxConnections = 0) }
         assertFailsWith<IllegalArgumentException> { LocalPortForwardOptions(podPort = 80, maxConnections = 65) }
         assertFailsWith<IllegalArgumentException> { LocalPortForwardOptions(podPort = 80, inputEndGrace = 0.seconds) }
+    }
+}
+
+/**
+ * A local port-forward while `Dispatchers.IO` is small: the task `jvmIoStarvationTest` runs this class alone with
+ * `kotlinx.coroutines.io.parallelism=4` (`jvmTest` leaves it out). With the local sockets on `Dispatchers.IO`, four
+ * connections blocked its four threads in reads, and no answer could be written back to any of them.
+ */
+class LocalPortForwardIoTest {
+    private val servers = TlsServers()
+
+    @AfterTest
+    fun tearDown() = servers.close()
+
+    @Test
+    fun connectionsBeyondTheIoParallelismAreServed() = runBlocking<Unit> {
+        val parallelism = System.getProperty("kotlinx.coroutines.io.parallelism")?.toInt() ?: 64
+        val connections = minOf(parallelism * 2, LocalPortForwardOptions.MAX_CONNECTIONS)
+        val server = servers.server()
+        server.dispatcher = PodPorts { PodPort(echo = true) }
+        withTimeout(60.seconds) {
+            servers.client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080, maxConnections = connections)) { forward ->
+                val sockets = (1..connections).map { Socket(LOOPBACK, forward.localPort).apply { soTimeout = 10_000 } }
+                forward.state.first { it.activeConnections == connections }
+                val answers = withContext(Dispatchers.Default) {
+                    sockets.mapIndexed { i, socket ->
+                        async {
+                            runInterruptible(Dispatchers.IO.limitedParallelism(1)) {
+                                socket.getOutputStream().write("%02d".format(i).toByteArray())
+                                String(socket.getInputStream().readNBytes(2))
+                            }
+                        }
+                    }.awaitAll()
+                }
+                sockets.forEach { it.close() }
+                assertEquals((0 until connections).map { "%02d".format(it) }, answers)
+            }
+        }
     }
 }

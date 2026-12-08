@@ -210,10 +210,14 @@ class LivePortForwardTest {
         assertEquals(PortForwardFailureReason.FORBIDDEN, denied.portForwardFailureReason, denied.toString())
 
         // A WebSocket port-forward needs `get` on pods/portforward, and from 1.35 (AuthorizePodWebsocketUpgradeCreatePermission)
-        // also `create`: measured with a WebSocket client on 1.34 and 1.37.
+        // also `create`: measured with a WebSocket client on 1.37 only. Before 1.35 `get` alone is expected to work, as it
+        // does for exec, but that is not measured: there either answer passes, and the output says which one came.
         val minor = admin.serverVersion().minor.trimEnd('+').toInt()
         if (minor < CREATE_NEEDED_FROM_MINOR) {
-            assertEquals("open", getOnly.portForward(webPod, PortForwardOptions(HTTP_PORT)) { "open" }, "1.$minor: get alone suffices")
+            val getAlone = runCatching { getOnly.portForward(webPod, PortForwardOptions(HTTP_PORT)) { "open" } }
+            val refused = (getAlone.exceptionOrNull() as? KubeException)?.portForwardFailureReason
+            assertTrue(getAlone.getOrNull() == "open" || refused == PortForwardFailureReason.FORBIDDEN, "1.$minor: $getAlone")
+            println("LivePortForwardTest 1.$minor: get alone on pods/portforward ${if (refused == null) "works" else "is forbidden"}")
         } else {
             assertEquals(PortForwardFailureReason.FORBIDDEN, failure(getOnly, webPod).portForwardFailureReason, "1.$minor")
         }
@@ -223,7 +227,10 @@ class LivePortForwardTest {
         val ended = assertFailsWith<KubeException.Api> {
             viewer.forwardLocalPort(webPod, LocalPortForwardOptions(podPort = HTTP_PORT)) { forward ->
                 withContext(Dispatchers.IO) {
-                    Socket(InetAddress.getByName("127.0.0.1"), forward.localPort).use { it.getInputStream().read() }
+                    Socket(InetAddress.getByName("127.0.0.1"), forward.localPort).use { socket ->
+                        socket.soTimeout = 10_000
+                        socket.getInputStream().read()
+                    }
                 }
                 delay(30.seconds)
             }
