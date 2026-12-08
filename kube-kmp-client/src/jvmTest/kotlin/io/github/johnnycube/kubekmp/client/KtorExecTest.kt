@@ -27,6 +27,7 @@ import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
 import io.github.johnnycube.kubekmp.transport.TransportConfig
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
@@ -126,6 +127,9 @@ class KtorExecTest {
         servers.forEach { it.close() }
     }
 
+    /** Every test ends within 30 seconds, also when the client never closes a connection the test waits on. */
+    private fun execTest(block: suspend CoroutineScope.() -> Unit) = runBlocking<Unit> { withTimeout(30.seconds) { block() } }
+
     private fun tlsServer(): MockWebServer {
         val leaf = HeldCertificate.Builder().commonName(
             "localhost",
@@ -168,7 +172,7 @@ class KtorExecTest {
     ).addHeader("Content-Type", "application/json").body(body).build()
 
     @Test
-    fun aCommandRunsWithTheTokenAndItsExitCodeArrives() = runBlocking<Unit> {
+    fun aCommandRunsWithTheTokenAndItsExitCodeArrives() = execTest {
         val server = tlsServer()
         val exec = ExecServer()
         server.enqueue(upgrade(exec))
@@ -201,7 +205,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun aV4ServerHasTheTerminalButNoHalfClose() = runBlocking<Unit> {
+    fun aV4ServerHasTheTerminalButNoHalfClose() = execTest {
         val server = tlsServer()
         val exec = ExecServer()
         server.enqueue(upgrade(exec, protocol = "v4.channel.k8s.io"))
@@ -220,7 +224,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun onlyTheOfferedProtocolsAreOffered() = runBlocking<Unit> {
+    fun onlyTheOfferedProtocolsAreOffered() = execTest {
         val server = tlsServer()
         val exec = ExecServer()
         server.enqueue(upgrade(exec, protocol = "v4.channel.k8s.io"))
@@ -232,7 +236,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun aRefusedUpgradeKeepsTheServersStatus() = runBlocking<Unit> {
+    fun aRefusedUpgradeKeepsTheServersStatus() = execTest {
         val server = tlsServer()
         val forbidden = """{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure","message":"pods \"web\" is forbidden: User
             | \"reader\" cannot create resource \"pods/exec\" in API group \"\" in the namespace \"shop\"","reason":"Forbidden",
@@ -258,7 +262,21 @@ class KtorExecTest {
     }
 
     @Test
-    fun aBare403IsAServerWithoutTheOfferedProtocols() = runBlocking<Unit> {
+    fun anUpgradeIsNeverRedirected() = execTest {
+        val server = tlsServer()
+        val other = tlsServer()
+        val client = client(server, StaticTokenCredentialSource(Secret("token")))
+        for (code in listOf(301, 302, 307, 308)) {
+            server.enqueue(MockResponse.Builder().code(code).addHeader("Location", "https://localhost:${other.port}/elsewhere").build())
+            val error = assertFailsWith<KubeException.Transport> { client.exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
+            assertEquals(TransportFailure.RedirectRefused, error.failure, "$code")
+        }
+        assertEquals(4, server.requestCount)
+        assertEquals(0, other.requestCount, "the other host gets no request, and no token")
+    }
+
+    @Test
+    fun aBare403IsAServerWithoutTheOfferedProtocols() = execTest {
         val server = tlsServer()
         server.enqueue(MockResponse.Builder().code(403).build())
         val error = assertFailsWith<KubeException.Transport> {
@@ -269,7 +287,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun anUpgradeWithoutAnOfferedSubprotocolIsRefused() = runBlocking<Unit> {
+    fun anUpgradeWithoutAnOfferedSubprotocolIsRefused() = execTest {
         val server = tlsServer()
         server.enqueue(upgrade(ExecServer(), protocol = null))
         val error = assertFailsWith<KubeException.Transport> {
@@ -279,7 +297,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun theKubeletsPlainTextForAStoppedContainerIsKept() = runBlocking<Unit> {
+    fun theKubeletsPlainTextForAStoppedContainerIsKept() = execTest {
         val server = tlsServer()
         server.enqueue(
             MockResponse.Builder().code(500).addHeader("Content-Type", "text/plain").body("container not found (\"app\")").build(),
@@ -294,7 +312,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun otherPlainTextIsNotCopied() = runBlocking<Unit> {
+    fun otherPlainTextIsNotCopied() = execTest {
         val server = tlsServer()
         server.enqueue(MockResponse.Builder().code(500).body("secret: hunter2").build())
         val error =
@@ -304,7 +322,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun a401IsRetriedOnceWithNewCredentials() = runBlocking<Unit> {
+    fun a401IsRetriedOnceWithNewCredentials() = execTest {
         val server = tlsServer()
         val exec = ExecServer()
         server.enqueue(refusal(401, """{"kind":"Status","status":"Failure","reason":"Unauthorized","code":401}"""))
@@ -335,7 +353,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun aBrokenConnectionIsLost() = runBlocking<Unit> {
+    fun aBrokenConnectionIsLost() = execTest {
         val server = tlsServer()
         val exec = ExecServer()
         server.enqueue(upgrade(exec))
@@ -348,7 +366,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun cancellingTheCallerClosesTheConnection() = runBlocking<Unit> {
+    fun cancellingTheCallerClosesTheConnection() = execTest {
         val server = tlsServer()
         val exec = ExecServer()
         server.enqueue(upgrade(exec))
@@ -360,7 +378,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun theUserBlocksExceptionPassesUnchanged() = runBlocking<Unit> {
+    fun theUserBlocksExceptionPassesUnchanged() = execTest {
         val server = tlsServer()
         server.enqueue(upgrade(ExecServer()))
         val error = assertFailsWith<IllegalArgumentException> {
@@ -370,7 +388,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun aPodReferenceIsRequired() = runBlocking<Unit> {
+    fun aPodReferenceIsRequired() = execTest {
         val client = client(tlsServer(), NoCredentialSource)
         assertFailsWith<InvalidPathException> { client.exec(pods.obj("web", "shop").subresource("log"), ExecOptions(listOf("ls"))) { } }
         val deployments = ResourceRef(GroupVersionResource("apps", "v1", "deployments"), namespaced = true)
@@ -378,7 +396,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun plainHttpClustersUseTheCioEngine() = runBlocking<Unit> {
+    fun plainHttpClustersUseTheCioEngine() = execTest {
         val server = plainServer()
         val exec = ExecServer()
         server.enqueue(upgrade(exec))
@@ -408,7 +426,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun aConnectionThatStopsAnsweringPingsIsLost() = runBlocking<Unit> {
+    fun aConnectionThatStopsAnsweringPingsIsLost() = execTest {
         // A server that completes the handshake and then never answers: no pong comes back.
         val silent = ServerSocket(0, 1, LOOPBACK)
         val acceptor = thread {
@@ -450,7 +468,7 @@ class KtorExecTest {
     }
 
     @Test
-    fun outputLargerThanAChunkArrivesWhole() = runBlocking<Unit> {
+    fun outputLargerThanAChunkArrivesWhole() = execTest {
         val server = tlsServer()
         val exec = ExecServer()
         server.enqueue(upgrade(exec))

@@ -140,6 +140,38 @@ class FakeExecTest {
     }
 
     @Test
+    fun collectingWithInputNeedsTheEndOfInput() = runTest {
+        val client = FakeKubeClient().apply { execProtocol = ChannelProtocol.V4 }
+        val cat = ExecOptions(listOf("cat"), stdin = true)
+        val v4 = assertFailsWith<KubeException.Transport> { client.execAndCollect(web, cat, input = "x".encodeToByteArray()) }
+        assertEquals(ExecFailureReason.PROTOCOL_NOT_SUPPORTED, v4.execFailureReason)
+        assertFalse(client.openedExecs.single().isOpen, "the session is closed at once")
+
+        val tooMuch = ByteArray(1024 * 1024 + 1)
+        assertFailsWith<IllegalArgumentException> { client.execAndCollect(web, cat, input = tooMuch) }
+        assertEquals(1, client.openedExecs.size, "nothing is opened for input over the limit")
+
+        launch { client.awaitExec { it.options.command == listOf("true") }.exit(0) }
+        assertEquals(0, client.execAndCollect(web, ExecOptions(listOf("true"))).exit.code, "without input v4 is fine")
+    }
+
+    @Test
+    fun exactlyTheInputLimitIsAccepted() = runTest {
+        val client = FakeKubeClient()
+        val limit = 1024 * 1024
+        launch {
+            val process = client.awaitExec()
+            var received = 0
+            while (true) received += process.readStdin()?.size ?: break
+            assertTrue(process.isStdinClosed)
+            process.writeStdout(received.toString())
+            process.exit(0)
+        }
+        val result = client.execAndCollect(web, ExecOptions(listOf("wc", "-c"), stdin = true), input = ByteArray(limit))
+        assertEquals(limit.toString(), result.stdout.decodeToString())
+    }
+
+    @Test
     fun aSessionLeftEarlyClosesTheProcessSide() = runTest {
         val client = FakeKubeClient()
         client.exec(web, shell) { }

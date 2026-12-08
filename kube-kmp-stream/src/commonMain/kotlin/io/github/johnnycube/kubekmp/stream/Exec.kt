@@ -144,10 +144,13 @@ public data class ExecExit(
  * connection. A command still running then loses its input and output; whether the container stops it is up to the
  * command (a shell with a terminal gets a hangup).
  *
- * Backpressure: [write] suspends until the frame is handed to the engine. Output is buffered for a collector that
- * is behind, up to `TransportLimits.maxStreamBacklogBytes`; past that the session fails with
- * `ResponseTooLarge(STREAM_BACKLOG)` rather than hold more. The engines read the connection as fast as it delivers,
- * so a slow collector cannot slow the command down.
+ * Backpressure: there is none towards the network, either way. [write] returns once the frame is queued in the
+ * engine, not when the network took it: a server or command that does not read lets input pile up in memory, and
+ * OkHttp closes the connection when more than 16 MiB wait in its queue (the session then fails with
+ * [TransportFailure.ConnectionLost]). Send large input in steps the command answers, or not at all. Output is
+ * buffered for a collector that is behind, up to `TransportLimits.maxStreamBacklogBytes`; past that the session
+ * fails with `ResponseTooLarge(STREAM_BACKLOG)` rather than hold more. The engines read the connection as fast as
+ * it delivers, so a slow collector cannot slow the command down.
  */
 public interface ExecSession {
     /** The subprotocol the server selected. [ChannelProtocol.V4] has no [closeStdin]. */
@@ -161,9 +164,11 @@ public interface ExecSession {
     public val output: Flow<ExecOutput>
 
     /**
-     * Sends [data] to the command's input. Suspends until it is handed to the engine. Throws
-     * [IllegalStateException] without [ExecOptions.stdin] or after [closeStdin], and the session's failure once
-     * the connection failed. After the command ended, input is dropped.
+     * Sends [data] to the command's input, in frames of at most 32 KiB. Returns when they are queued in the engine,
+     * not when the network took them; see "Backpressure" above. Writers on several coroutines at once may interleave
+     * their frames: one writer at a time keeps the input in order. Throws [IllegalStateException] without
+     * [ExecOptions.stdin] or after [closeStdin], and the session's failure once the connection failed. After the
+     * command ended, input is dropped.
      */
     public suspend fun write(data: ByteArray)
 
@@ -228,7 +233,9 @@ public enum class ExecFailureReason {
 
     /**
      * The server accepted none of the offered subprotocols ([ExecOptions.protocols]), or selected one that was not
-     * offered. A server without WebSocket exec, or a proxy in front of it that does not pass WebSockets.
+     * offered. A server without WebSocket exec, or a proxy in front of it that does not pass WebSockets. Also a
+     * call that needs `v5.channel.k8s.io` on a server that speaks `v4.channel.k8s.io` only: `execAndCollect` with
+     * input, which must end the input.
      */
     PROTOCOL_NOT_SUPPORTED,
 

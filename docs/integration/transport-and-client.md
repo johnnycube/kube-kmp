@@ -349,6 +349,14 @@ TransportLimits.maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES
   `awaitExit` never waits for the consumer, and a command that writes a lot must be read while it runs.
 - Frames larger than `TransportLimits.maxWebSocketFrameBytes` fail the session (`ResponseTooLarge`). Input is sent
   in frames of 32 KiB at most.
+- No backpressure towards the network: `write` returns once its frames are queued in the engine. Input that the
+  server or the command does not read waits in memory, and OkHttp closes the connection with more than 16 MiB
+  queued (`ConnectionLost`). `execAndCollect` takes at most 1 MiB of input. Writers on several coroutines may
+  interleave their frames.
+- The initial `terminalSize` is sent first, but the server applies it asynchronously: a command that asks at once
+  may see 0x0 and get the size a moment later as a resize (about one v5 session of eight on k3s 1.37).
+- `execAndCollect` with input fails at once with `PROTOCOL_NOT_SUPPORTED` when the server speaks v4 only, which
+  cannot end the input.
 - The exit code comes from the status on the error channel: `Success` is 0, `NonZeroExitCode` carries the code in
   its `ExitCode` cause. A status without a code is a failure of the session (`KubeException.Api`, for example a
   command that cannot start). A connection that ends without a status, or a peer that stops answering the pings of
