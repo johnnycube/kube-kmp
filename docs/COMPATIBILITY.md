@@ -24,7 +24,7 @@ the tested window, and nothing is promised for them. Below the floor the state i
 | 0.1.2 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
 | 0.1.3 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
 | 0.1.4 | best effort (expected down to the floor below) | expected (4) | expected (4) | expected (4) | expected (3, 4) |
-| next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected (3) |
+| next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected (3, 5) |
 
 No cell is "tested": no results of a live run have been committed so far.
 
@@ -52,6 +52,10 @@ repository); the workflow warns when a newer one appears.
    documentation. For 091c555, `compatibility.yml` passed against all four minors of the table on 7 December 2026,
    run 47893698662 after the push to `main`. Its result files are artifacts of that run and are not committed, so
    the cells say "expected" until results are committed at a release, see "Plan", part 2.
+5. `LiveExecTest` was run by hand on 8 December 2026 while exec was written, against the throwaway k3d cluster
+   `k3d-test` (`v1.37.3+k3s1`), and passed; not recorded as "tested" demands. It passed too against throwaway
+   k3s clusters `v1.34.11+k3s1`, in the review and with its RBAC cases. It has not run on kind yet. The wording of
+   the exec failures in the code ("seen on 1.37") comes from k3s.
 
 `ci.yml` sets neither `KUBEKMP_IT_KUBECONFIG` nor `KUBEKMP_IT_DEX_ISSUER`, so the build skips the live tests. The
 workflow `compatibility.yml` runs them against every supported minor, see "The test matrix".
@@ -60,7 +64,8 @@ workflow `compatibility.yml` runs them against every supported minor, see "The t
 
 `.github/workflows/compatibility.yml` creates one throwaway kind cluster per minor of the table below, applies the
 sample workloads of `compatibility/samples.yaml` and runs the live suite against it: `LiveConformanceTest` (with the
-informer and the 410 test) and `LiveApplyTest` in `kube-kmp-client`, `LiveWriteContractTest` in `kube-kmp-testing`.
+informer and the 410 test), `LiveApplyTest` and `LiveExecTest` in `kube-kmp-client`, `LiveWriteContractTest` in
+`kube-kmp-testing`.
 `LiveDexLoginTest` is not part of it: it tests a login against Dex and says nothing about a Kubernetes version.
 
 It runs every Monday on `main`, on every push to `main` that changes the library, its build or the test setup, and by
@@ -134,7 +139,7 @@ kind create cluster --name matrix-1-37 --image <node image of the table> --kubec
 compatibility/images.sh matrix-1-37-control-plane
 compatibility/samples.sh matrix-1-37-control-plane
 KUBEKMP_IT_KUBECONFIG=/tmp/matrix-1-37.yaml ./gradlew --no-build-cache \
-  :kube-kmp-client:jvmTest --rerun --tests '*.LiveConformanceTest' --tests '*.LiveApplyTest' \
+  :kube-kmp-client:jvmTest --rerun --tests '*.LiveConformanceTest' --tests '*.LiveApplyTest' --tests '*.LiveExecTest' \
   :kube-kmp-testing:jvmTest --rerun --tests '*.LiveWriteContractTest'
 kind delete cluster --name matrix-1-37
 ```
@@ -162,7 +167,8 @@ feature is on by default.
 | `SelfSubjectReview` (`authentication.k8s.io/v1`) | As above | Stable in 1.28 | Consumers cannot name the session |
 | Pod logs (`follow`, `previous`, `tailLines`, `sinceSeconds`, `sinceTime`, `timestamps`, `limitBytes`) | `logs`, always with `timestamps=true`; the prefix is dropped for callers who did not ask | Every version in the table | No fallback |
 | Wording and form of the kubelet's log error | An answer that is nothing but `unable to retrieve container logs for <runtime>://<hex id>`, without timestamp and line break, fails `logs` with `LOG_NOT_RETRIEVABLE` | The kubelet code that writes it is the same in 1.34.11, 1.35.8, 1.36.4 and 1.37.0; seen on kind 1.34 and 1.37 and k3s 1.37 | Another wording arrives as a last line without timestamp, as every other kubelet error after the answer started does |
-| Exec and attach over WebSocket, `v5.channel.k8s.io` | `kube-kmp-stream` has the codec; the session is not built yet | Answered by default from 1.30 (?); kubectl uses it by default since 1.31 | `v4.channel.k8s.io`, without the half-close of input |
+| Exec over WebSocket, `v5.channel.k8s.io` | `KubeClient.exec` offers `v5.channel.k8s.io` and `v4.channel.k8s.io` and takes what the server picks; attach is not built yet | Answered by default from 1.30 (?); kubectl uses it by default since 1.31 | `v4.channel.k8s.io`, without the half-close of input (`closeStdin` answers false) |
+| `get` and `create` on `pods/exec` for a WebSocket exec | The RBAC a user needs; a 403 is `ExecFailureReason.FORBIDDEN` | `get` alone before 1.35; from 1.35 `get` and `create` (`AuthorizePodWebsocketUpgradeCreatePermission`, beta and on by default). Measured with curl on k3s 1.34.11 (`get` alone works, `create` alone is 403 "cannot get") and 1.37 (both needed) | A role with `get` only fails with 403 from 1.35 |
 | Port-forward over WebSocket | Not built yet | On by default in 1.31 (?) | To be decided with the implementation |
 
 **The floor.** Nothing the released versions call is newer than Kubernetes 1.28 without a fallback: the newest such

@@ -28,13 +28,21 @@ public data class ExecOptions(
     val container: String? = null,
     /** Connect the command's input: [ExecSession.write] and [ExecSession.closeStdin]. */
     val stdin: Boolean = false,
-    /** Give the command a terminal. Excludes [stderr]: a terminal has one output. */
+    /**
+     * Give the command a terminal. Excludes [stderr]: a terminal has one output. [stderr] defaults to false only in
+     * the constructor; `copy(tty = true)` keeps a `stderr = true` and fails, so write `copy(tty = true, stderr = false)`.
+     */
     val tty: Boolean = false,
     /** Connect the command's output. */
     val stdout: Boolean = true,
     /** Connect the command's error output. False by default with [tty], which has none. */
     val stderr: Boolean = !tty,
-    /** The terminal size the session sends first, before the command reads it. Only with [tty]. */
+    /**
+     * The terminal size the session sends first, before any input. Only with [tty]. The server applies it
+     * asynchronously, so nothing guarantees that the command sees it at its start: a command that asks at once may
+     * still see 0x0, and the size arrives a moment later, as a resize (a shell redraws its prompt then). Seen on k3s
+     * 1.37 under v5 in about one session of eight.
+     */
     val terminalSize: TerminalSize? = null,
     /**
      * The subprotocols offered, in order of preference. The default offers v5 then v4 in one handshake, and the
@@ -48,7 +56,9 @@ public data class ExecOptions(
             "container must be a DNS-1123 label"
         }
         require(stdin || stdout || stderr) { "at least one of stdin, stdout and stderr must be connected" }
-        require(!(tty && stderr)) { "a terminal has no separate error output: tty excludes stderr" }
+        require(!(tty && stderr)) {
+            "a terminal has no separate error output: tty excludes stderr (with copy(tty = true), also pass stderr = false)"
+        }
         require(terminalSize == null || tty) { "terminalSize needs tty" }
         require(protocols.isNotEmpty() && protocols.distinct().size == protocols.size) { "protocols must be distinct and not empty" }
     }
@@ -186,7 +196,11 @@ public interface ExecSession {
  * server that does not speak the protocol, a connection that broke.
  */
 public enum class ExecFailureReason {
-    /** 403: the caller may not `create` the subresource `pods/exec` of this pod. */
+    /**
+     * 403: the caller may not open `pods/exec` of this pod. A WebSocket exec needs `get` on `pods/exec`, and from
+     * Kubernetes 1.35 also `create` (`AuthorizePodWebsocketUpgradeCreatePermission`, beta and on by default):
+     * measured on 1.34 (`get` alone works, `create` alone is refused) and 1.37 (both needed).
+     */
     FORBIDDEN,
 
     /** 404: the pod does not exist (`pods "p" not found`). */

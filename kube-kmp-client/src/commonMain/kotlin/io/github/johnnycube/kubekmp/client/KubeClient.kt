@@ -444,7 +444,7 @@ public interface KubeClient : AutoCloseable {
      * [execAndCollect] does that. See [ExecSession] for backpressure and for what each call does after the end.
      *
      * Errors before [block] runs, thrown by this call: [KubeException.Api] when the server refused the upgrade
-     * (403 without `create` on `pods/exec`, 404 for a missing pod, 400 for a missing or unknown container or a pod
+     * (403 without `get` on `pods/exec`, and from Kubernetes 1.35 also `create`, 404 for a missing pod, 400 for a missing or unknown container or a pod
      * without node, 500 `container not found ("c")` from the kubelet for a container that does not run),
      * [KubeException.Transport] with [TransportFailure.Protocol] when the server accepts none of the offered
      * subprotocols, the usual `Unauthenticated` and `Transport` failures. Errors after the upgrade come from

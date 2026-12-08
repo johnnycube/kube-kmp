@@ -19,17 +19,18 @@ its first consumer. 0.1.1 added pod log streaming; 0.1.3 keeps a login waiting w
 state reaches the loopback receiver; 0.1.4 adds server-side apply with field managers, dry run on every write, and
 conflicts and validation errors as data, lets the app run a step of its own before the code of a login is exchanged
 (`beforeExchange`), and changes what a delete answers: `deleteCollection` answers with a `DeleteCollectionResult`,
-and `delete` with the object instead of `Pending`. 0.2.0 makes `logs` always ask the server for timestamps and fail
-with `LOG_NOT_RETRIEVABLE` where the kubelet's "unable to retrieve container logs" used to arrive as a line, for
-example the previous log of a crash-looping container; `limitBytes` counts the timestamps. It also adds the app link
-redirect of the OIDC login (`AppLinkRedirects`) beside the loopback receiver. The API is not stable
-yet: it may change in any 0.x release, and `api/` in each module records it. Any 0.x release may add entries to an
-enum such as `LogUnavailableReason`, so a `when` over one keeps an `else` branch. Not published to a Maven
-repository; consume it as an included build.
+and `delete` with the object instead of `Pending`. The coming 0.2.0, not released yet, makes `logs` always ask the
+server for timestamps and fail with `LOG_NOT_RETRIEVABLE` where the kubelet's "unable to retrieve container logs"
+used to arrive as a line, for example the previous log of a crash-looping container; `limitBytes` counts the
+timestamps. It also adds the app link redirect of the OIDC login (`AppLinkRedirects`) beside the loopback receiver,
+and exec over WebSocket (`KubeClient.exec`). The API is not stable yet: it may change in any 0.x release, and `api/`
+in each module records it. Any 0.x release may add entries to an enum such as `LogUnavailableReason`, so a `when`
+over one keeps an `else` branch. Not published to a Maven repository; consume it as an included build.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
-`KtorKubeClient` with discovery, informers, pod log streaming and all write paths (create, update, the patch types,
-server-side apply, delete with its options, each with dry run), the exec and attach channel codec, OIDC session logic and the
+`KtorKubeClient` with discovery, informers, pod log streaming, exec over WebSocket (terminal, resize, exit code)
+and all write paths (create, update, the patch types, server-side apply, delete with its options, each with dry
+run), the exec and attach channel codec, OIDC session logic and the
 OIDC HTTP client and login flow, kubeconfig parsing and mapping, safe YAML, platform crypto, and a fake client
 for consumers' tests.
 
@@ -40,13 +41,13 @@ What is tested, and where:
 - iOS: every module compiles for both iOS targets in CI on Linux. The common tests have not run on the iOS
   simulator yet, so the iOS crypto actuals are untested.
 - Not run anywhere yet: the Darwin HTTP engine (compiled, never exercised against a server).
-- Live tests: `LiveConformanceTest`, `LiveApplyTest` and `LiveWriteContractTest`, the write contract of the fake
-  client run against a real API server, need a real cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`)
+- Live tests: `LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest` and `LiveWriteContractTest`, the write
+  contract of the fake client run against a real API server, need a real cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`)
   and `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). They are skipped unless their variables are
-  set, so the build skips them. The workflow `compatibility.yml` runs the first three against a kind cluster of each
+  set, so the build skips them. The workflow `compatibility.yml` runs the first four against a kind cluster of each
   of the four newest Kubernetes minors, weekly and on changes to `main`.
 
-Not there yet: the WebSocket session for exec, attach and port-forward, cloud provider logins, typed models.
+Not there yet: attach and port-forward, cloud provider logins, typed models.
 
 What 1.0 needs is in [docs/ROADMAP.md](docs/ROADMAP.md). Which Kubernetes versions each release was tested against,
 and where to see the latest run of the test matrix, is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).

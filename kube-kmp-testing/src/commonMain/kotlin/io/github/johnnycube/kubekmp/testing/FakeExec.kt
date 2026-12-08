@@ -207,7 +207,7 @@ public class FakeExecProcess internal constructor(
  * [commandNotFound]: pass them to [FakeExecProcess.fail].
  */
 public object FakeExecErrors {
-    /** 403: [user] may not `create` `pods/exec` in [namespace]. */
+    /** 403: [user] may not open `pods/exec` in [namespace]; the wording of 1.35 and newer, which ask for `create`. */
     public fun forbidden(pod: String, namespace: String, user: String = "system:serviceaccount:$namespace:default"): KubeException.Api =
         KubeException.Api(
             KubeStatus(

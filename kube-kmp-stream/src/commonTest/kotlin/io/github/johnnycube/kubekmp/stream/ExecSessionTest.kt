@@ -380,6 +380,9 @@ class ExecSessionTest {
         assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("ls"), container = "Not_A_Label") }
         assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("ls"), stdout = false, stderr = false) }
         assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("ls"), tty = true, stderr = true) }
+        val copied = assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("sh")).copy(tty = true) }
+        assertTrue("stderr = false" in copied.message.orEmpty(), "the message says how to copy")
+        assertEquals(ExecOptions(listOf("sh"), tty = true), ExecOptions(listOf("sh")).copy(tty = true, stderr = false))
         assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("ls"), terminalSize = TerminalSize(80, 24)) }
         assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("ls"), protocols = emptyList()) }
         assertFailsWith<IllegalArgumentException> { TerminalSize(0, 24) }

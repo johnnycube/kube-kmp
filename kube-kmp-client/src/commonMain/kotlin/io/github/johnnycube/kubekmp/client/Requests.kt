@@ -188,8 +188,9 @@ public object KubeRequests {
 
     /**
      * The WebSocket upgrade of the `exec` subresource of [pod], which must be the pod itself, like for [logs]. A
-     * WebSocket handshake is a GET; the API server authorizes it as `create` on `pods/exec` (and, before
-     * Kubernetes 1.35 or with the gate `AuthorizePodWebsocketUpgradeCreatePermission` off, as `get`).
+     * WebSocket handshake is a GET; the API server authorizes it as `get` on `pods/exec`, and from Kubernetes 1.35
+     * (gate `AuthorizePodWebsocketUpgradeCreatePermission`, beta and on by default) also as `create`: a caller needs
+     * both verbs there. Measured on 1.34 (`get` alone works) and 1.37 (`get` alone and `create` alone are refused).
      */
     public fun exec(pod: ObjectRef, options: ExecOptions): RequestSpec {
         requirePod(pod, "exec")

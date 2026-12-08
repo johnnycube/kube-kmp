@@ -16,7 +16,8 @@ implementation has to do.
 Status:
 - `KtorKubeClient`, `KubeClients` and the engine factories exist; see "Building a client". The OkHttp engine is
   tested against a local TLS server, the Darwin engine compiles for iOS but has not run yet.
-- The WebSocket session of the stream module belongs to the next phase.
+- Exec runs over WebSocket (`KubeClient.exec`, see "Exec" below). Attach and port-forward belong to a later phase;
+  port-forward reuses the same WebSocket layer.
 
 ## Module layout
 
@@ -24,8 +25,8 @@ Status:
 | --- | --- | --- |
 | `kube-kmp-core` | serialization | `KubeObject`, `ResourcePaths` and its scope types, `KubeException`, `KubeStatus`, watch and Table parsing, `KubeLimits` / `JsonLimits`, `ServerOrigin` / `WebUrl` (from the auth/config branch), `@InternalKubeKmpApi` |
 | `kube-kmp-transport` | core, coroutines; engines: Ktor, OkHttp, CIO, Darwin, crypto | `CredentialSource` and the 401 contract, `ServerEndpoint`, `TlsTrust` / `ClientIdentity` / `TlsConfig`, `CaPinning`, timeouts, retry, limits, `EngineFactory` / `EnginePool`, header redaction, `EngineErrors`. `commonMain` has no crypto and no Ktor; the engine factories in `jvmMain` / `iosMain` do |
-| `kube-kmp-client` | core, transport (api), Ktor core | `KubeClient`, `KtorKubeClient`, `KubeClients`, `KubeEngines`, per-verb options, request building and response decoding, discovery and its cache, informer |
-| `kube-kmp-stream` | core, transport (api) | Channel protocol negotiation and codec for exec, attach and port-forward |
+| `kube-kmp-client` | core, transport (api), stream (api), Ktor core | `KubeClient`, `KtorKubeClient`, `KubeClients`, `KubeEngines`, per-verb options, request building and response decoding, discovery and its cache, informer |
+| `kube-kmp-stream` | core, transport (api) | Channel protocol negotiation and codec for exec, attach and port-forward; the exec session over the `FrameSocket` port |
 | `kube-kmp-testing` | client | `FakeKubeClient` for consumers' tests |
 
 Plumbing marked `@InternalKubeKmpApi` includes the JSON helpers, `KubeRequests` / `KubeResponses`,
@@ -299,7 +300,87 @@ enum class ChannelProtocol {
     }
 }
 class ChannelCodec(protocol: ChannelProtocol) // encodeClose fails on V4
+
+data class ExecOptions(
+    val command: List<String>,          // one `command` query parameter per word; never printed
+    val container: String? = null,      // null: the pod's only container
+    val stdin: Boolean = false,
+    val tty: Boolean = false,
+    val stdout: Boolean = true,
+    val stderr: Boolean = !tty,         // a terminal has no separate stderr
+    val terminalSize: TerminalSize? = null, // sent first, needs tty
+    val protocols: List<ChannelProtocol> = ChannelProtocol.OFFERED,
+)
+data class TerminalSize(val columns: Int, val rows: Int) // 1..65535 each
+sealed interface ExecOutput { val data: ByteArray; class Stdout; class Stderr }
+data class ExecExit(val code: Int, val status: KubeStatus) { val isSuccess: Boolean }
+interface ExecSession {
+    val protocol: ChannelProtocol
+    val output: Flow<ExecOutput>        // stdout and stderr in arrival order; collected once
+    suspend fun write(data: ByteArray)
+    suspend fun closeStdin(): Boolean   // false on V4, which has no end of input
+    suspend fun resize(size: TerminalSize)
+    suspend fun awaitExit(): ExecExit
+}
+enum class ExecFailureReason {
+    FORBIDDEN, POD_NOT_FOUND, CONTAINER_NAME_REQUIRED, UNKNOWN_CONTAINER, CONTAINER_NOT_RUNNING,
+    COMMAND_NOT_FOUND, PROTOCOL_NOT_SUPPORTED, CONNECTION_LOST,
+}
+val KubeException.execFailureReason: ExecFailureReason?
+
+// kube-kmp-client, a member of KubeClient
+suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R
+class ExecResult(val exit: ExecExit, val stdout: ByteArray, val stderr: ByteArray, val truncated: Boolean)
+suspend fun KubeClient.execAndCollect(pod: ObjectRef, options: ExecOptions, input: ByteArray? = null, maxOutputBytes: Int = 1 MiB): ExecResult
+
+// transport additions
+Timeouts.webSocketPing: Duration = 30.seconds   // zero turns pings off
+TransportLimits.maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES // 16 MiB
 ```
+
+#### Exec
+
+- The session is scoped: it exists while `block` runs. Leaving the block, a failure in it, or cancelling the caller
+  closes the WebSocket. Nothing kills the command: under a terminal the shell gets a hangup, without one a command
+  that does not read its input may go on running.
+- `output` is one flow of stdout and stderr in the order they arrive, so a consumer never blocks one stream by not
+  reading the other. The session reads the socket on its own and keeps unread output up to
+  `TransportLimits.maxStreamBacklogBytes`; more fails the session with `ResponseTooLarge(STREAM_BACKLOG)`. So
+  `awaitExit` never waits for the consumer, and a command that writes a lot must be read while it runs.
+- Frames larger than `TransportLimits.maxWebSocketFrameBytes` fail the session (`ResponseTooLarge`). Input is sent
+  in frames of 32 KiB at most.
+- The exit code comes from the status on the error channel: `Success` is 0, `NonZeroExitCode` carries the code in
+  its `ExitCode` cause. A status without a code is a failure of the session (`KubeException.Api`, for example a
+  command that cannot start). A connection that ends without a status, or a peer that stops answering the pings of
+  `Timeouts.webSocketPing`, is `Transport(ConnectionLost)`.
+- Typed failures (`execFailureReason`), seen on k3s 1.37:
+
+  | Reason | Server answer | Where it arrives |
+  | --- | --- | --- |
+  | `FORBIDDEN` | 403 Status: no `get` on `pods/exec`, or from 1.35 no `create` either (both are needed there; measured on 1.34 and 1.37) | `exec` throws |
+  | `POD_NOT_FOUND` | 404 | `exec` throws |
+  | `CONTAINER_NAME_REQUIRED`, `UNKNOWN_CONTAINER` | 400 | `exec` throws |
+  | `CONTAINER_NOT_RUNNING` | the kubelet's 500 `container not found ("c")` in plain text, under v5 and v4; 400 `does not have a host assigned` | `exec` throws |
+  | `COMMAND_NOT_FOUND` | 500 InternalError `executable file not found in $PATH` on the error channel | `awaitExit` throws |
+  | `PROTOCOL_NOT_SUPPORTED` | 403 with an empty body (no offered subprotocol), or a 101 without one | `exec` throws |
+  | `CONNECTION_LOST` | the connection ends without a status | `awaitExit`, `write`, `resize` throw |
+
+- The upgrade request carries no `Accept` header: the API server answers an upgrade with `Accept: application/json`
+  with 406.
+- On OkHttp a refused upgrade is read by an interceptor (`UpgradeRefusalInterceptor`) before OkHttp drops it, so the
+  Status of a 403 or 404 survives; on CIO (plain http) Ktor hands out no body of a refused upgrade, so only the code
+  is known and a bare 403 is not told from a denial there.
+- Input and resizes after the exit are dropped; after a failure they throw it.
+
+#### How port-forward reuses this
+
+`KtorKubeClient` opens every WebSocket through one private path (`webSocket(spec, subprotocols, session)`): the
+token through `CredentialExecutor` with the 401 retry, the TLS engine of the connection, the origin and redirect
+checks, the mapping of a refused upgrade to `KubeException`, and the pings. It hands the session a `FrameSocket`
+(`@InternalKubeKmpApi` in `kube-kmp-stream`): binary frames in and out, a normal close as null, failures as
+`KubeException`. Exec is `ExecSessions.run` over that socket. Port-forward adds `KubeRequests.portForward` (the
+`portforward` subresource with its `ports`), offers its own subprotocol, and runs a port-forward session over the
+same `FrameSocket`, pure and tested against a scripted socket like `ExecSessions`.
 
 ## Building a client
 
@@ -455,7 +536,11 @@ TLS sessions.
   running on the test scheduler (verbs, paging, continue expiry, 401, Retry-After, redirects, limits, redaction, watch
   framing, ERROR, idle timeout, cancellation, close, Table and fallback, discovery ETags, log options, framing,
   timeouts and errors); `LogsTest` for the pure log parts.
-- `kube-kmp-client` `jvmTest`: `OkHttpTlsTest` against MockWebServer with `HeldCertificate`.
+- `kube-kmp-client` `jvmTest`: `OkHttpTlsTest` against MockWebServer with `HeldCertificate`; `KtorExecTest`, exec
+  through the OkHttp and CIO engines against MockWebServer's WebSocket server (handshake, frames, refused upgrades,
+  the 401 retry, a lost connection, a silent peer and the ping).
+- `kube-kmp-stream` `commonTest`: `ExecSessionTest` and `ExecFailureReasonTest`, the session against a scripted
+  `FrameSocket`.
 - `kube-kmp-client` `commonTest`: `KtorWritesTest` for apply, dry run, delete options and write errors on the wire.
 - `kube-kmp-testing` `commonTest`: `KubeClientContract` and `WriteContract`, run against `FakeKubeClient` and against
   `KtorKubeClient` over `FakeApiServer`, a MockEngine API server backed by a `FakeKubeClient`.
@@ -482,6 +567,10 @@ TLS sessions.
   invalid objects, the scale and status subresources, delete options, a Job deleted without a propagation policy,
   and the standard actions as listed under "Standard actions". It works in a `kk-apply-*` namespace and deletes it;
   its only request outside is a dry-run patch of a node.
+- Live: `LiveExecTest`, gated the same way, runs commands in a `kubekmp-it-exec-*` namespace it deletes: the exit
+  code of `sh -c 'exit 3'`, input echoed by `cat` and its end, `stty size` before and after a resize under a
+  terminal, the same with `v4.channel.k8s.io` only, the typed failures, service accounts with `get` and `create`,
+  `get` only and `create` only on `pods/exec` (what each may do depends on the minor), and a rejected token.
 
 ## Core URL types and ServerEndpoint
 
@@ -618,7 +707,7 @@ describes what was built.
     - Abort through `ChannelProtocol.negotiated(selectedHeader)`; it throws `Transport(Protocol)` for a subprotocol
       that was not offered.
     - Use the same engine, TLS and `CredentialExecutor` as REST.
-    - Set `maxFrameSize = limits.maxWebSocketFrameBytes`.
+    - Check `limits.maxWebSocketFrameBytes` while frames are joined: OkHttp refuses Ktor's `maxFrameSize`.
 11. **Tests.** Add MockEngine contract tests in `kube-kmp-testing` that run the same scenarios against
     `FakeKubeClient` and the Ktor client, so the fake stays faithful.
 
@@ -936,6 +1025,16 @@ What the fake models:
   - `FakeCall.path` of a log call carries `timestamps=true`, as the client sends it;
   - canned lines honour `tailLines`, `sinceTime` and `timestamps`; without follow the stream ends after them, with
     follow, or without a script, it stays open until the test ends it.
+- Exec:
+  - every `exec` opens a `FakeExecProcess` and runs the library's real session over it; `awaitExec { ... }` returns
+    the next one, `openedExecs` lists all, and `pod`, `options` and `protocol` show what the call asked for;
+  - the test plays the command: `readStdin()` / `readStdinText()` (null or the end once the input is closed),
+    `awaitResize()`, `writeStdout`, `writeStderr`, then `exit(code)`, `fail(error)` (a status on the error channel)
+    or `disconnect()` (a lost connection);
+  - `execProtocol` (default `V5`) is the server's protocol; a call that offers none the server speaks fails with
+    `PROTOCOL_NOT_SUPPORTED`;
+  - `failExec(pod, error, container)` refuses the upgrade, as `failNext(Verb.EXEC, error)` does once;
+    `FakeExecErrors` builds the server's errors with its own wording, so `execFailureReason` works on them.
 - After `close()` every call throws `IllegalStateException`.
 
 Use `runTest`, `runCurrent()` and `testScheduler.advanceTimeBy(...)` to drive informer backoff on virtual time.
