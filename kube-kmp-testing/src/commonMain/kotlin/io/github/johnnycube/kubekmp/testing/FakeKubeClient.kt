@@ -43,6 +43,11 @@ import io.github.johnnycube.kubekmp.core.StatusDetails
 import io.github.johnnycube.kubekmp.core.StatusReasons
 import io.github.johnnycube.kubekmp.core.TableWatchEvent
 import io.github.johnnycube.kubekmp.core.WatchEvent
+import io.github.johnnycube.kubekmp.stream.ChannelProtocol
+import io.github.johnnycube.kubekmp.stream.ExecOptions
+import io.github.johnnycube.kubekmp.stream.ExecSession
+import io.github.johnnycube.kubekmp.stream.ExecSessions
+import io.github.johnnycube.kubekmp.transport.TransportLimits
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,6 +107,9 @@ public enum class Verb {
 
     /** [KubeClient.logs]. */
     LOGS,
+
+    /** [KubeClient.exec]. */
+    EXEC,
 }
 
 /**
@@ -445,6 +453,9 @@ public object FakeWriteErrors {
  * - Writes do not emit watch events; the test sends them.
  * - Logs: `sinceSeconds` and `limitBytes` are recorded but not applied, the line limit is not applied, and stored
  *   pods are not looked at.
+ * - Exec: stored pods are not looked at; every exec opens a [FakeExecProcess] the test plays, unless a failure is
+ *   scripted ([failExec], [failNext]). The session is the library's real one over that process. The server supports
+ *   [execProtocol] (v5 also means v4) and picks the first offered protocol it supports.
  * - No authentication, authorization, admission or warnings: a 401 or 403 must be scripted with [failNext].
  */
 public class FakeKubeClient(
@@ -467,6 +478,9 @@ public class FakeKubeClient(
     private val logScripts = HashMap<LogKey, LogScript>()
     private val logStreams = MutableStateFlow<List<FakeLogStream>>(emptyList())
     private val handedOutLogs = HashSet<FakeLogStream>()
+    private val execScripts = HashMap<ExecKey, Throwable>()
+    private val execs = MutableStateFlow<List<FakeExecProcess>>(emptyList())
+    private val handedOutExecs = HashSet<FakeExecProcess>()
     private var counter = 0L
     private var closed = false
 
@@ -478,6 +492,15 @@ public class FakeKubeClient(
 
     /** Every log stream opened so far, including ended ones. */
     public val openedLogStreams: List<FakeLogStream> get() = logStreams.value
+
+    /** Every exec opened so far, including ended ones. */
+    public val openedExecs: List<FakeExecProcess> get() = execs.value
+
+    /**
+     * The newest subprotocol the fake server speaks: [ChannelProtocol.V5] (the default) speaks v5 and v4,
+     * [ChannelProtocol.V4] only v4, like a server older than Kubernetes 1.30.
+     */
+    public var execProtocol: ChannelProtocol = ChannelProtocol.V5
 
     /** The current resource version counter. */
     public val resourceVersion: String get() = counter.toString()
@@ -543,6 +566,22 @@ public class FakeKubeClient(
      */
     public fun failLogs(pod: ObjectRef, error: Throwable, container: String? = null, previous: Boolean = false) {
         logScripts[LogKey(pod.namespace, pod.name, container, previous)] = LogScript(emptyList(), error)
+    }
+
+    /**
+     * Every exec in [pod] (in [container], or in any container without a script of its own when null) fails with
+     * [error] before the session starts, as the server refuses the upgrade; see [FakeExecErrors].
+     */
+    public fun failExec(pod: ObjectRef, error: Throwable, container: String? = null) {
+        execScripts[ExecKey(pod.namespace, pod.name, container)] = error
+    }
+
+    /** The next exec opened that matches [predicate] and was not returned before. Suspends until there is one. */
+    public suspend fun awaitExec(predicate: (FakeExecProcess) -> Boolean = { true }): FakeExecProcess {
+        val found = execs.first { list -> list.any { it !in handedOutExecs && predicate(it) } }
+            .first { it !in handedOutExecs && predicate(it) }
+        handedOutExecs += found
+        return found
     }
 
     /** The next call of [verb] throws [error]. Several calls queue up. */
@@ -665,6 +704,19 @@ public class FakeKubeClient(
     }
 
     private fun asSent(line: LogLine, options: LogOptions): LogLine = if (options.timestamps) line else line.copy(timestamp = null)
+
+    override suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R {
+        val path = KubeRequests.exec(pod, options).pathAndQuery
+        call(Verb.EXEC, path, options) {
+            (execScripts[ExecKey(pod.namespace, pod.name, options.container)] ?: execScripts[ExecKey(pod.namespace, pod.name, null)])
+                ?.let { throw it }
+        }
+        val supported = if (execProtocol == ChannelProtocol.V5) ChannelProtocol.OFFERED else listOf(ChannelProtocol.V4)
+        val protocol = options.protocols.firstOrNull { it in supported } ?: throw FakeExecErrors.protocolNotSupported()
+        val process = FakeExecProcess(pod, options, protocol)
+        execs.update { it + process }
+        return ExecSessions.run(process.socket, options, TransportLimits(), block)
+    }
 
     override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
         call(Verb.CREATE, KubeRequests.create(target, obj, options), options) {
@@ -1218,6 +1270,8 @@ public class FakeKubeClient(
         private val PODS = GroupVersionResource("", "v1", "pods")
         private val REPLICAS = listOf("spec", "replicas")
     }
+
+    private data class ExecKey(val namespace: String?, val name: String, val container: String?)
 
     private data class LogKey(val namespace: String?, val name: String, val container: String?, val previous: Boolean)
 

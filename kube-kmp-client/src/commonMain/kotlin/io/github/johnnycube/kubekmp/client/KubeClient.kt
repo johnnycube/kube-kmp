@@ -11,7 +11,11 @@ import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.PathComponent
 import io.github.johnnycube.kubekmp.core.ResourcePaths
 import io.github.johnnycube.kubekmp.core.TableWatchEvent
+import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.WatchEvent
+import io.github.johnnycube.kubekmp.stream.ExecOptions
+import io.github.johnnycube.kubekmp.stream.ExecSession
+import io.github.johnnycube.kubekmp.stream.execFailureReason
 import io.github.johnnycube.kubekmp.transport.TransportConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
@@ -330,6 +334,8 @@ public data class KubeClientConfig(
  * - Write errors are data on [KubeException.Api]: `isInvalid` with `causes` per field (422), `isFieldManagerConflict`
  *   with `fieldManagerConflicts` per field and owner (409 of a server-side apply), `isConflict` without them for a
  *   stale resource version or a failed delete precondition, `isAlreadyExists` on create.
+ * - Exec: [exec] is one WebSocket per call, open while its block runs, never retried after the upgrade. See
+ *   [ExecSession] for its backpressure and errors.
  * - [close] releases the client's resources; calls after it fail with [IllegalStateException].
  */
 public interface KubeClient : AutoCloseable {
@@ -422,6 +428,30 @@ public interface KubeClient : AutoCloseable {
      * with [LogOptions.timestamps].
      */
     public fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine>
+
+    /**
+     * Runs a command in a container of [pod] and hands the open session to [block]:
+     * `GET /api/v1/namespaces/{ns}/pods/{name}/exec`, upgraded to a WebSocket with `v5.channel.k8s.io` or, from an
+     * older server, `v4.channel.k8s.io` (see [ExecOptions.protocols]). Returns what [block] returns.
+     *
+     * [pod] must be the pod itself, as for [logs]; anything else throws [InvalidPathException] before any I/O. The
+     * upgrade uses the connection's credentials, TLS settings and engine, exactly as every other call: a 401 leads to
+     * one `onUnauthorized` and one retry, redirects are refused, nothing is retried otherwise.
+     *
+     * The session lives while [block] runs: when it returns, throws or is cancelled, the connection is closed, and a
+     * command still running loses its input and output. [block] typically writes input, collects
+     * [ExecSession.output] and waits with [ExecSession.awaitExit]; for a command without interaction
+     * [execAndCollect] does that. See [ExecSession] for backpressure and for what each call does after the end.
+     *
+     * Errors before [block] runs, thrown by this call: [KubeException.Api] when the server refused the upgrade
+     * (403 without `create` on `pods/exec`, 404 for a missing pod, 400 for a missing or unknown container or a pod
+     * without node, 500 `container not found ("c")` from the kubelet for a container that does not run),
+     * [KubeException.Transport] with [TransportFailure.Protocol] when the server accepts none of the offered
+     * subprotocols, the usual `Unauthenticated` and `Transport` failures. Errors after the upgrade come from
+     * [ExecSession.awaitExit], for example a command that cannot start (500 from the container runtime).
+     * [execFailureReason] names the known cases. No exception carries output of the command.
+     */
+    public suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R
 
     /**
      * Creates [obj] in [target], which must be one namespace or cluster scope, never all namespaces. Returns the

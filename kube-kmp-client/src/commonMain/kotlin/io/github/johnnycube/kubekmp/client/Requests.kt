@@ -22,6 +22,7 @@ import io.github.johnnycube.kubekmp.core.asObjectOrNull
 import io.github.johnnycube.kubekmp.core.long
 import io.github.johnnycube.kubekmp.core.obj
 import io.github.johnnycube.kubekmp.core.string
+import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.transport.HttpMethod
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -70,6 +71,9 @@ public enum class StreamKind {
 
     /** A followed log: only the connect timeout. It lives as long as the container, which may be quiet for hours. Never retried. */
     LOG_FOLLOW,
+
+    /** A WebSocket upgrade (exec): connect and read timeouts until the upgrade, none after it. Never retried. */
+    WEBSOCKET,
 }
 
 /** Builds the [RequestSpec] of every [KubeClient] call. Pure, so the HTTP mapping is tested without a server. */
@@ -170,10 +174,7 @@ public object KubeRequests {
      * always asks for timestamps, whatever [options] say.
      */
     public fun logs(pod: ObjectRef, options: LogOptions): RequestSpec {
-        if (pod.resource.resource != PODS || !pod.resource.namespaced) {
-            throw InvalidPathException(PathComponent.RESOURCE, "logs exist for core v1 pods only", pod.resource.resource.toString())
-        }
-        pod.subresource?.let { throw InvalidPathException(PathComponent.SUBRESOURCE, "logs take the pod itself", it) }
+        requirePod(pod, "logs")
         return RequestSpec(
             HttpMethod.GET,
             ResourcePaths.item(pod.subresource(LOG_SUBRESOURCE)),
@@ -185,6 +186,21 @@ public object KubeRequests {
         )
     }
 
+    /**
+     * The WebSocket upgrade of the `exec` subresource of [pod], which must be the pod itself, like for [logs]. A
+     * WebSocket handshake is a GET; the API server authorizes it as `create` on `pods/exec` (and, before
+     * Kubernetes 1.35 or with the gate `AuthorizePodWebsocketUpgradeCreatePermission` off, as `get`).
+     */
+    public fun exec(pod: ObjectRef, options: ExecOptions): RequestSpec {
+        requirePod(pod, "exec")
+        return RequestSpec(
+            HttpMethod.GET,
+            ResourcePaths.item(pod.subresource(EXEC_SUBRESOURCE)),
+            options.toQuery(),
+            stream = StreamKind.WEBSOCKET,
+        )
+    }
+
     /** GET `/version`. */
     public fun serverVersion(): RequestSpec = RequestSpec(HttpMethod.GET, "/version")
 
@@ -193,7 +209,15 @@ public object KubeRequests {
 
     private val PODS = GroupVersionResource("", "v1", "pods")
     private const val LOG_SUBRESOURCE = "log"
+    private const val EXEC_SUBRESOURCE = "exec"
     private const val LOG_ACCEPT = "application/json, */*"
+
+    private fun requirePod(pod: ObjectRef, what: String) {
+        if (pod.resource.resource != PODS || !pod.resource.namespaced) {
+            throw InvalidPathException(PathComponent.RESOURCE, "$what: only for core v1 pods", pod.resource.resource.toString())
+        }
+        pod.subresource?.let { throw InvalidPathException(PathComponent.SUBRESOURCE, "$what: takes the pod itself", it) }
+    }
 
     private fun withManager(write: WriteOptions, defaultFieldManager: String?): WriteOptions =
         if (write.fieldManager == null && defaultFieldManager != null) write.copy(fieldManager = defaultFieldManager) else write

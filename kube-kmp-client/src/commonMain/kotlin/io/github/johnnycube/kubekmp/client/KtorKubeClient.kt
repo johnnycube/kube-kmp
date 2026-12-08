@@ -5,6 +5,7 @@ import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeJson
 import io.github.johnnycube.kubekmp.core.KubeMediaTypes
 import io.github.johnnycube.kubekmp.core.KubeObject
+import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.KubeTable
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.TableWatchDecoder
@@ -13,6 +14,10 @@ import io.github.johnnycube.kubekmp.core.TimeoutPhase
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.core.WatchEvents
+import io.github.johnnycube.kubekmp.stream.ExecOptions
+import io.github.johnnycube.kubekmp.stream.ExecSession
+import io.github.johnnycube.kubekmp.stream.ExecSessions
+import io.github.johnnycube.kubekmp.stream.FrameSocket
 import io.github.johnnycube.kubekmp.transport.AttemptOutcome
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.CredentialExecutor
@@ -21,6 +26,7 @@ import io.github.johnnycube.kubekmp.transport.EngineErrors
 import io.github.johnnycube.kubekmp.transport.HttpMethod
 import io.github.johnnycube.kubekmp.transport.RetryDecision
 import io.ktor.client.HttpClient
+import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
@@ -28,6 +34,8 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
+import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
@@ -82,6 +90,11 @@ import kotlin.time.TimeSource
  * decoded one by one into a plain cold flow, so a slow collector suspends reading from the network. When no
  * byte arrives for `Timeouts.watchIdle` the flow fails with `Timeout(WATCH_IDLE)`.
  *
+ * Exec ([exec]) upgrades one GET to a WebSocket through the same engine, credential executor and checks as every
+ * other call (origin, redirects, a 401 retried once), and runs the session of `ExecSessions` over it. A refused
+ * upgrade becomes the same `KubeException.Api` as a REST answer with that status; 403 with an empty body is the
+ * server refusing every offered subprotocol and becomes `TransportFailure.Protocol`.
+ *
  * Logs ([logs]) stream the same way, framed by `LogLineFramer` with the log line limit. Without follow, silence
  * longer than `Timeouts.read` fails with `Timeout(READ)`; a followed log has no timeout after the connection is
  * made.
@@ -111,6 +124,8 @@ public class KtorKubeClient(
         expectSuccess = false
         followRedirects = false
         install(HttpTimeout)
+        // No maxFrameSize: the OkHttp engine throws when it is set. The exec session checks the frame limit itself.
+        install(WebSockets)
     }
 
     /**
@@ -169,6 +184,12 @@ public class KtorKubeClient(
                 framer.finish()?.let { emitDownstream(it) }
             }
         }
+    }
+
+    override suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R {
+        // Built now, so a wrong reference fails before any I/O.
+        val spec = KubeRequests.exec(pod, options)
+        return webSocket(spec, options.protocols.map { it.header }) { socket -> ExecSessions.run(socket, options, limits, block) }
     }
 
     override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
@@ -285,10 +306,115 @@ public class KtorKubeClient(
         }
     }
 
+    /**
+     * One WebSocket for [spec], offering [subprotocols], open while [session] runs: lifecycle guard, credential
+     * executor (a 401 of the upgrade is retried once), one upgrade attempt, never retried otherwise. Exec runs its
+     * session here; port-forward is meant to run its own over the same [FrameSocket].
+     */
+    private suspend fun <R> webSocket(spec: RequestSpec, subprotocols: List<String>, session: suspend (FrameSocket) -> R): R = guarded {
+        executor.execute { credentials -> webSocketAttempt(spec, credentials, subprotocols, session) }
+    }
+
+    private suspend fun <R> webSocketAttempt(
+        spec: RequestSpec,
+        credentials: Credentials,
+        subprotocols: List<String>,
+        session: suspend (FrameSocket) -> R,
+    ): AttemptOutcome<R> {
+        val url = endpoint.url(spec.pathAndQuery)
+        check(url.startsWith(endpoint.toString() + "/")) { "A request left the endpoint" }
+        val webSocketUrl = if (url.startsWith("https://")) {
+            "wss://" + url.removePrefix("https://")
+        } else {
+            "ws://" +
+                url.removePrefix("http://")
+        }
+        val started = TimeSource.Monotonic.markNow()
+        var sentHeaders: List<Pair<String, String>> = emptyList()
+        try {
+            val statement = http.prepareRequest {
+                build(spec, webSocketUrl, credentials, listOf(HttpHeaders.SecWebSocketProtocol to subprotocols.joinToString(", ")))
+                sentHeaders = this.headers.entries().flatMap { (name, values) -> values.map { name to it } }
+            }
+            return statement.execute { response ->
+                val status = response.status.value
+                report(spec, status, null, started, sentHeaders, response)
+                if (status != SWITCHING_PROTOCOLS) return@execute refusedUpgrade(status, refusalBody(response), subprotocols)
+                val socket =
+                    KtorFrameSocket(
+                        response.body<DefaultClientWebSocketSession>(),
+                        response.headers[HttpHeaders.SecWebSocketProtocol],
+                        limits,
+                    )
+                val result = try {
+                    session(socket)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: KubeException) {
+                    throw e
+                } catch (e: Throwable) {
+                    throw DownstreamFailure(e)
+                }
+                AttemptOutcome.Done(result)
+            }
+        } catch (e: DownstreamFailure) {
+            throw e.original
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: KubeException) {
+            throw e
+        } catch (e: Throwable) {
+            val refusal = EngineErrors.upgradeRefusal(e)
+            if (refusal != null) {
+                report(spec, refusal.status, null, started, sentHeaders, null)
+                return refusedUpgrade(refusal.status, refusal.body, subprotocols)
+            }
+            val mapped = engineFailure(e)
+            if (mapped is KubeException.Transport && sentHeaders.isNotEmpty()) {
+                report(spec, null, mapped.failure, started, sentHeaders, null)
+            }
+            throw mapped
+        }
+    }
+
+    /**
+     * The body of a refused upgrade that the engine handed over as a response (CIO), or null: Ktor's WebSockets
+     * plugin fails every read of the body of an upgrade that was not answered with 101, so only the status is known.
+     */
+    private suspend fun refusalBody(response: HttpResponse): String? = try {
+        errorBody(response)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * The outcome of an upgrade answered with [status] instead of 101: a 401 for the credential executor, otherwise
+     * the failure. [body] is null when the engine dropped it, empty when the server sent none.
+     */
+    private fun refusedUpgrade(status: Int, body: String?, subprotocols: List<String>): AttemptOutcome<Nothing> = when {
+        status == UNAUTHORIZED -> AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(status, body))
+        status in REDIRECTS -> throw KubeException.Transport(TransportFailure.RedirectRefused, "The server sent a redirect")
+        // golang.org/x/net/websocket, which the API server and the kubelet use, answers a handshake whose
+        // subprotocols it does not support with a bare 403. Its own 403s always carry a Status.
+        status == FORBIDDEN && body != null && body.isBlank() -> throw KubeException.Transport(
+            TransportFailure.Protocol("The server accepted none of the offered subprotocols"),
+            "WebSocket upgrade refused for ${subprotocols.joinToString(", ")}",
+        )
+        // Through the v4 path the kubelet's own refusal arrives as plain text, which is no Status and would be
+        // dropped. This one names only a container, a DNS label, so it is kept as the message.
+        body != null && KUBELET_CONTAINER_NOT_FOUND.matches(body.trim()) ->
+            throw KubeException.Api(KubeStatus(code = status, status = "Failure", message = body.trim()))
+        else -> throw KubeException.Api.fromResponse(status, body)
+    }
+
     private fun HttpRequestBuilder.build(spec: RequestSpec, url: String, credentials: Credentials, extra: List<Pair<String, String>>) {
         method = io.ktor.http.HttpMethod.parse(spec.method.name)
         url(url)
-        header(HttpHeaders.Accept, spec.accept)
+        // An upgrade carries no Accept: the API server answers `Accept: application/json` with 406 there (seen on 1.37),
+        // and sends its errors as JSON without it.
+        if (spec.stream != StreamKind.WEBSOCKET) header(HttpHeaders.Accept, spec.accept)
         header(HttpHeaders.UserAgent, transport.userAgent)
         if (!transport.gzip) header(HttpHeaders.AcceptEncoding, "identity")
         if (credentials is Credentials.Bearer) header(HttpHeaders.Authorization, "Bearer ${credentials.token.reveal()}")
@@ -310,6 +436,11 @@ public class KtorKubeClient(
                 }
                 // The watch idle timer replaces both; a watch lives as long as the server keeps it open, a followed
                 // log as long as the container runs.
+                // Until the upgrade; after it the engines have no socket timeout, the WebSocket pings take over.
+                StreamKind.WEBSOCKET -> {
+                    socketTimeoutMillis = timeouts.read.inWholeMilliseconds
+                    requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                }
                 StreamKind.WATCH, StreamKind.LOG_FOLLOW -> {
                     socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
                     requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
@@ -430,7 +561,10 @@ public class KtorKubeClient(
     private class DownstreamFailure(val original: Throwable) : RuntimeException()
 
     private companion object {
+        const val SWITCHING_PROTOCOLS = 101
         const val UNAUTHORIZED = 401
+        const val FORBIDDEN = 403
+        val KUBELET_CONTAINER_NOT_FOUND = Regex("""container not found \("[a-z0-9]([-a-z0-9]*[a-z0-9])?"\)""")
         const val NOT_MODIFIED = 304
         const val STREAM_CHUNK = 16 * 1024
         val REDIRECTS = 300..399

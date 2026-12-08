@@ -20,6 +20,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":kube-kmp-core"))
             api(project(":kube-kmp-transport"))
+            api(project(":kube-kmp-stream"))
             api(libs.kotlinx.coroutines.core)
             api(libs.ktor.client.core)
         }

@@ -271,6 +271,20 @@ public final class io/github/johnnycube/kubekmp/client/DiscoveryIndex$Companion 
 	public final fun fromAggregated ([Lkotlinx/serialization/json/JsonObject;)Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;
 }
 
+public final class io/github/johnnycube/kubekmp/client/ExecKt {
+	public static final fun execAndCollect (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/ExecOptions;[BILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun execAndCollect$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/ExecOptions;[BILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/client/ExecResult {
+	public fun <init> (Lio/github/johnnycube/kubekmp/stream/ExecExit;[B[BZ)V
+	public final fun getExit ()Lio/github/johnnycube/kubekmp/stream/ExecExit;
+	public final fun getStderr ()[B
+	public final fun getStdout ()[B
+	public final fun getTruncated ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/johnnycube/kubekmp/client/FieldValidation : java/lang/Enum {
 	public static final field IGNORE Lio/github/johnnycube/kubekmp/client/FieldValidation;
 	public static final field STRICT Lio/github/johnnycube/kubekmp/client/FieldValidation;
@@ -328,6 +342,7 @@ public final class io/github/johnnycube/kubekmp/client/KtorKubeClient : io/githu
 	public fun delete (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun deleteCollection (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun discovery (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun exec (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/ExecOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun get (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/GetOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getDiscoveryCache ()Lio/github/johnnycube/kubekmp/client/DiscoveryCache;
 	public fun getRaw (Lio/github/johnnycube/kubekmp/client/RawGet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -351,6 +366,7 @@ public abstract interface class io/github/johnnycube/kubekmp/client/KubeClient :
 	public abstract fun deleteCollection (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun deleteCollection$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun discovery (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun exec (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/ExecOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun get (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/GetOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun get$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/GetOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun getRaw (Lio/github/johnnycube/kubekmp/client/RawGet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
