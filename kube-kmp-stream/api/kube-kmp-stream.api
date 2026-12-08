@@ -24,6 +24,89 @@ public final class io/github/johnnycube/kubekmp/stream/ChannelProtocol$Companion
 	public final fun negotiated (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/stream/ChannelProtocol;
 }
 
+public final class io/github/johnnycube/kubekmp/stream/ExecExit {
+	public fun <init> (ILio/github/johnnycube/kubekmp/core/KubeStatus;)V
+	public final fun component1 ()I
+	public final fun component2 ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
+	public final fun copy (ILio/github/johnnycube/kubekmp/core/KubeStatus;)Lio/github/johnnycube/kubekmp/stream/ExecExit;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/stream/ExecExit;ILio/github/johnnycube/kubekmp/core/KubeStatus;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/stream/ExecExit;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCode ()I
+	public final fun getStatus ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
+	public fun hashCode ()I
+	public final fun isSuccess ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/stream/ExecFailureReason : java/lang/Enum {
+	public static final field COMMAND_NOT_FOUND Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+	public static final field CONNECTION_LOST Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+	public static final field CONTAINER_NAME_REQUIRED Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+	public static final field CONTAINER_NOT_RUNNING Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+	public static final field FORBIDDEN Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+	public static final field POD_NOT_FOUND Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+	public static final field PROTOCOL_NOT_SUPPORTED Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+	public static final field UNKNOWN_CONTAINER Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+}
+
+public final class io/github/johnnycube/kubekmp/stream/ExecKt {
+	public static final fun getExecFailureReason (Lio/github/johnnycube/kubekmp/core/KubeException;)Lio/github/johnnycube/kubekmp/stream/ExecFailureReason;
+}
+
+public final class io/github/johnnycube/kubekmp/stream/ExecOptions {
+	public fun <init> (Ljava/util/List;Ljava/lang/String;ZZZZLio/github/johnnycube/kubekmp/stream/TerminalSize;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;ZZZZLio/github/johnnycube/kubekmp/stream/TerminalSize;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Z
+	public final fun component4 ()Z
+	public final fun component5 ()Z
+	public final fun component6 ()Z
+	public final fun component7 ()Lio/github/johnnycube/kubekmp/stream/TerminalSize;
+	public final fun component8 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;Ljava/lang/String;ZZZZLio/github/johnnycube/kubekmp/stream/TerminalSize;Ljava/util/List;)Lio/github/johnnycube/kubekmp/stream/ExecOptions;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/stream/ExecOptions;Ljava/util/List;Ljava/lang/String;ZZZZLio/github/johnnycube/kubekmp/stream/TerminalSize;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/stream/ExecOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCommand ()Ljava/util/List;
+	public final fun getContainer ()Ljava/lang/String;
+	public final fun getProtocols ()Ljava/util/List;
+	public final fun getStderr ()Z
+	public final fun getStdin ()Z
+	public final fun getStdout ()Z
+	public final fun getTerminalSize ()Lio/github/johnnycube/kubekmp/stream/TerminalSize;
+	public final fun getTty ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/stream/ExecOutput {
+	public abstract fun getData ()[B
+}
+
+public final class io/github/johnnycube/kubekmp/stream/ExecOutput$Stderr : io/github/johnnycube/kubekmp/stream/ExecOutput {
+	public fun <init> ([B)V
+	public fun getData ()[B
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/stream/ExecOutput$Stdout : io/github/johnnycube/kubekmp/stream/ExecOutput {
+	public fun <init> ([B)V
+	public fun getData ()[B
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/stream/ExecSession {
+	public abstract fun awaitExit (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun closeStdin (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun getOutput ()Lkotlinx/coroutines/flow/Flow;
+	public abstract fun getProtocol ()Lio/github/johnnycube/kubekmp/stream/ChannelProtocol;
+	public abstract fun resize (Lio/github/johnnycube/kubekmp/stream/TerminalSize;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun write ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class io/github/johnnycube/kubekmp/stream/StreamChannel : java/lang/Enum {
 	public static final field CLOSE Lio/github/johnnycube/kubekmp/stream/StreamChannel;
 	public static final field ERROR Lio/github/johnnycube/kubekmp/stream/StreamChannel;
@@ -77,6 +160,19 @@ public final class io/github/johnnycube/kubekmp/stream/StreamFrame$Unknown : io/
 	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/stream/StreamFrame$Unknown;IILjava/lang/Object;)Lio/github/johnnycube/kubekmp/stream/StreamFrame$Unknown;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getChannel ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/stream/TerminalSize {
+	public fun <init> (II)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun copy (II)Lio/github/johnnycube/kubekmp/stream/TerminalSize;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/stream/TerminalSize;IIILjava/lang/Object;)Lio/github/johnnycube/kubekmp/stream/TerminalSize;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getColumns ()I
+	public final fun getRows ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
