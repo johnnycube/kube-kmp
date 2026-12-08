@@ -45,6 +45,21 @@ final enum class io.github.johnnycube.kubekmp.stream/ExecFailureReason : kotlin/
     final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.stream/ExecFailureReason> // io.github.johnnycube.kubekmp.stream/ExecFailureReason.values|values#static(){}[0]
 }
 
+final enum class io.github.johnnycube.kubekmp.stream/PortForwardFailureReason : kotlin/Enum<io.github.johnnycube.kubekmp.stream/PortForwardFailureReason> { // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason|null[0]
+    enum entry CONNECTION_LOST // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason.CONNECTION_LOST|null[0]
+    enum entry FORBIDDEN // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason.FORBIDDEN|null[0]
+    enum entry POD_NOT_FOUND // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason.POD_NOT_FOUND|null[0]
+    enum entry POD_NOT_RUNNING // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason.POD_NOT_RUNNING|null[0]
+    enum entry PORT_NOT_LISTENING // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason.PORT_NOT_LISTENING|null[0]
+    enum entry PROTOCOL_NOT_SUPPORTED // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason.PROTOCOL_NOT_SUPPORTED|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.stream/PortForwardFailureReason> // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.stream/PortForwardFailureReason // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.stream/PortForwardFailureReason> // io.github.johnnycube.kubekmp.stream/PortForwardFailureReason.values|values#static(){}[0]
+}
+
 final enum class io.github.johnnycube.kubekmp.stream/StreamChannel : kotlin/Enum<io.github.johnnycube.kubekmp.stream/StreamChannel> { // io.github.johnnycube.kubekmp.stream/StreamChannel|null[0]
     enum entry CLOSE // io.github.johnnycube.kubekmp.stream/StreamChannel.CLOSE|null[0]
     enum entry ERROR // io.github.johnnycube.kubekmp.stream/StreamChannel.ERROR|null[0]
@@ -72,6 +87,14 @@ abstract interface io.github.johnnycube.kubekmp.stream/ExecSession { // io.githu
     abstract suspend fun closeStdin(): kotlin/Boolean // io.github.johnnycube.kubekmp.stream/ExecSession.closeStdin|closeStdin(){}[0]
     abstract suspend fun resize(io.github.johnnycube.kubekmp.stream/TerminalSize) // io.github.johnnycube.kubekmp.stream/ExecSession.resize|resize(io.github.johnnycube.kubekmp.stream.TerminalSize){}[0]
     abstract suspend fun write(kotlin/ByteArray) // io.github.johnnycube.kubekmp.stream/ExecSession.write|write(kotlin.ByteArray){}[0]
+}
+
+abstract interface io.github.johnnycube.kubekmp.stream/PortForwardConnection { // io.github.johnnycube.kubekmp.stream/PortForwardConnection|null[0]
+    abstract val port // io.github.johnnycube.kubekmp.stream/PortForwardConnection.port|{}port[0]
+        abstract fun <get-port>(): kotlin/Int // io.github.johnnycube.kubekmp.stream/PortForwardConnection.port.<get-port>|<get-port>(){}[0]
+
+    abstract suspend fun read(): kotlin/ByteArray? // io.github.johnnycube.kubekmp.stream/PortForwardConnection.read|read(){}[0]
+    abstract suspend fun write(kotlin/ByteArray) // io.github.johnnycube.kubekmp.stream/PortForwardConnection.write|write(kotlin.ByteArray){}[0]
 }
 
 sealed interface io.github.johnnycube.kubekmp.stream/ExecOutput { // io.github.johnnycube.kubekmp.stream/ExecOutput|null[0]
@@ -212,6 +235,27 @@ final class io.github.johnnycube.kubekmp.stream/ExecOptions { // io.github.johnn
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.stream/ExecOptions.toString|toString(){}[0]
 }
 
+final class io.github.johnnycube.kubekmp.stream/PortForwardOptions { // io.github.johnnycube.kubekmp.stream/PortForwardOptions|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int = ...) // io.github.johnnycube.kubekmp.stream/PortForwardOptions.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val maxBufferedBytes // io.github.johnnycube.kubekmp.stream/PortForwardOptions.maxBufferedBytes|{}maxBufferedBytes[0]
+        final fun <get-maxBufferedBytes>(): kotlin/Int // io.github.johnnycube.kubekmp.stream/PortForwardOptions.maxBufferedBytes.<get-maxBufferedBytes>|<get-maxBufferedBytes>(){}[0]
+    final val port // io.github.johnnycube.kubekmp.stream/PortForwardOptions.port|{}port[0]
+        final fun <get-port>(): kotlin/Int // io.github.johnnycube.kubekmp.stream/PortForwardOptions.port.<get-port>|<get-port>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.johnnycube.kubekmp.stream/PortForwardOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.johnnycube.kubekmp.stream/PortForwardOptions.component2|component2(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.stream/PortForwardOptions // io.github.johnnycube.kubekmp.stream/PortForwardOptions.copy|copy(kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.stream/PortForwardOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.stream/PortForwardOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.stream/PortForwardOptions.toString|toString(){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.stream/PortForwardOptions.Companion|null[0]
+        final const val DEFAULT_MAX_BUFFERED_BYTES // io.github.johnnycube.kubekmp.stream/PortForwardOptions.Companion.DEFAULT_MAX_BUFFERED_BYTES|{}DEFAULT_MAX_BUFFERED_BYTES[0]
+            final fun <get-DEFAULT_MAX_BUFFERED_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.stream/PortForwardOptions.Companion.DEFAULT_MAX_BUFFERED_BYTES.<get-DEFAULT_MAX_BUFFERED_BYTES>|<get-DEFAULT_MAX_BUFFERED_BYTES>(){}[0]
+    }
+}
+
 final class io.github.johnnycube.kubekmp.stream/TerminalSize { // io.github.johnnycube.kubekmp.stream/TerminalSize|null[0]
     constructor <init>(kotlin/Int, kotlin/Int) // io.github.johnnycube.kubekmp.stream/TerminalSize.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
 
@@ -230,3 +274,5 @@ final class io.github.johnnycube.kubekmp.stream/TerminalSize { // io.github.john
 
 final val io.github.johnnycube.kubekmp.stream/execFailureReason // io.github.johnnycube.kubekmp.stream/execFailureReason|@io.github.johnnycube.kubekmp.core.KubeException{}execFailureReason[0]
     final fun (io.github.johnnycube.kubekmp.core/KubeException).<get-execFailureReason>(): io.github.johnnycube.kubekmp.stream/ExecFailureReason? // io.github.johnnycube.kubekmp.stream/execFailureReason.<get-execFailureReason>|<get-execFailureReason>@io.github.johnnycube.kubekmp.core.KubeException(){}[0]
+final val io.github.johnnycube.kubekmp.stream/portForwardFailureReason // io.github.johnnycube.kubekmp.stream/portForwardFailureReason|@io.github.johnnycube.kubekmp.core.KubeException{}portForwardFailureReason[0]
+    final fun (io.github.johnnycube.kubekmp.core/KubeException).<get-portForwardFailureReason>(): io.github.johnnycube.kubekmp.stream/PortForwardFailureReason? // io.github.johnnycube.kubekmp.stream/portForwardFailureReason.<get-portForwardFailureReason>|<get-portForwardFailureReason>@io.github.johnnycube.kubekmp.core.KubeException(){}[0]

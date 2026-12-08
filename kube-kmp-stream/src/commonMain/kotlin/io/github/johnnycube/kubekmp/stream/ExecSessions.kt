@@ -25,8 +25,8 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * A WebSocket after a successful upgrade, as binary messages: the port between the session logic of this module and
  * the engine that holds the connection. The client implements it over Ktor; tests implement it in memory. Exec uses
- * it with [ChannelCodec]; port-forward will use it with its own framing, so authentication, TLS, the handshake and
- * its errors stay in one place in the client.
+ * it with [ChannelCodec], port-forward with its own framing ([PortForwardSessions]), so authentication, TLS, the
+ * handshake and its errors stay in one place in the client.
  *
  * Contract for implementations:
  * - [receive] returns the next binary message whole (fragments joined), skips text and control messages, returns

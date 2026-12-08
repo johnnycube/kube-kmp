@@ -29,8 +29,8 @@ public object KubeLimits {
     public const val MAX_WEBSOCKET_FRAME_BYTES: Int = 4 * 1024 * 1024
 
     /**
-     * Most output of an exec session (later attach and port-forward) held for a consumer that has not read it yet:
-     * 16 MiB. The OkHttp engine reads a WebSocket as fast as the network delivers and cannot hold the server back, so
+     * Most output of an exec session (later attach) held for a consumer that has not read it yet: 16 MiB. A
+     * port-forward connection holds less by default (`PortForwardOptions.maxBufferedBytes`, 4 MiB) and never more. The OkHttp engine reads a WebSocket as fast as the network delivers and cannot hold the server back, so
      * a consumer that falls this far behind ends the session instead of the app's memory.
      */
     public const val MAX_STREAM_BACKLOG_BYTES: Int = 16 * 1024 * 1024
