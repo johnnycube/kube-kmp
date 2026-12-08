@@ -279,7 +279,11 @@ public sealed interface TransportFailure {
     /** DNS failure, connection refused, no route. */
     public data object Unreachable : TransportFailure
 
-    /** The connection broke while a response was being read. */
+    /**
+     * The connection broke after the request was sent, before or while the answer was read. The server may have
+     * received and applied the request, so the client never sends a write again after this; read to learn the
+     * outcome.
+     */
     public data object ConnectionLost : TransportFailure
 
     /** A response exceeded [limit], configured as [limitBytes]. */

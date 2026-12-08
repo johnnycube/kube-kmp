@@ -334,7 +334,10 @@ public data class KubeClientConfig(
  * - Writes: [create], [update], [patch] and [delete] return what the server answered, so a dry run
  *   (`WriteOptions.dryRun`, `DeleteOptions.dryRun`, sent as `dryRun=All`) gives the object to compare with the live
  *   one. A dry run passes admission and validation and reports the same errors as the real call, and persists
- *   nothing. Writes are never retried after the server answered, except on 429.
+ *   nothing. A write is sent at most once per attempt, and a new attempt follows only a failure to connect, a 401
+ *   (once, see Credentials) or a 429, each before the server applied anything. When the connection breaks after a
+ *   write was sent, the call fails with `TransportFailure.ConnectionLost` and the write is not sent again: the server
+ *   may or may not have applied it, so read the object before you repeat it.
  * - Write errors are data on [KubeException.Api]: `isInvalid` with `causes` per field (422), `isFieldManagerConflict`
  *   with `fieldManagerConflicts` per field and owner (409 of a server-side apply), `isConflict` without them for a
  *   stale resource version or a failed delete precondition, `isAlreadyExists` on create.

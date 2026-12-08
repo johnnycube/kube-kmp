@@ -83,9 +83,10 @@ import kotlin.time.TimeSource
  *    into `Authorization` only inside the attempt, never over `http`, and a 401 leads to one `onUnauthorized`
  *    call and at most one retry.
  * 3. Around that, `RetryPolicy` retries transient failures (connect failures and 429 for every method, other
- *    transient failures for idempotent methods only, `Retry-After` honoured). Watches and logs are retried only when
- *    the connection broke before any answer arrived (a pooled connection the server had closed), never after their
- *    answer started.
+ *    transient failures for idempotent methods only, `Retry-After` honoured). The engines never send a request a
+ *    second time on their own, so a write whose connection broke after it was sent fails with `ConnectionLost` and
+ *    is not sent again. Watches and logs are retried only when the connection broke before any answer arrived (a
+ *    pooled connection the server had closed), never after their answer started.
  * 4. Redirects are refused (`TransportFailure.RedirectRefused`); an error answer becomes
  *    `KubeException.Api.fromResponse` with the code from the status line; engine failures become
  *    `KubeException.Transport` without the engine exception as cause.

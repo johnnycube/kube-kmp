@@ -37,6 +37,14 @@ import java.util.concurrent.TimeUnit
  * 10. The connect, read and write timeouts are set on the client. OkHttp has no WebSocket frame limit, and Ktor's
  *     `maxFrameSize` throws on this engine; the exec session checks [TransportLimits.maxWebSocketFrameBytes] on every
  *     frame it receives instead.
+ * 11. `retryOnConnectionFailure` is off, on the client of every request and of every WebSocket, so OkHttp never sends
+ *     a request a second time on its own. With it on (OkHttp's default, which Ktor's engine sets again over a
+ *     preconfigured client), a request whose body is not one-shot, POST, PUT, PATCH and DELETE included, was sent
+ *     again on a new connection when the first one broke, even after the server had read and applied it: a create
+ *     came back as 409 `AlreadyExists`, a delete as 404, a create with `generateName` made two objects. A broken
+ *     connection is now `TransportFailure.ConnectionLost`, and the client's `RetryPolicy` decides, which retries it for
+ *     GET and HEAD only, so a read on a pooled connection that the server had closed still succeeds. OkHttp still
+ *     tries every address of the host while connecting: nothing was sent then.
  *
  * A WebSocket upgrade that the server refuses (403 without `create` on `pods/exec`, 404 for a missing pod) fails
  * inside OkHttp, which drops the server's answer. [UpgradeRefusalInterceptor] keeps its start for the client, so the
@@ -57,6 +65,7 @@ public class OkHttpEngineFactory : EngineFactory<HttpClientEngine> {
         }
         base.connectionPool(ConnectionPool())
             .dispatcher(dispatcher)
+            .apply(noResend)
             .followRedirects(false)
             .followSslRedirects(false)
             .connectTimeout(timeouts.connect.inWholeMilliseconds, TimeUnit.MILLISECONDS)
@@ -77,12 +86,17 @@ public class OkHttpEngineFactory : EngineFactory<HttpClientEngine> {
         }
         return OkHttp.create {
             preconfigured = client
+            // Ktor applies its own defaults over a preconfigured client, retryOnConnectionFailure(true) among them.
+            config(noResend)
             webSocketFactory = OkHttpWebSockets(webSockets ?: client)
         }
     }
 
     private companion object {
         const val MAX_CONCURRENT_CALLS = 256
+
+        /** Point 11: OkHttp never sends a request again on its own. */
+        val noResend: OkHttpClient.Builder.() -> Unit = { retryOnConnectionFailure(false) }
     }
 }
 
