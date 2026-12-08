@@ -28,9 +28,12 @@ import java.util.concurrent.TimeUnit
  *    reports `TransportFailure.CaChanged`.
  * 7. [TlsConfig.clientIdentity] must be a [JvmClientIdentity]; its key manager is used by this engine only.
  *    Other identities are rejected with [IllegalArgumentException].
- * 8. WebSockets go through the same OkHttp client, so the same TLS setup, connection pool and dispatcher. Their
- *    client differs in one setting only: it sends a ping every [Timeouts.webSocketPing] and fails a session whose
- *    pong does not come back within that interval. They are made through [OkHttpWebSockets], which lets the
+ * 8. WebSockets go through the same OkHttp client, so the same TLS setup and dispatcher. Their client differs in two
+ *    settings: it sends a ping every [Timeouts.webSocketPing] and fails a session whose pong does not come back
+ *    within that interval, and its connection pool keeps no idle connection. An upgrade takes its connection for
+ *    good, so only a refused upgrade would leave one behind, and the API server closes it after some refusals (500
+ *    "container not found") without `Connection: close`: the next upgrade on it failed before its answer, and
+ *    OkHttp does not send it again (point 11). They are made through [OkHttpWebSockets], which lets the
  *    client read OkHttp's send queue for backpressure and fails a WebSocket instead of letting OkHttp refuse a
  *    message with a close that looks normal.
  * 9. `followRedirects` and `followSslRedirects` are off.
@@ -76,19 +79,17 @@ public class OkHttpEngineFactory : EngineFactory<HttpClientEngine> {
         tls.hostnameVerifier?.let { base.hostnameVerifier(it) }
         val client = base.build()
         val ping = timeouts.webSocketPing
-        val webSockets = if (ping.isPositive()) {
-            client.newBuilder().pingInterval(
-                ping.inWholeMilliseconds,
-                TimeUnit.MILLISECONDS,
-            ).build()
-        } else {
-            null
-        }
+        // A connection whose upgrade was refused goes back to no pool: the API server closes it after some refusals
+        // (500 "container not found") without saying so, and the next upgrade on it would fail before its answer.
+        val webSockets = client.newBuilder()
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+            .apply { if (ping.isPositive()) pingInterval(ping.inWholeMilliseconds, TimeUnit.MILLISECONDS) }
+            .build()
         return OkHttp.create {
             preconfigured = client
             // Ktor applies its own defaults over a preconfigured client, retryOnConnectionFailure(true) among them.
             config(noResend)
-            webSocketFactory = OkHttpWebSockets(webSockets ?: client)
+            webSocketFactory = OkHttpWebSockets(webSockets)
         }
     }
 

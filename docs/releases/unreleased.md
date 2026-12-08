@@ -17,6 +17,17 @@
   again the same way, but only when no answer had arrived. The CIO engine of plain http clusters never resent a
   request, and now has a test that says so. The Darwin engine on iOS is not covered: whether NSURLSession resends a
   write on a reused connection is not verified.
+- **An exec or port-forward after a refused one no longer fails as a lost connection.** The API server answers an
+  exec into a stopped container with a 500 ("container not found") and then closes the connection without
+  `Connection: close`. OkHttp kept that connection for the next upgrade, which failed before its answer with
+  `ConnectionLost`, and since OkHttp no longer sends anything again on its own, nothing repeated it. Found by
+  `LiveExecTest` against k3s 1.37. The WebSocket client of the OkHttp engines now keeps no idle connection; an
+  upgrade that succeeds takes its connection anyway.
+- **A Table informer with `useWatchList` now syncs.** In Table form the API server puts the
+  `k8s.io/initial-events-end` annotation of the bookmark that ends the initial events only on the row's object, and
+  gives the Table a resource version of its own. `TableWatchDecoder` read the Table's metadata, never saw the end and
+  the informer never showed synced. It now reads the row's object first. Found by `LiveInformerTest` against k3s 1.37.
+  Informers without `useWatchList` (the default) were not affected.
 - **A cancelled OIDC login no longer keeps its loopback port.** `LoopbackRedirectReceiver.awaitCallback` closed its
   listener from a coroutine that never ran when the caller was cancelled before it was first dispatched; the blocking
   `accept()` then waited forever and the port stayed bound. Cancellation and the timeout now close the listener, and

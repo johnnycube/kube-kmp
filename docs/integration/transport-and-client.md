@@ -710,7 +710,8 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
 
 Each OkHttp engine has its own connection pool and a dispatcher allowing 256 concurrent calls per host, because
 every watch holds a call. `EnginePool.evict(spec)` after the user confirmed a new CA drops the old engine and its
-TLS sessions.
+TLS sessions. Its WebSocket client keeps no idle connection: the API server closes a connection after some refused
+upgrades (500 "container not found") without `Connection: close`, and the next upgrade on it would fail.
 
 The CIO engine of opted-in plain http clusters (`PlainHttpEngineFactory`) has no pipelining, so it opens a
 connection per request and never sends one again after it was written; only the connect is repeated

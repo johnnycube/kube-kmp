@@ -36,6 +36,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -309,6 +310,31 @@ class KtorExecTest {
         }
         assertEquals(500, error.code)
         assertEquals(ExecFailureReason.CONTAINER_NOT_RUNNING, error.execFailureReason)
+    }
+
+    /**
+     * The API server answers an exec into a stopped container with this 500 and then closes the connection, without
+     * `Connection: close` (seen on k3s 1.37, `LiveExecTest`). The next upgrade must not go out on that connection:
+     * OkHttp does not send it again (point 11 of `OkHttpEngineFactory`), so it failed as a lost connection.
+     */
+    @Test
+    fun anUpgradeAfterARefusalDoesNotReuseTheConnectionTheServerClosed() = execTest {
+        val server = tlsServer()
+        server.enqueue(
+            MockResponse.Builder().code(500).addHeader("Content-Type", "text/plain").body("container not found (\"app\")")
+                .onResponseEnd(SocketEffect.CloseSocket()).build(),
+        )
+        val exec = ExecServer()
+        server.enqueue(upgrade(exec))
+        val client = client(server, NoCredentialSource)
+        val ended = assertFailsWith<KubeException.Api> { client.exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
+        assertEquals(ExecFailureReason.CONTAINER_NOT_RUNNING, ended.execFailureReason)
+        val exit = client.exec(web, ExecOptions(listOf("true"))) { session ->
+            exec.exit(0)
+            session.awaitExit()
+        }
+        assertEquals(0, exit.code)
+        assertEquals(2, server.requestCount)
     }
 
     @Test
