@@ -57,8 +57,8 @@ public sealed interface LoginResult {
  * The interactive login, RFC 8252 style: authorization code with PKCE in the system browser, redirect to a
  * receiver the app owns.
  *
- * Sequence: discovery (validated, exact issuer) → receiver bound → [PendingAuthorization.create] with the
- * receiver's redirect URI → `openBrowser(url)` (Custom Tabs on Android) → callback validated with
+ * Sequence: discovery (validated, exact issuer) → receiver ready (bound, for a loopback listener) → [PendingAuthorization.create]
+ * with the receiver's redirect URI → `openBrowser(url)` (Custom Tabs on Android) → callback validated with
  * [PendingAuthorization.validateCallback] (state, RFC 9207 `iss`, single use, TTL) → receiver closed → the caller's
  * `beforeExchange`, if any → code exchange with the PKCE verifier → [PendingAuthorization.validateIdToken] (issuer,
  * audience, nonce, expiry) → `storeLogin`.
@@ -79,8 +79,11 @@ public class OidcLoginFlow(
     private val clock: EpochClock,
 ) {
     /**
-     * Logs [identity] in. [receivers] opens the redirect receiver (on Android `LoopbackRedirectReceiver.factory()`),
-     * [openBrowser] shows the authorization URL to the user and returns once the browser was launched.
+     * Logs [identity] in. [receivers] opens the redirect receiver and so chooses the redirect URI of this login: the
+     * loopback redirect (`LoopbackRedirectReceiver.factory()` on the JVM and Android, `http://localhost:8000`), or an
+     * https app link ([AppLinkRedirects], whose callback the app hands in). Both are checked alike: state, single use,
+     * expiry and the RFC 9207 `iss` parameter before the code is used, and the code is exchanged with the same redirect
+     * URI. [openBrowser] shows the authorization URL to the user and returns once the browser was launched.
      * [extraParameters] go into the authorization request, for example `prompt=login`; reserved parameters are
      * rejected with [IllegalArgumentException].
      */

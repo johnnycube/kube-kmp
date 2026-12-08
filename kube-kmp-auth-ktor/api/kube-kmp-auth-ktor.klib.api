@@ -131,6 +131,29 @@ sealed interface io.github.johnnycube.kubekmp.auth.http/LoginResult { // io.gith
     }
 }
 
+final class io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects : io.github.johnnycube.kubekmp.auth.http/RedirectReceiverFactory { // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects|null[0]
+    constructor <init>(kotlin/String, kotlin.time/Duration = ...) // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.<init>|<init>(kotlin.String;kotlin.time.Duration){}[0]
+
+    final val hasWaitingLogin // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.hasWaitingLogin|{}hasWaitingLogin[0]
+        final fun <get-hasWaitingLogin>(): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.hasWaitingLogin.<get-hasWaitingLogin>|<get-hasWaitingLogin>(){}[0]
+    final val redirectUri // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.redirectUri|{}redirectUri[0]
+        final fun <get-redirectUri>(): kotlin/String // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.redirectUri.<get-redirectUri>|<get-redirectUri>(){}[0]
+
+    final fun deliver(kotlin/String): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.deliver|deliver(kotlin.String){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.toString|toString(){}[0]
+    final suspend fun open(): io.github.johnnycube.kubekmp.auth.http/RedirectReceiver // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.open|open(){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion|null[0]
+        final const val MAX_CALLBACK_LENGTH // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.MAX_CALLBACK_LENGTH|{}MAX_CALLBACK_LENGTH[0]
+            final fun <get-MAX_CALLBACK_LENGTH>(): kotlin/Int // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.MAX_CALLBACK_LENGTH.<get-MAX_CALLBACK_LENGTH>|<get-MAX_CALLBACK_LENGTH>(){}[0]
+        final const val MAX_QUEUED // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.MAX_QUEUED|{}MAX_QUEUED[0]
+            final fun <get-MAX_QUEUED>(): kotlin/Int // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.MAX_QUEUED.<get-MAX_QUEUED>|<get-MAX_QUEUED>(){}[0]
+
+        final val DEFAULT_TIMEOUT // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.DEFAULT_TIMEOUT|{}DEFAULT_TIMEOUT[0]
+            final fun <get-DEFAULT_TIMEOUT>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.DEFAULT_TIMEOUT.<get-DEFAULT_TIMEOUT>|<get-DEFAULT_TIMEOUT>(){}[0]
+    }
+}
+
 final class io.github.johnnycube.kubekmp.auth.http/KtorOidcClient : io.github.johnnycube.kubekmp.auth.oidc/TokenEndpoint, io.github.johnnycube.kubekmp.auth.oidc/TokenRevocation { // io.github.johnnycube.kubekmp.auth.http/KtorOidcClient|null[0]
     constructor <init>(io.github.johnnycube.kubekmp.transport/EnginePool<io.ktor.client.engine/HttpClientEngine>, io.github.johnnycube.kubekmp.auth.http/OidcClientSettingsProvider = ..., io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig = ..., io.github.johnnycube.kubekmp.auth.http/OidcHttpListener? = ..., kotlin.time/TimeSource = ...) // io.github.johnnycube.kubekmp.auth.http/KtorOidcClient.<init>|<init>(io.github.johnnycube.kubekmp.transport.EnginePool<io.ktor.client.engine.HttpClientEngine>;io.github.johnnycube.kubekmp.auth.http.OidcClientSettingsProvider;io.github.johnnycube.kubekmp.auth.http.OidcHttpConfig;io.github.johnnycube.kubekmp.auth.http.OidcHttpListener?;kotlin.time.TimeSource){}[0]
 

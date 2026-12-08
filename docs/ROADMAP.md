@@ -26,7 +26,7 @@ Decided by the owner on 7 December 2026:
 
 | pock8s | Needs from kube-kmp |
 | --- | --- |
-| 0.2 Finish the browser | Access reviews as dynamic objects, which work today; the three-role comparison of M1-7 is open. The app link redirect of the OIDC login (M2-4) needs a change here: the library has the loopback receiver only. Decided on 7 December 2026: the loopback redirect stays the default, and the app link is opt-in per cluster at `https://app.example.org/oidc/callback` |
+| 0.2 Finish the browser | Access reviews as dynamic objects, which work today; the three-role comparison of M1-7 is open. The app link redirect of the OIDC login (M2-4): built, `AppLinkRedirects` beside the loopback receiver; the caller chooses the redirect per login. Decided on 7 December 2026: the loopback redirect stays the default, and the app link is opt-in per cluster at `https://app.example.org/oidc/callback` |
 | 0.3 Write safely | Server-side apply and dry run (M1-6). YAML decoding for the editor, which exists |
 | 0.4 Into the pod | The exec session (M5-2) and port-forward (M5-4) over WebSocket |
 | 0.5 CRDs with comfort | Nothing new known |

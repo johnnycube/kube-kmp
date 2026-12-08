@@ -7,9 +7,9 @@ import kotlin.time.Duration
 /**
  * Receives the one redirect that answers an authorization request.
  *
- * Exists as a common interface so the login flow is the same on every platform: the JVM and Android use a
- * loopback HTTP listener (`LoopbackRedirectReceiver`, RFC 8252 section 7.3); iOS can implement it over
- * `ASWebAuthenticationSession` later.
+ * Exists as a common interface so the login flow is the same on every platform and for every redirect: the JVM and
+ * Android have a loopback HTTP listener (`LoopbackRedirectReceiver`, RFC 8252 section 7.3), every platform has the
+ * https app link ([AppLinkRedirects], section 7.2), and iOS can implement it over `ASWebAuthenticationSession` later.
  *
  * Contract:
  * - The receiver is ready before [redirectUri] is read: a loopback listener is bound when the receiver exists, so

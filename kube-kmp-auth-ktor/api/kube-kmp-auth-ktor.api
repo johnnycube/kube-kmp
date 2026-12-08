@@ -1,3 +1,20 @@
+public final class io/github/johnnycube/kubekmp/auth/http/AppLinkRedirects : io/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/http/AppLinkRedirects$Companion;
+	public static final field MAX_CALLBACK_LENGTH I
+	public static final field MAX_QUEUED I
+	public synthetic fun <init> (Ljava/lang/String;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun deliver (Ljava/lang/String;)Z
+	public final fun getHasWaitingLogin ()Z
+	public final fun getRedirectUri ()Ljava/lang/String;
+	public fun open (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/http/AppLinkRedirects$Companion {
+	public final fun getDEFAULT_TIMEOUT-UwyO8pc ()J
+}
+
 public final class io/github/johnnycube/kubekmp/auth/http/ClientAuthentication : java/lang/Enum {
 	public static final field AUTO Lio/github/johnnycube/kubekmp/auth/http/ClientAuthentication;
 	public static final field CLIENT_SECRET_BASIC Lio/github/johnnycube/kubekmp/auth/http/ClientAuthentication;

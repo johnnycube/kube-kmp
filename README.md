@@ -21,7 +21,8 @@ conflicts and validation errors as data, lets the app run a step of its own befo
 (`beforeExchange`), and changes what a delete answers: `deleteCollection` answers with a `DeleteCollectionResult`,
 and `delete` with the object instead of `Pending`. 0.2.0 makes `logs` always ask the server for timestamps and fail
 with `LOG_NOT_RETRIEVABLE` where the kubelet's "unable to retrieve container logs" used to arrive as a line, for
-example the previous log of a crash-looping container; `limitBytes` counts the timestamps. The API is not stable
+example the previous log of a crash-looping container; `limitBytes` counts the timestamps. It also adds the app link
+redirect of the OIDC login (`AppLinkRedirects`) beside the loopback receiver. The API is not stable
 yet: it may change in any 0.x release, and `api/` in each module records it. Any 0.x release may add entries to an
 enum such as `LogUnavailableReason`, so a `when` over one keeps an `else` branch. Not published to a Maven
 repository; consume it as an included build.

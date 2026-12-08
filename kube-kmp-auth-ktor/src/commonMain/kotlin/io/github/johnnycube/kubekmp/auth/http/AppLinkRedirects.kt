@@ -1,0 +1,140 @@
+package io.github.johnnycube.kubekmp.auth.http
+
+import io.github.johnnycube.kubekmp.auth.oidc.CallbackProblem
+import io.github.johnnycube.kubekmp.auth.oidc.CallbackResult
+import io.github.johnnycube.kubekmp.core.WebUrl
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+
+/**
+ * The redirect to an https link the app owns (Android App Links, iOS universal links), RFC 8252 section 7.2: the
+ * platform opens the app with the callback URL, and the app hands that URL in with [deliver].
+ *
+ * Exists beside the loopback receiver because some identity providers, or their admins, allow no `http://localhost`
+ * redirect, and because no port has to be free. The link only reaches the app when the platform verified that the
+ * domain names the app (`/.well-known/assetlinks.json` on Android); until then the browser opens the URL as a web page,
+ * and the login times out. PKCE keeps a code that reaches anyone else useless.
+ *
+ * The callback URL comes from outside the process: on Android any app can start the app's exported activity with any
+ * URL. So [deliver] trusts nothing:
+ * - URLs longer than [MAX_CALLBACK_LENGTH], with characters outside printable ASCII, or at another scheme, host, port or
+ *   path than [redirectUri] are refused at once and reach no login.
+ * - Every other URL goes to each waiting login, whose `PendingAuthorization.validateCallback` checks the state (in
+ *   constant time) before anyone sees the code, then the single use, the expiry and the RFC 9207 `iss` parameter,
+ *   exactly as for the loopback receiver. A URL with another state does not end the login ([RedirectReceiver]).
+ * - Without a waiting login a URL is dropped. Each login queues at most [MAX_QUEUED] URLs; more are dropped, so a flood
+ *   cannot grow memory.
+ *
+ * One instance serves the whole process: [open] is the [RedirectReceiverFactory] of [OidcLoginFlow.login], and the
+ * platform's link handler calls [deliver]. Logins may overlap; each takes only the URL with its own state. Each login
+ * waits at most [timeout] ([RedirectTimeoutException]) and stops waiting when cancelled.
+ */
+@OptIn(ExperimentalAtomicApi::class)
+public class AppLinkRedirects(
+    /**
+     * The https URL the identity provider redirects to, registered there as an allowed redirect URI, for example
+     * `https://app.example.com/oidc/callback`. No user info, query or fragment.
+     */
+    public val redirectUri: String,
+    private val timeout: Duration = DEFAULT_TIMEOUT,
+) : RedirectReceiverFactory {
+    init {
+        require(timeout.isPositive()) { "The timeout must be positive" }
+        val url = requireNotNull(WebUrl.parseOrNull(redirectUri)) { "The redirect URI is not a valid URL" }
+        require(url.isHttps) { "An app link redirect URI must be https" }
+        require(!url.hasUserInfo) { "The redirect URI must not carry user info" }
+        require(url.query == null && url.fragment == null && '?' !in redirectUri && '#' !in redirectUri) {
+            "The redirect URI must not have a query or fragment"
+        }
+        // The callback is compared with the URI as written; a URI that is not in its canonical form could never match.
+        require(url.toString() == redirectUri) { "The redirect URI must be in canonical form: lowercase scheme and host, no default port" }
+    }
+
+    private val waiting = AtomicReference<List<Receiver>>(emptyList())
+
+    /** A receiver for one login. It takes URLs from [deliver] until it returns a result, times out or is closed. */
+    override suspend fun open(): RedirectReceiver = Receiver().also { receiver -> waiting.update { it + receiver } }
+
+    /**
+     * Hands a URL the platform opened the app with to every waiting login. Returns true when the URL is at
+     * [redirectUri] and at least one login is waiting; that says nothing about whether it answers a login, which the
+     * login decides by its state. Returns false, and keeps nothing of the URL, otherwise. Never throws.
+     */
+    public fun deliver(callbackUri: String): Boolean {
+        if (!isAtRedirectUri(callbackUri)) return false
+        var queued = false
+        for (receiver in waiting.load()) {
+            if (receiver.offer(callbackUri)) queued = true
+        }
+        return queued
+    }
+
+    /** True while at least one login waits for its callback. */
+    public val hasWaitingLogin: Boolean get() = waiting.load().isNotEmpty()
+
+    override fun toString(): String = "AppLinkRedirects($redirectUri)"
+
+    private fun isAtRedirectUri(callbackUri: String): Boolean {
+        if (callbackUri.length > MAX_CALLBACK_LENGTH || !callbackUri.all(::isPrintableAscii)) return false
+        val target = callbackUri.substringBefore('#').substringBefore('?')
+        return target == redirectUri
+    }
+
+    private inner class Receiver : RedirectReceiver {
+        private val callbacks = Channel<String>(MAX_QUEUED)
+        private val used = AtomicBoolean(false)
+        private val closed = AtomicBoolean(false)
+
+        override val redirectUri: String get() = this@AppLinkRedirects.redirectUri
+
+        fun offer(callbackUri: String): Boolean = callbacks.trySend(callbackUri).isSuccess
+
+        override suspend fun awaitCallback(validate: (callbackUri: String) -> CallbackResult): CallbackResult {
+            check(used.compareAndSet(expectedValue = false, newValue = true)) { "awaitCallback may be called once" }
+            try {
+                return withTimeoutOrNull(timeout) { firstAnswer(validate) } ?: throw RedirectTimeoutException(timeout)
+            } finally {
+                close()
+            }
+        }
+
+        private suspend fun firstAnswer(validate: (String) -> CallbackResult): CallbackResult {
+            for (callbackUri in callbacks) {
+                val result = validate(callbackUri)
+                // Not this login's callback: another login's, a stale tab, or another app. It can never complete this one.
+                if (result != CallbackResult.Rejected(CallbackProblem.STATE_MISMATCH)) return result
+            }
+            throw IllegalStateException("The redirect receiver was closed")
+        }
+
+        override fun close() {
+            if (closed.compareAndSet(expectedValue = false, newValue = true)) {
+                waiting.update { it - this }
+                callbacks.close()
+                // Drop what is queued: nothing of an unanswered callback stays in memory.
+                while (callbacks.tryReceive().isSuccess) Unit
+            }
+        }
+
+        override fun toString(): String = "AppLinkRedirects.Receiver($redirectUri)"
+    }
+
+    public companion object {
+        /** Default wait for the callback, as for the loopback receiver. */
+        public val DEFAULT_TIMEOUT: Duration = 5.minutes
+
+        /** Longest callback URL accepted, as long as the loopback receiver's request head. */
+        public const val MAX_CALLBACK_LENGTH: Int = 8 * 1024
+
+        /** URLs queued per waiting login before more are dropped. */
+        public const val MAX_QUEUED: Int = 8
+
+        private fun isPrintableAscii(char: Char): Boolean = char.code in 0x21..0x7E && char != '\\'
+    }
+}

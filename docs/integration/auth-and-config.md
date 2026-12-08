@@ -141,7 +141,9 @@ Rules:
 
 1. Keep the `PendingAuthorization` in memory or in the vault, never in a saved-state bundle.
 2. Loopback redirect: bind before opening the browser and fail closed if the port cannot be bound. Hand every
-   request on the redirect path to `validateCallback`; only `Success` leads to a code exchange.
+   request on the redirect path to `validateCallback`; only `Success` leads to a code exchange. App link redirect:
+   hand every URL the platform opens the app with to `AppLinkRedirects.deliver`, which passes only URLs at exactly
+   the redirect URI to the waiting logins' `validateCallback`; the same rule holds.
 3. `ProviderError` with `login_required` or `interaction_required` after a silent re-authorization (`prompt=none`
    in `extraParameters`) means: show the interactive login. Other errors: show the sanitized `error` and stop.
 4. Any `Rejected` or a non-null `validateIdToken` result: discard the response, show a generic login failure.
@@ -177,7 +179,7 @@ Rules:
 
 ## OIDC over HTTP (kube-kmp-auth-ktor)
 
-Backlog M2-4 (login with PKCE and loopback redirect) and M2-5 (refresh over HTTP).
+Backlog M2-4 (login with PKCE, loopback and app link redirect) and M2-5 (refresh over HTTP).
 
 ### Why a separate module
 
@@ -220,6 +222,12 @@ interface RedirectReceiver : AutoCloseable {
 fun interface RedirectReceiverFactory { suspend fun open(): RedirectReceiver }
 class RedirectPortUnavailableException(ports: List<Int>)
 class RedirectTimeoutException(timeout: Duration)
+class AppLinkRedirects(redirectUri: String, timeout: Duration = 5.minutes) : RedirectReceiverFactory {
+    val redirectUri: String
+    val hasWaitingLogin: Boolean
+    fun deliver(callbackUri: String): Boolean
+    companion object { DEFAULT_TIMEOUT = 5.minutes; MAX_CALLBACK_LENGTH = 8192; MAX_QUEUED = 8 }
+}
 
 class OidcLoginFlow(http: KtorOidcClient, registry: OidcSessionRegistry, random: SecureRandomBytes, sha256: Sha256, clock: EpochClock) {
     suspend fun login(
@@ -244,13 +252,19 @@ class LoopbackRedirectReceiver : RedirectReceiver {
 }
 ```
 
-### Redirect URI (owner decision: loopback only for v0.1.0)
+### Redirect URI
+
+The caller chooses the redirect of each login by the `RedirectReceiverFactory` it passes to `login`: the loopback
+receiver or `AppLinkRedirects`. pock8s uses the loopback redirect by default and the app link where the user turned it
+on for a cluster (owner decision of 7 December 2026).
+
+#### Loopback
 
 The redirect is RFC 8252 section 7.3 loopback, in kubelogin's form: `http://localhost:8000`, or
 `http://localhost:18000` when 8000 is taken, without path (kubelogin's `oauth2cli` builds
 `http://localhost:<port>` with an empty callback path and accepts the callback on `/`). A client registration made
 for kubelogin therefore works unchanged. `LoopbackPort.Ephemeral` picks a free port; it needs a provider that
-accepts any loopback port, as RFC 8252 requires and Dex does for public clients. App links come later.
+accepts any loopback port, as RFC 8252 requires and Dex does for public clients.
 
 The listener binds `127.0.0.1` only, before the browser opens, and fails closed with
 `RedirectPortUnavailableException` when no candidate port is free. It accepts exactly one `GET /` with a
@@ -259,6 +273,23 @@ before code), answers with a static page that reflects no input (`no-store`, `no
 'none'`) and closes. Other paths, methods, hosts and malformed heads get a static error and do not count. Heads
 are limited to 8 KiB and 10 s per connection; the whole wait to 5 minutes (`RedirectTimeoutException`);
 cancellation closes the socket at once.
+
+#### App link
+
+`AppLinkRedirects(redirectUri)` is RFC 8252 section 7.2: an https URL on a domain the app owns, for example
+`https://app.example.org/oidc/callback`. The platform opens the app with the callback URL only when it
+verified that the domain names the app (Android App Links with `/.well-known/assetlinks.json`, iOS universal links);
+otherwise the browser loads the URL as a web page and the login times out. The redirect URI is a canonical https URL
+without user info, query or fragment; the provider must list it as an allowed redirect URI of the client.
+
+One instance serves the process. `open()` is the receiver factory of a login; the platform's link handler calls
+`deliver(callbackUri)` with the URL it was opened with. That URL is untrusted: on Android any app can start the
+exported activity with any URL. `deliver` refuses at once a URL over 8 KiB, with characters outside printable ASCII,
+or at another scheme, host, port or path than the redirect URI; it hands every other URL to each waiting login,
+whose `validateCallback` checks state, single use, expiry and `iss` exactly as for loopback. A URL with another
+state does not end a login, so overlapping logins each take their own callback. Without a waiting login a URL is
+dropped (`deliver` answers false); each login queues at most 8 URLs and drops the rest. The wait ends after 5
+minutes (`RedirectTimeoutException`) or on cancellation, and the login's receiver is gone with it.
 
 ### HTTP rules
 
@@ -305,7 +336,7 @@ cancellation closes the socket at once.
    the owner decides against offline sessions; finding 19). Spell the issuer exactly as the provider does.
 
 4. Login, from a scope that survives configuration changes (a ViewModel), because the app goes to the background
-   while Custom Tabs is open:
+   while Custom Tabs is open. The loopback redirect:
 
    ```kotlin
    val result = loginFlow.login(
@@ -329,6 +360,12 @@ cancellation closes the socket at once.
    it. Bound it yourself and fail the login when it runs out; nothing is exchanged then, and nothing is exchanged
    after a cancel either, even if `beforeExchange` swallows the cancellation.
 
+   The app link redirect: one `AppLinkRedirects` per process, passed as `receivers`, and an exported activity with
+   an `android:autoVerify="true"` intent filter for exactly the redirect URI's scheme, host and path that calls
+   `deliver(intent.data.toString())` and finishes. Treat the intent as untrusted; `deliver` checks everything the
+   login needs. Publish `/.well-known/assetlinks.json` on the domain with the package name and the SHA-256 of every
+   certificate the app is signed with. `beforeExchange` applies as for loopback.
+
 5. Results:
 
    | Outcome | UI |
@@ -351,7 +388,8 @@ cancellation closes the socket at once.
 7. Logout: `registry.session(identity).logout()`; revocation runs when the provider advertises an endpoint.
 
 8. Provider registration: a public client with redirect URIs `http://localhost:8000` and
-   `http://localhost:18000`, like kubelogin. Confidential clients work too (client secret in the vault).
+   `http://localhost:18000`, like kubelogin, and the app link's https URL where the app uses it. Confidential
+   clients work too (client secret in the vault).
 
 ### Tests
 
@@ -361,7 +399,11 @@ cancellation closes the socket at once.
   `OidcCredentialSourceTest` (the mapping table, binding before every token, after a 401 too),
   `OidcLoginFlowTest` (whole flow with a fake provider and a fake browser: success, forged state, provider error,
   nonce mismatch, missing ID token, refused code, the exchange waiting for `beforeExchange`, a failing
-  `beforeExchange`, a cancel during it, also one it swallows).
+  `beforeExchange`, a cancel during it, also one it swallows), `AppLinkRedirectsTest` (the whole flow through the app
+  link with a fake provider: the https redirect URI in the request and the exchange, forged and missing state that
+  neither end nor complete the login, a wrong or missing `iss`, URLs at another scheme, host, port or path, too long
+  or not ASCII, no waiting login, replay after the login, cancellation, overlapping logins, the queue bound, the
+  redirect URI's form).
 - `jvmTest`: `LoopbackRedirectReceiverTest` on real sockets (redirect URI form, loopback only, callback page,
   forged state, wrong path, method, absolute target, oversized head, Host header, taken and wildcard-held ports,
   fallback port, timeout, cancellation), `LoopbackLoginFlowTest` (fake provider, real loopback, simulated browser).
