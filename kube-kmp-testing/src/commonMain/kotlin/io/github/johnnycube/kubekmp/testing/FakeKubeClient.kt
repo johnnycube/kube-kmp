@@ -47,6 +47,9 @@ import io.github.johnnycube.kubekmp.stream.ChannelProtocol
 import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.stream.ExecSession
 import io.github.johnnycube.kubekmp.stream.ExecSessions
+import io.github.johnnycube.kubekmp.stream.PortForwardConnection
+import io.github.johnnycube.kubekmp.stream.PortForwardOptions
+import io.github.johnnycube.kubekmp.stream.PortForwardSessions
 import io.github.johnnycube.kubekmp.transport.TransportLimits
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -110,6 +113,9 @@ public enum class Verb {
 
     /** [KubeClient.exec]. */
     EXEC,
+
+    /** [KubeClient.portForward]. */
+    PORT_FORWARD,
 }
 
 /**
@@ -456,6 +462,9 @@ public object FakeWriteErrors {
  * - Exec: stored pods are not looked at; every exec opens a [FakeExecProcess] the test plays, unless a failure is
  *   scripted ([failExec], [failNext]). The session is the library's real one over that process. The server supports
  *   [execProtocol] (v5 also means v4) and picks the first offered protocol it supports.
+ * - Port-forward: stored pods are not looked at; every connection opens a [FakePortForward] the test plays as the
+ *   application in the pod, unless a failure is scripted ([failPortForward], [failNext]). The connection is the
+ *   library's real one over the frames of `v4.channel.k8s.io`.
  * - No authentication, authorization, admission or warnings: a 401 or 403 must be scripted with [failNext].
  */
 public class FakeKubeClient(
@@ -481,6 +490,9 @@ public class FakeKubeClient(
     private val execScripts = HashMap<ExecKey, Throwable>()
     private val execs = MutableStateFlow<List<FakeExecProcess>>(emptyList())
     private val handedOutExecs = HashSet<FakeExecProcess>()
+    private val portForwardScripts = HashMap<PortForwardKey, Throwable>()
+    private val portForwards = MutableStateFlow<List<FakePortForward>>(emptyList())
+    private val handedOutPortForwards = HashSet<FakePortForward>()
     private var counter = 0L
     private var closed = false
 
@@ -495,6 +507,9 @@ public class FakeKubeClient(
 
     /** Every exec opened so far, including ended ones. */
     public val openedExecs: List<FakeExecProcess> get() = execs.value
+
+    /** Every port-forward connection opened so far, including ended ones. */
+    public val openedPortForwards: List<FakePortForward> get() = portForwards.value
 
     /**
      * The newest subprotocol the fake server speaks: [ChannelProtocol.V5] (the default) speaks v5 and v4,
@@ -581,6 +596,25 @@ public class FakeKubeClient(
         val found = execs.first { list -> list.any { it !in handedOutExecs && predicate(it) } }
             .first { it !in handedOutExecs && predicate(it) }
         handedOutExecs += found
+        return found
+    }
+
+    /**
+     * Every port-forward to [pod] (to [port], or to any port without a script of its own when null) fails with
+     * [error] before the connection starts, as the server refuses the upgrade; see [FakePortForwardErrors].
+     */
+    public fun failPortForward(pod: ObjectRef, error: Throwable, port: Int? = null) {
+        portForwardScripts[PortForwardKey(pod.namespace, pod.name, port)] = error
+    }
+
+    /**
+     * The next port-forward connection opened that matches [predicate] and was not returned before. Suspends until
+     * there is one.
+     */
+    public suspend fun awaitPortForward(predicate: (FakePortForward) -> Boolean = { true }): FakePortForward {
+        val found = portForwards.first { list -> list.any { it !in handedOutPortForwards && predicate(it) } }
+            .first { it !in handedOutPortForwards && predicate(it) }
+        handedOutPortForwards += found
         return found
     }
 
@@ -716,6 +750,19 @@ public class FakeKubeClient(
         val process = FakeExecProcess(pod, options, protocol)
         execs.update { it + process }
         return ExecSessions.run(process.socket, options, TransportLimits(), block)
+    }
+
+    override suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R {
+        val path = KubeRequests.portForward(pod, options).pathAndQuery
+        call(Verb.PORT_FORWARD, path, options) {
+            (
+                portForwardScripts[PortForwardKey(pod.namespace, pod.name, options.port)]
+                    ?: portForwardScripts[PortForwardKey(pod.namespace, pod.name, null)]
+                )?.let { throw it }
+        }
+        val connection = FakePortForward(pod, options)
+        portForwards.update { it + connection }
+        return PortForwardSessions.run(connection.socket, options, TransportLimits(), block)
     }
 
     override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
@@ -1272,6 +1319,8 @@ public class FakeKubeClient(
     }
 
     private data class ExecKey(val namespace: String?, val name: String, val container: String?)
+
+    private data class PortForwardKey(val namespace: String?, val name: String, val port: Int?)
 
     private data class LogKey(val namespace: String?, val name: String, val container: String?, val previous: Boolean)
 

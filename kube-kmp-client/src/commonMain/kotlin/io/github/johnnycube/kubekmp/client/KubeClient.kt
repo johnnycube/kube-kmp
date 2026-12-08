@@ -15,7 +15,10 @@ import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.stream.ExecSession
+import io.github.johnnycube.kubekmp.stream.PortForwardConnection
+import io.github.johnnycube.kubekmp.stream.PortForwardOptions
 import io.github.johnnycube.kubekmp.stream.execFailureReason
+import io.github.johnnycube.kubekmp.stream.portForwardFailureReason
 import io.github.johnnycube.kubekmp.transport.TransportConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
@@ -336,6 +339,8 @@ public data class KubeClientConfig(
  *   stale resource version or a failed delete precondition, `isAlreadyExists` on create.
  * - Exec: [exec] is one WebSocket per call, open while its block runs, never retried after the upgrade. See
  *   [ExecSession] for its backpressure and errors.
+ * - Port-forward: [portForward] is one WebSocket and one TCP connection in the pod per call, open while its block
+ *   runs, never retried after the upgrade. See [PortForwardConnection].
  * - [close] releases the client's resources; calls after it fail with [IllegalStateException].
  */
 public interface KubeClient : AutoCloseable {
@@ -452,6 +457,30 @@ public interface KubeClient : AutoCloseable {
      * [execFailureReason] names the known cases. No exception carries output of the command.
      */
     public suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R
+
+    /**
+     * Opens one TCP connection to a port of [pod] and hands it to [block]:
+     * `GET /api/v1/namespaces/{ns}/pods/{name}/portforward?ports={port}`, upgraded to a WebSocket with
+     * `v4.channel.k8s.io`. Returns what [block] returns. For a local port that forwards every connection, see
+     * `forwardLocalPort` (JVM and Android).
+     *
+     * One call is one connection: the protocol carries one connection per port and WebSocket, so a caller that needs
+     * several opens several. [pod] must be the pod itself, as for [logs]; anything else throws [InvalidPathException]
+     * before any I/O. The upgrade uses the connection's credentials, TLS settings and engine, exactly as [exec]: a 401
+     * leads to one `onUnauthorized` and one retry, redirects are refused, nothing is retried otherwise.
+     *
+     * The connection lives while [block] runs: when it returns, throws or is cancelled, the WebSocket is closed, and
+     * the kubelet closes the connection in the pod. See [PortForwardConnection] for backpressure and the end of the
+     * stream.
+     *
+     * Errors before [block] runs, thrown by this call: [KubeException.Api] when the server refused the upgrade (403
+     * without `get` on `pods/portforward`, and from Kubernetes 1.35 also `create`; 404 for a missing pod; 400 for a pod
+     * without node; 500 `pod not found ("p_ns")` from the kubelet for a pod that ended), [KubeException.Transport]
+     * with [TransportFailure.Protocol] when the server does not accept `v4.channel.k8s.io`, the usual
+     * `Unauthenticated` and `Transport` failures. A port nobody listens on is reported after the upgrade, by
+     * [PortForwardConnection.read]. [portForwardFailureReason] names the known cases.
+     */
+    public suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R
 
     /**
      * Creates [obj] in [target], which must be one namespace or cluster scope, never all namespaces. Returns the

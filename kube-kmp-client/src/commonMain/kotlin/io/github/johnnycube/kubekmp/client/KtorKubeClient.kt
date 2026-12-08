@@ -18,6 +18,9 @@ import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.stream.ExecSession
 import io.github.johnnycube.kubekmp.stream.ExecSessions
 import io.github.johnnycube.kubekmp.stream.FrameSocket
+import io.github.johnnycube.kubekmp.stream.PortForwardConnection
+import io.github.johnnycube.kubekmp.stream.PortForwardOptions
+import io.github.johnnycube.kubekmp.stream.PortForwardSessions
 import io.github.johnnycube.kubekmp.transport.AttemptOutcome
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.CredentialExecutor
@@ -94,6 +97,9 @@ import kotlin.time.TimeSource
  * other call (origin, redirects, a 401 retried once), and runs the session of `ExecSessions` over it. A refused
  * upgrade becomes the same `KubeException.Api` as a REST answer with that status; 403 with an empty body is the
  * server refusing every offered subprotocol and becomes `TransportFailure.Protocol`.
+ *
+ * Port-forward ([portForward]) opens one WebSocket per connection the same way and runs the connection of
+ * `PortForwardSessions` over it.
  *
  * Logs ([logs]) stream the same way, framed by `LogLineFramer` with the log line limit. Without follow, silence
  * longer than `Timeouts.read` fails with `Timeout(READ)`; a followed log has no timeout after the connection is
@@ -190,6 +196,14 @@ public class KtorKubeClient(
         // Built now, so a wrong reference fails before any I/O.
         val spec = KubeRequests.exec(pod, options)
         return webSocket(spec, options.protocols.map { it.header }) { socket -> ExecSessions.run(socket, options, limits, block) }
+    }
+
+    override suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R {
+        // Built now, so a wrong reference fails before any I/O.
+        val spec = KubeRequests.portForward(pod, options)
+        return webSocket(spec, listOf(PortForwardSessions.SUBPROTOCOL)) { socket ->
+            PortForwardSessions.run(socket, options, limits, block)
+        }
     }
 
     override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
@@ -308,8 +322,8 @@ public class KtorKubeClient(
 
     /**
      * One WebSocket for [spec], offering [subprotocols], open while [session] runs: lifecycle guard, credential
-     * executor (a 401 of the upgrade is retried once), one upgrade attempt, never retried otherwise. Exec runs its
-     * session here; port-forward is meant to run its own over the same [FrameSocket].
+     * executor (a 401 of the upgrade is retried once), one upgrade attempt, never retried otherwise. Exec and
+     * port-forward run their sessions here, over the same [FrameSocket].
      */
     private suspend fun <R> webSocket(spec: RequestSpec, subprotocols: List<String>, session: suspend (FrameSocket) -> R): R = guarded {
         executor.execute { credentials -> webSocketAttempt(spec, credentials, subprotocols, session) }
@@ -403,8 +417,9 @@ public class KtorKubeClient(
             "WebSocket upgrade refused for ${subprotocols.joinToString(", ")}",
         )
         // Through the v4 path the kubelet's own refusal arrives as plain text, which is no Status and would be
-        // dropped. This one names only a container, a DNS label, so it is kept as the message.
-        body != null && KUBELET_CONTAINER_NOT_FOUND.matches(body.trim()) ->
+        // dropped. These name only a container, or a pod and its namespace, DNS names, so they are kept as the message:
+        // `container not found ("c")` for exec, `pod not found ("p_ns")` for a port-forward to a pod that ended.
+        body != null && (KUBELET_CONTAINER_NOT_FOUND.matches(body.trim()) || KUBELET_POD_NOT_FOUND.matches(body.trim())) ->
             throw KubeException.Api(KubeStatus(code = status, status = "Failure", message = body.trim()))
         else -> throw KubeException.Api.fromResponse(status, body)
     }
@@ -565,6 +580,7 @@ public class KtorKubeClient(
         const val UNAUTHORIZED = 401
         const val FORBIDDEN = 403
         val KUBELET_CONTAINER_NOT_FOUND = Regex("""container not found \("[a-z0-9]([-a-z0-9]*[a-z0-9])?"\)""")
+        val KUBELET_POD_NOT_FOUND = Regex("""pod not found \("[a-z0-9]([-a-z0-9.]*[a-z0-9])?_[a-z0-9]([-a-z0-9]*[a-z0-9])?"\)""")
         const val NOT_MODIFIED = 304
         const val STREAM_CHUNK = 16 * 1024
         val REDIRECTS = 300..399

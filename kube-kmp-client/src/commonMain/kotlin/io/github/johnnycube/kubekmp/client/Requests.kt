@@ -23,6 +23,7 @@ import io.github.johnnycube.kubekmp.core.long
 import io.github.johnnycube.kubekmp.core.obj
 import io.github.johnnycube.kubekmp.core.string
 import io.github.johnnycube.kubekmp.stream.ExecOptions
+import io.github.johnnycube.kubekmp.stream.PortForwardOptions
 import io.github.johnnycube.kubekmp.transport.HttpMethod
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -72,7 +73,7 @@ public enum class StreamKind {
     /** A followed log: only the connect timeout. It lives as long as the container, which may be quiet for hours. Never retried. */
     LOG_FOLLOW,
 
-    /** A WebSocket upgrade (exec): connect and read timeouts until the upgrade, none after it. Never retried. */
+    /** A WebSocket upgrade (exec, port-forward): connect and read timeouts until the upgrade, none after it. Never retried. */
     WEBSOCKET,
 }
 
@@ -202,6 +203,22 @@ public object KubeRequests {
         )
     }
 
+    /**
+     * The WebSocket upgrade of the `portforward` subresource of [pod], which must be the pod itself, like for [logs],
+     * with the one port of [options] as `ports`. The API server authorizes the GET as `get` on `pods/portforward`, and
+     * from Kubernetes 1.35 also as `create`, like [exec]: measured on 1.34 (`get` alone works) and 1.37 (both
+     * needed).
+     */
+    public fun portForward(pod: ObjectRef, options: PortForwardOptions): RequestSpec {
+        requirePod(pod, "portForward")
+        return RequestSpec(
+            HttpMethod.GET,
+            ResourcePaths.item(pod.subresource(PORT_FORWARD_SUBRESOURCE)),
+            options.toQuery(),
+            stream = StreamKind.WEBSOCKET,
+        )
+    }
+
     /** GET `/version`. */
     public fun serverVersion(): RequestSpec = RequestSpec(HttpMethod.GET, "/version")
 
@@ -211,6 +228,7 @@ public object KubeRequests {
     private val PODS = GroupVersionResource("", "v1", "pods")
     private const val LOG_SUBRESOURCE = "log"
     private const val EXEC_SUBRESOURCE = "exec"
+    private const val PORT_FORWARD_SUBRESOURCE = "portforward"
     private const val LOG_ACCEPT = "application/json, */*"
 
     private fun requirePod(pod: ObjectRef, what: String) {

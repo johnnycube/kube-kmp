@@ -48,6 +48,19 @@ final enum class io.github.johnnycube.kubekmp.client/LogUnavailableReason : kotl
     final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.client/LogUnavailableReason> // io.github.johnnycube.kubekmp.client/LogUnavailableReason.values|values#static(){}[0]
 }
 
+final enum class io.github.johnnycube.kubekmp.client/LoopbackAddress : kotlin/Enum<io.github.johnnycube.kubekmp.client/LoopbackAddress> { // io.github.johnnycube.kubekmp.client/LoopbackAddress|null[0]
+    enum entry IPV4 // io.github.johnnycube.kubekmp.client/LoopbackAddress.IPV4|null[0]
+    enum entry IPV6 // io.github.johnnycube.kubekmp.client/LoopbackAddress.IPV6|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.client/LoopbackAddress.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.client/LoopbackAddress> // io.github.johnnycube.kubekmp.client/LoopbackAddress.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val literal // io.github.johnnycube.kubekmp.client/LoopbackAddress.literal|{}literal[0]
+        final fun <get-literal>(): kotlin/String // io.github.johnnycube.kubekmp.client/LoopbackAddress.literal.<get-literal>|<get-literal>(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.client/LoopbackAddress // io.github.johnnycube.kubekmp.client/LoopbackAddress.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.client/LoopbackAddress> // io.github.johnnycube.kubekmp.client/LoopbackAddress.values|values#static(){}[0]
+}
+
 final enum class io.github.johnnycube.kubekmp.client/PropagationPolicy : kotlin/Enum<io.github.johnnycube.kubekmp.client/PropagationPolicy> { // io.github.johnnycube.kubekmp.client/PropagationPolicy|null[0]
     enum entry BACKGROUND // io.github.johnnycube.kubekmp.client/PropagationPolicy.BACKGROUND|null[0]
     enum entry FOREGROUND // io.github.johnnycube.kubekmp.client/PropagationPolicy.FOREGROUND|null[0]
@@ -107,6 +120,7 @@ abstract interface io.github.johnnycube.kubekmp.client/KubeClient : kotlin/AutoC
     abstract fun watch(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions = ...): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.core/WatchEvent<io.github.johnnycube.kubekmp.core/KubeObject>> // io.github.johnnycube.kubekmp.client/KubeClient.watch|watch(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions){}[0]
     abstract fun watchTable(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions = ..., io.github.johnnycube.kubekmp.client/TableOptions = ...): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.core/TableWatchEvent> // io.github.johnnycube.kubekmp.client/KubeClient.watchTable|watchTable(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions;io.github.johnnycube.kubekmp.client.TableOptions){}[0]
     abstract suspend fun <#A1: kotlin/Any?> exec(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/ExecOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.stream/ExecSession, #A1>): #A1 // io.github.johnnycube.kubekmp.client/KubeClient.exec|exec(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.ExecOptions;kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.stream.ExecSession,0:0>){0§<kotlin.Any?>}[0]
+    abstract suspend fun <#A1: kotlin/Any?> portForward(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/PortForwardOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.stream/PortForwardConnection, #A1>): #A1 // io.github.johnnycube.kubekmp.client/KubeClient.portForward|portForward(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.PortForwardOptions;kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.stream.PortForwardConnection,0:0>){0§<kotlin.Any?>}[0]
     abstract suspend fun create(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/CreateOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/KubeClient.create|create(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.CreateOptions){}[0]
     abstract suspend fun delete(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/DeleteOptions = ...): io.github.johnnycube.kubekmp.client/DeleteResult // io.github.johnnycube.kubekmp.client/KubeClient.delete|delete(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
     abstract suspend fun deleteCollection(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions = ..., io.github.johnnycube.kubekmp.client/DeleteOptions = ...): io.github.johnnycube.kubekmp.client/DeleteCollectionResult // io.github.johnnycube.kubekmp.client/KubeClient.deleteCollection|deleteCollection(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
@@ -118,6 +132,19 @@ abstract interface io.github.johnnycube.kubekmp.client/KubeClient : kotlin/AutoC
     abstract suspend fun patch(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/Patch, io.github.johnnycube.kubekmp.client/PatchOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/KubeClient.patch|patch(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.Patch;io.github.johnnycube.kubekmp.client.PatchOptions){}[0]
     abstract suspend fun serverVersion(): io.github.johnnycube.kubekmp.client/ServerVersion // io.github.johnnycube.kubekmp.client/KubeClient.serverVersion|serverVersion(){}[0]
     abstract suspend fun update(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/UpdateOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/KubeClient.update|update(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.UpdateOptions){}[0]
+}
+
+abstract interface io.github.johnnycube.kubekmp.client/LocalPortForward { // io.github.johnnycube.kubekmp.client/LocalPortForward|null[0]
+    abstract val address // io.github.johnnycube.kubekmp.client/LocalPortForward.address|{}address[0]
+        abstract fun <get-address>(): io.github.johnnycube.kubekmp.client/LoopbackAddress // io.github.johnnycube.kubekmp.client/LocalPortForward.address.<get-address>|<get-address>(){}[0]
+    abstract val localPort // io.github.johnnycube.kubekmp.client/LocalPortForward.localPort|{}localPort[0]
+        abstract fun <get-localPort>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForward.localPort.<get-localPort>|<get-localPort>(){}[0]
+    abstract val pod // io.github.johnnycube.kubekmp.client/LocalPortForward.pod|{}pod[0]
+        abstract fun <get-pod>(): io.github.johnnycube.kubekmp.core/ObjectRef // io.github.johnnycube.kubekmp.client/LocalPortForward.pod.<get-pod>|<get-pod>(){}[0]
+    abstract val podPort // io.github.johnnycube.kubekmp.client/LocalPortForward.podPort|{}podPort[0]
+        abstract fun <get-podPort>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForward.podPort.<get-podPort>|<get-podPort>(){}[0]
+    abstract val state // io.github.johnnycube.kubekmp.client/LocalPortForward.state|{}state[0]
+        abstract fun <get-state>(): kotlinx.coroutines.flow/StateFlow<io.github.johnnycube.kubekmp.client/LocalPortForwardState> // io.github.johnnycube.kubekmp.client/LocalPortForward.state.<get-state>|<get-state>(){}[0]
 }
 
 sealed interface io.github.johnnycube.kubekmp.client.informer/InformerState { // io.github.johnnycube.kubekmp.client.informer/InformerState|null[0]
@@ -842,6 +869,7 @@ final class io.github.johnnycube.kubekmp.client/KtorKubeClient : io.github.johnn
     final fun watch(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.core/WatchEvent<io.github.johnnycube.kubekmp.core/KubeObject>> // io.github.johnnycube.kubekmp.client/KtorKubeClient.watch|watch(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions){}[0]
     final fun watchTable(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions, io.github.johnnycube.kubekmp.client/TableOptions): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.core/TableWatchEvent> // io.github.johnnycube.kubekmp.client/KtorKubeClient.watchTable|watchTable(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions;io.github.johnnycube.kubekmp.client.TableOptions){}[0]
     final suspend fun <#A1: kotlin/Any?> exec(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/ExecOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.stream/ExecSession, #A1>): #A1 // io.github.johnnycube.kubekmp.client/KtorKubeClient.exec|exec(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.ExecOptions;kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.stream.ExecSession,0:0>){0§<kotlin.Any?>}[0]
+    final suspend fun <#A1: kotlin/Any?> portForward(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/PortForwardOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.stream/PortForwardConnection, #A1>): #A1 // io.github.johnnycube.kubekmp.client/KtorKubeClient.portForward|portForward(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.PortForwardOptions;kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.stream.PortForwardConnection,0:0>){0§<kotlin.Any?>}[0]
     final suspend fun create(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/CreateOptions): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/KtorKubeClient.create|create(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.CreateOptions){}[0]
     final suspend fun delete(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/DeleteOptions): io.github.johnnycube.kubekmp.client/DeleteResult // io.github.johnnycube.kubekmp.client/KtorKubeClient.delete|delete(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
     final suspend fun deleteCollection(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions, io.github.johnnycube.kubekmp.client/DeleteOptions): io.github.johnnycube.kubekmp.client/DeleteCollectionResult // io.github.johnnycube.kubekmp.client/KtorKubeClient.deleteCollection|deleteCollection(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
@@ -958,6 +986,66 @@ final class io.github.johnnycube.kubekmp.client/ListOptions { // io.github.johnn
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/ListOptions.hashCode|hashCode(){}[0]
     final fun nextPage(kotlin/String): io.github.johnnycube.kubekmp.client/ListOptions // io.github.johnnycube.kubekmp.client/ListOptions.nextPage|nextPage(kotlin.String){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/ListOptions.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.client/LocalPortForwardOptions { // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int = ..., io.github.johnnycube.kubekmp.client/LoopbackAddress = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin/Int = ...) // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.<init>|<init>(kotlin.Int;kotlin.Int;io.github.johnnycube.kubekmp.client.LoopbackAddress;kotlin.Int;kotlin.time.Duration;kotlin.Int){}[0]
+
+    final val address // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.address|{}address[0]
+        final fun <get-address>(): io.github.johnnycube.kubekmp.client/LoopbackAddress // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.address.<get-address>|<get-address>(){}[0]
+    final val inputEndGrace // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.inputEndGrace|{}inputEndGrace[0]
+        final fun <get-inputEndGrace>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.inputEndGrace.<get-inputEndGrace>|<get-inputEndGrace>(){}[0]
+    final val localPort // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.localPort|{}localPort[0]
+        final fun <get-localPort>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.localPort.<get-localPort>|<get-localPort>(){}[0]
+    final val maxBufferedBytes // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.maxBufferedBytes|{}maxBufferedBytes[0]
+        final fun <get-maxBufferedBytes>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.maxBufferedBytes.<get-maxBufferedBytes>|<get-maxBufferedBytes>(){}[0]
+    final val maxConnections // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.maxConnections|{}maxConnections[0]
+        final fun <get-maxConnections>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.maxConnections.<get-maxConnections>|<get-maxConnections>(){}[0]
+    final val podPort // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.podPort|{}podPort[0]
+        final fun <get-podPort>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.podPort.<get-podPort>|<get-podPort>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.component2|component2(){}[0]
+    final fun component3(): io.github.johnnycube.kubekmp.client/LoopbackAddress // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.component4|component4(){}[0]
+    final fun component5(): kotlin.time/Duration // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.component5|component5(){}[0]
+    final fun component6(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.component6|component6(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., io.github.johnnycube.kubekmp.client/LoopbackAddress = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.client/LocalPortForwardOptions // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.copy|copy(kotlin.Int;kotlin.Int;io.github.johnnycube.kubekmp.client.LoopbackAddress;kotlin.Int;kotlin.time.Duration;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.toString|toString(){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.Companion|null[0]
+        final const val DEFAULT_MAX_CONNECTIONS // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.Companion.DEFAULT_MAX_CONNECTIONS|{}DEFAULT_MAX_CONNECTIONS[0]
+            final fun <get-DEFAULT_MAX_CONNECTIONS>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.Companion.DEFAULT_MAX_CONNECTIONS.<get-DEFAULT_MAX_CONNECTIONS>|<get-DEFAULT_MAX_CONNECTIONS>(){}[0]
+        final const val MAX_CONNECTIONS // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.Companion.MAX_CONNECTIONS|{}MAX_CONNECTIONS[0]
+            final fun <get-MAX_CONNECTIONS>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.Companion.MAX_CONNECTIONS.<get-MAX_CONNECTIONS>|<get-MAX_CONNECTIONS>(){}[0]
+
+        final val DEFAULT_INPUT_END_GRACE // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.Companion.DEFAULT_INPUT_END_GRACE|{}DEFAULT_INPUT_END_GRACE[0]
+            final fun <get-DEFAULT_INPUT_END_GRACE>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.Companion.DEFAULT_INPUT_END_GRACE.<get-DEFAULT_INPUT_END_GRACE>|<get-DEFAULT_INPUT_END_GRACE>(){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.client/LocalPortForwardState { // io.github.johnnycube.kubekmp.client/LocalPortForwardState|null[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., io.github.johnnycube.kubekmp.core/KubeException? = ...) // io.github.johnnycube.kubekmp.client/LocalPortForwardState.<init>|<init>(kotlin.Int;kotlin.Long;kotlin.Long;io.github.johnnycube.kubekmp.core.KubeException?){}[0]
+
+    final val acceptedConnections // io.github.johnnycube.kubekmp.client/LocalPortForwardState.acceptedConnections|{}acceptedConnections[0]
+        final fun <get-acceptedConnections>(): kotlin/Long // io.github.johnnycube.kubekmp.client/LocalPortForwardState.acceptedConnections.<get-acceptedConnections>|<get-acceptedConnections>(){}[0]
+    final val activeConnections // io.github.johnnycube.kubekmp.client/LocalPortForwardState.activeConnections|{}activeConnections[0]
+        final fun <get-activeConnections>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardState.activeConnections.<get-activeConnections>|<get-activeConnections>(){}[0]
+    final val failedConnections // io.github.johnnycube.kubekmp.client/LocalPortForwardState.failedConnections|{}failedConnections[0]
+        final fun <get-failedConnections>(): kotlin/Long // io.github.johnnycube.kubekmp.client/LocalPortForwardState.failedConnections.<get-failedConnections>|<get-failedConnections>(){}[0]
+    final val lastFailure // io.github.johnnycube.kubekmp.client/LocalPortForwardState.lastFailure|{}lastFailure[0]
+        final fun <get-lastFailure>(): io.github.johnnycube.kubekmp.core/KubeException? // io.github.johnnycube.kubekmp.client/LocalPortForwardState.lastFailure.<get-lastFailure>|<get-lastFailure>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardState.component1|component1(){}[0]
+    final fun component2(): kotlin/Long // io.github.johnnycube.kubekmp.client/LocalPortForwardState.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // io.github.johnnycube.kubekmp.client/LocalPortForwardState.component3|component3(){}[0]
+    final fun component4(): io.github.johnnycube.kubekmp.core/KubeException? // io.github.johnnycube.kubekmp.client/LocalPortForwardState.component4|component4(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., io.github.johnnycube.kubekmp.core/KubeException? = ...): io.github.johnnycube.kubekmp.client/LocalPortForwardState // io.github.johnnycube.kubekmp.client/LocalPortForwardState.copy|copy(kotlin.Int;kotlin.Long;kotlin.Long;io.github.johnnycube.kubekmp.core.KubeException?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/LocalPortForwardState.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForwardState.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/LocalPortForwardState.toString|toString(){}[0]
 }
 
 final class io.github.johnnycube.kubekmp.client/LogLine { // io.github.johnnycube.kubekmp.client/LogLine|null[0]

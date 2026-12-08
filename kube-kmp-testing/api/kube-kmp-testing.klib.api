@@ -18,6 +18,7 @@ final enum class io.github.johnnycube.kubekmp.testing/Verb : kotlin/Enum<io.gith
     enum entry LIST_TABLE // io.github.johnnycube.kubekmp.testing/Verb.LIST_TABLE|null[0]
     enum entry LOGS // io.github.johnnycube.kubekmp.testing/Verb.LOGS|null[0]
     enum entry PATCH // io.github.johnnycube.kubekmp.testing/Verb.PATCH|null[0]
+    enum entry PORT_FORWARD // io.github.johnnycube.kubekmp.testing/Verb.PORT_FORWARD|null[0]
     enum entry SERVER_VERSION // io.github.johnnycube.kubekmp.testing/Verb.SERVER_VERSION|null[0]
     enum entry UPDATE // io.github.johnnycube.kubekmp.testing/Verb.UPDATE|null[0]
     enum entry WATCH // io.github.johnnycube.kubekmp.testing/Verb.WATCH|null[0]
@@ -107,6 +108,8 @@ final class io.github.johnnycube.kubekmp.testing/FakeKubeClient : io.github.john
         final fun <get-openedExecs>(): kotlin.collections/List<io.github.johnnycube.kubekmp.testing/FakeExecProcess> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.openedExecs.<get-openedExecs>|<get-openedExecs>(){}[0]
     final val openedLogStreams // io.github.johnnycube.kubekmp.testing/FakeKubeClient.openedLogStreams|{}openedLogStreams[0]
         final fun <get-openedLogStreams>(): kotlin.collections/List<io.github.johnnycube.kubekmp.testing/FakeLogStream> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.openedLogStreams.<get-openedLogStreams>|<get-openedLogStreams>(){}[0]
+    final val openedPortForwards // io.github.johnnycube.kubekmp.testing/FakeKubeClient.openedPortForwards|{}openedPortForwards[0]
+        final fun <get-openedPortForwards>(): kotlin.collections/List<io.github.johnnycube.kubekmp.testing/FakePortForward> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.openedPortForwards.<get-openedPortForwards>|<get-openedPortForwards>(){}[0]
     final val openedWatches // io.github.johnnycube.kubekmp.testing/FakeKubeClient.openedWatches|{}openedWatches[0]
         final fun <get-openedWatches>(): kotlin.collections/List<io.github.johnnycube.kubekmp.testing/FakeWatch<*>> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.openedWatches.<get-openedWatches>|<get-openedWatches>(){}[0]
     final val resourceVersion // io.github.johnnycube.kubekmp.testing/FakeKubeClient.resourceVersion|{}resourceVersion[0]
@@ -126,6 +129,7 @@ final class io.github.johnnycube.kubekmp.testing/FakeKubeClient : io.github.john
     final fun failExec(io.github.johnnycube.kubekmp.core/ObjectRef, kotlin/Throwable, kotlin/String? = ...) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.failExec|failExec(io.github.johnnycube.kubekmp.core.ObjectRef;kotlin.Throwable;kotlin.String?){}[0]
     final fun failLogs(io.github.johnnycube.kubekmp.core/ObjectRef, kotlin/Throwable, kotlin/String? = ..., kotlin/Boolean = ...) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.failLogs|failLogs(io.github.johnnycube.kubekmp.core.ObjectRef;kotlin.Throwable;kotlin.String?;kotlin.Boolean){}[0]
     final fun failNext(io.github.johnnycube.kubekmp.testing/Verb, kotlin/Throwable) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.failNext|failNext(io.github.johnnycube.kubekmp.testing.Verb;kotlin.Throwable){}[0]
+    final fun failPortForward(io.github.johnnycube.kubekmp.core/ObjectRef, kotlin/Throwable, kotlin/Int? = ...) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.failPortForward|failPortForward(io.github.johnnycube.kubekmp.core.ObjectRef;kotlin.Throwable;kotlin.Int?){}[0]
     final fun logs(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/LogOptions): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.client/LogLine> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.logs|logs(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.LogOptions){}[0]
     final fun objects(io.github.johnnycube.kubekmp.core/GroupVersionResource): kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeObject> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.objects|objects(io.github.johnnycube.kubekmp.core.GroupVersionResource){}[0]
     final fun put(io.github.johnnycube.kubekmp.core/GroupVersionResource, kotlin/Array<out io.github.johnnycube.kubekmp.core/KubeObject>...) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.put|put(io.github.johnnycube.kubekmp.core.GroupVersionResource;kotlin.Array<out|io.github.johnnycube.kubekmp.core.KubeObject>...){}[0]
@@ -137,8 +141,10 @@ final class io.github.johnnycube.kubekmp.testing/FakeKubeClient : io.github.john
     final fun watch(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.core/WatchEvent<io.github.johnnycube.kubekmp.core/KubeObject>> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.watch|watch(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions){}[0]
     final fun watchTable(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions, io.github.johnnycube.kubekmp.client/TableOptions): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.core/TableWatchEvent> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.watchTable|watchTable(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions;io.github.johnnycube.kubekmp.client.TableOptions){}[0]
     final suspend fun <#A1: kotlin/Any?> exec(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/ExecOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.stream/ExecSession, #A1>): #A1 // io.github.johnnycube.kubekmp.testing/FakeKubeClient.exec|exec(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.ExecOptions;kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.stream.ExecSession,0:0>){0§<kotlin.Any?>}[0]
+    final suspend fun <#A1: kotlin/Any?> portForward(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/PortForwardOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.stream/PortForwardConnection, #A1>): #A1 // io.github.johnnycube.kubekmp.testing/FakeKubeClient.portForward|portForward(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.PortForwardOptions;kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.stream.PortForwardConnection,0:0>){0§<kotlin.Any?>}[0]
     final suspend fun awaitExec(kotlin/Function1<io.github.johnnycube.kubekmp.testing/FakeExecProcess, kotlin/Boolean> = ...): io.github.johnnycube.kubekmp.testing/FakeExecProcess // io.github.johnnycube.kubekmp.testing/FakeKubeClient.awaitExec|awaitExec(kotlin.Function1<io.github.johnnycube.kubekmp.testing.FakeExecProcess,kotlin.Boolean>){}[0]
     final suspend fun awaitLogStream(kotlin/Function1<io.github.johnnycube.kubekmp.testing/FakeLogStream, kotlin/Boolean> = ...): io.github.johnnycube.kubekmp.testing/FakeLogStream // io.github.johnnycube.kubekmp.testing/FakeKubeClient.awaitLogStream|awaitLogStream(kotlin.Function1<io.github.johnnycube.kubekmp.testing.FakeLogStream,kotlin.Boolean>){}[0]
+    final suspend fun awaitPortForward(kotlin/Function1<io.github.johnnycube.kubekmp.testing/FakePortForward, kotlin/Boolean> = ...): io.github.johnnycube.kubekmp.testing/FakePortForward // io.github.johnnycube.kubekmp.testing/FakeKubeClient.awaitPortForward|awaitPortForward(kotlin.Function1<io.github.johnnycube.kubekmp.testing.FakePortForward,kotlin.Boolean>){}[0]
     final suspend fun awaitTableWatch(kotlin/Function1<io.github.johnnycube.kubekmp.testing/FakeWatch<io.github.johnnycube.kubekmp.core/TableWatchEvent>, kotlin/Boolean> = ...): io.github.johnnycube.kubekmp.testing/FakeWatch<io.github.johnnycube.kubekmp.core/TableWatchEvent> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.awaitTableWatch|awaitTableWatch(kotlin.Function1<io.github.johnnycube.kubekmp.testing.FakeWatch<io.github.johnnycube.kubekmp.core.TableWatchEvent>,kotlin.Boolean>){}[0]
     final suspend fun awaitWatch(kotlin/Function1<io.github.johnnycube.kubekmp.testing/FakeWatch<io.github.johnnycube.kubekmp.core/WatchEvent<io.github.johnnycube.kubekmp.core/KubeObject>>, kotlin/Boolean> = ...): io.github.johnnycube.kubekmp.testing/FakeWatch<io.github.johnnycube.kubekmp.core/WatchEvent<io.github.johnnycube.kubekmp.core/KubeObject>> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.awaitWatch|awaitWatch(kotlin.Function1<io.github.johnnycube.kubekmp.testing.FakeWatch<io.github.johnnycube.kubekmp.core.WatchEvent<io.github.johnnycube.kubekmp.core.KubeObject>>,kotlin.Boolean>){}[0]
     final suspend fun create(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/CreateOptions): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.testing/FakeKubeClient.create|create(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.CreateOptions){}[0]
@@ -175,6 +181,28 @@ final class io.github.johnnycube.kubekmp.testing/FakeLogStream { // io.github.jo
     final suspend fun send(kotlin/String) // io.github.johnnycube.kubekmp.testing/FakeLogStream.send|send(kotlin.String){}[0]
 }
 
+final class io.github.johnnycube.kubekmp.testing/FakePortForward { // io.github.johnnycube.kubekmp.testing/FakePortForward|null[0]
+    final val options // io.github.johnnycube.kubekmp.testing/FakePortForward.options|{}options[0]
+        final fun <get-options>(): io.github.johnnycube.kubekmp.stream/PortForwardOptions // io.github.johnnycube.kubekmp.testing/FakePortForward.options.<get-options>|<get-options>(){}[0]
+    final val pod // io.github.johnnycube.kubekmp.testing/FakePortForward.pod|{}pod[0]
+        final fun <get-pod>(): io.github.johnnycube.kubekmp.core/ObjectRef // io.github.johnnycube.kubekmp.testing/FakePortForward.pod.<get-pod>|<get-pod>(){}[0]
+    final val port // io.github.johnnycube.kubekmp.testing/FakePortForward.port|{}port[0]
+        final fun <get-port>(): kotlin/Int // io.github.johnnycube.kubekmp.testing/FakePortForward.port.<get-port>|<get-port>(){}[0]
+
+    final var isOpen // io.github.johnnycube.kubekmp.testing/FakePortForward.isOpen|{}isOpen[0]
+        final fun <get-isOpen>(): kotlin/Boolean // io.github.johnnycube.kubekmp.testing/FakePortForward.isOpen.<get-isOpen>|<get-isOpen>(){}[0]
+
+    final fun close() // io.github.johnnycube.kubekmp.testing/FakePortForward.close|close(){}[0]
+    final fun disconnect() // io.github.johnnycube.kubekmp.testing/FakePortForward.disconnect|disconnect(){}[0]
+    final fun fail(kotlin/String) // io.github.johnnycube.kubekmp.testing/FakePortForward.fail|fail(kotlin.String){}[0]
+    final fun refuse() // io.github.johnnycube.kubekmp.testing/FakePortForward.refuse|refuse(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.testing/FakePortForward.toString|toString(){}[0]
+    final fun write(kotlin/ByteArray) // io.github.johnnycube.kubekmp.testing/FakePortForward.write|write(kotlin.ByteArray){}[0]
+    final fun write(kotlin/String) // io.github.johnnycube.kubekmp.testing/FakePortForward.write|write(kotlin.String){}[0]
+    final suspend fun read(): kotlin/ByteArray? // io.github.johnnycube.kubekmp.testing/FakePortForward.read|read(){}[0]
+    final suspend fun readUntil(kotlin/String): kotlin/String // io.github.johnnycube.kubekmp.testing/FakePortForward.readUntil|readUntil(kotlin.String){}[0]
+}
+
 final object io.github.johnnycube.kubekmp.testing/FakeExecErrors { // io.github.johnnycube.kubekmp.testing/FakeExecErrors|null[0]
     final fun commandNotFound(kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeExecErrors.commandNotFound|commandNotFound(kotlin.String){}[0]
     final fun connectionLost(): io.github.johnnycube.kubekmp.core/KubeException.Transport // io.github.johnnycube.kubekmp.testing/FakeExecErrors.connectionLost|connectionLost(){}[0]
@@ -193,6 +221,16 @@ final object io.github.johnnycube.kubekmp.testing/FakeLogErrors { // io.github.j
     final fun noPreviousContainer(kotlin/String, kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeLogErrors.noPreviousContainer|noPreviousContainer(kotlin.String;kotlin.String){}[0]
     final fun podNotFound(kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeLogErrors.podNotFound|podNotFound(kotlin.String){}[0]
     final fun unknownContainer(kotlin/String, kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakeLogErrors.unknownContainer|unknownContainer(kotlin.String;kotlin.String){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.testing/FakePortForwardErrors { // io.github.johnnycube.kubekmp.testing/FakePortForwardErrors|null[0]
+    final fun connectionLost(): io.github.johnnycube.kubekmp.core/KubeException.Transport // io.github.johnnycube.kubekmp.testing/FakePortForwardErrors.connectionLost|connectionLost(){}[0]
+    final fun forbidden(kotlin/String, kotlin/String, kotlin/String = ...): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakePortForwardErrors.forbidden|forbidden(kotlin.String;kotlin.String;kotlin.String){}[0]
+    final fun podEnded(kotlin/String, kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakePortForwardErrors.podEnded|podEnded(kotlin.String;kotlin.String){}[0]
+    final fun podNotFound(kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakePortForwardErrors.podNotFound|podNotFound(kotlin.String){}[0]
+    final fun podNotScheduled(kotlin/String): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakePortForwardErrors.podNotScheduled|podNotScheduled(kotlin.String){}[0]
+    final fun portNotListening(kotlin/String, kotlin/Int): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.testing/FakePortForwardErrors.portNotListening|portNotListening(kotlin.String;kotlin.Int){}[0]
+    final fun protocolNotSupported(): io.github.johnnycube.kubekmp.core/KubeException.Transport // io.github.johnnycube.kubekmp.testing/FakePortForwardErrors.protocolNotSupported|protocolNotSupported(){}[0]
 }
 
 final object io.github.johnnycube.kubekmp.testing/FakeWriteErrors { // io.github.johnnycube.kubekmp.testing/FakeWriteErrors|null[0]

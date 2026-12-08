@@ -350,6 +350,7 @@ public final class io/github/johnnycube/kubekmp/client/KtorKubeClient : io/githu
 	public fun listTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/TableOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun logs (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/LogOptions;)Lkotlinx/coroutines/flow/Flow;
 	public fun patch (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun portForward (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/PortForwardOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun serverVersion (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 	public fun update (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -378,6 +379,7 @@ public abstract interface class io/github/johnnycube/kubekmp/client/KubeClient :
 	public static synthetic fun logs$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/LogOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public abstract fun patch (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun patch$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun portForward (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/PortForwardOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun serverVersion (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun update (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun update$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -504,6 +506,72 @@ public final class io/github/johnnycube/kubekmp/client/ListOptions {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/johnnycube/kubekmp/client/LocalBindException : java/lang/Exception {
+	public fun <init> (Lio/github/johnnycube/kubekmp/client/LoopbackAddress;ILjava/lang/String;)V
+	public final fun getAddress ()Lio/github/johnnycube/kubekmp/client/LoopbackAddress;
+	public final fun getPort ()I
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/client/LocalPortForward {
+	public abstract fun getAddress ()Lio/github/johnnycube/kubekmp/client/LoopbackAddress;
+	public abstract fun getLocalPort ()I
+	public abstract fun getPod ()Lio/github/johnnycube/kubekmp/core/ObjectRef;
+	public abstract fun getPodPort ()I
+	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
+}
+
+public final class io/github/johnnycube/kubekmp/client/LocalPortForwardOptions {
+	public static final field Companion Lio/github/johnnycube/kubekmp/client/LocalPortForwardOptions$Companion;
+	public static final field DEFAULT_MAX_CONNECTIONS I
+	public static final field MAX_CONNECTIONS I
+	public synthetic fun <init> (IILio/github/johnnycube/kubekmp/client/LoopbackAddress;IJIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IILio/github/johnnycube/kubekmp/client/LoopbackAddress;IJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()Lio/github/johnnycube/kubekmp/client/LoopbackAddress;
+	public final fun component4 ()I
+	public final fun component5-UwyO8pc ()J
+	public final fun component6 ()I
+	public final fun copy-myKFqkg (IILio/github/johnnycube/kubekmp/client/LoopbackAddress;IJI)Lio/github/johnnycube/kubekmp/client/LocalPortForwardOptions;
+	public static synthetic fun copy-myKFqkg$default (Lio/github/johnnycube/kubekmp/client/LocalPortForwardOptions;IILio/github/johnnycube/kubekmp/client/LoopbackAddress;IJIILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/LocalPortForwardOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAddress ()Lio/github/johnnycube/kubekmp/client/LoopbackAddress;
+	public final fun getInputEndGrace-UwyO8pc ()J
+	public final fun getLocalPort ()I
+	public final fun getMaxBufferedBytes ()I
+	public final fun getMaxConnections ()I
+	public final fun getPodPort ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/LocalPortForwardOptions$Companion {
+	public final fun getDEFAULT_INPUT_END_GRACE-UwyO8pc ()J
+}
+
+public final class io/github/johnnycube/kubekmp/client/LocalPortForwardState {
+	public fun <init> ()V
+	public fun <init> (IJJLio/github/johnnycube/kubekmp/core/KubeException;)V
+	public synthetic fun <init> (IJJLio/github/johnnycube/kubekmp/core/KubeException;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()J
+	public final fun component3 ()J
+	public final fun component4 ()Lio/github/johnnycube/kubekmp/core/KubeException;
+	public final fun copy (IJJLio/github/johnnycube/kubekmp/core/KubeException;)Lio/github/johnnycube/kubekmp/client/LocalPortForwardState;
+	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/client/LocalPortForwardState;IJJLio/github/johnnycube/kubekmp/core/KubeException;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/LocalPortForwardState;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAcceptedConnections ()J
+	public final fun getActiveConnections ()I
+	public final fun getFailedConnections ()J
+	public final fun getLastFailure ()Lio/github/johnnycube/kubekmp/core/KubeException;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/LocalPortForward_jvmKt {
+	public static final fun forwardLocalPort (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/LocalPortForwardOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class io/github/johnnycube/kubekmp/client/LogLine {
 	public fun <init> (Ljava/lang/String;Lkotlin/time/Instant;Z)V
 	public synthetic fun <init> (Ljava/lang/String;Lkotlin/time/Instant;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -560,6 +628,15 @@ public final class io/github/johnnycube/kubekmp/client/LogUnavailableReason : ja
 
 public final class io/github/johnnycube/kubekmp/client/LogsKt {
 	public static final fun getLogUnavailableReason (Lio/github/johnnycube/kubekmp/core/KubeException$Api;)Lio/github/johnnycube/kubekmp/client/LogUnavailableReason;
+}
+
+public final class io/github/johnnycube/kubekmp/client/LoopbackAddress : java/lang/Enum {
+	public static final field IPV4 Lio/github/johnnycube/kubekmp/client/LoopbackAddress;
+	public static final field IPV6 Lio/github/johnnycube/kubekmp/client/LoopbackAddress;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getLiteral ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/LoopbackAddress;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/client/LoopbackAddress;
 }
 
 public abstract interface class io/github/johnnycube/kubekmp/client/Patch {
