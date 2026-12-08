@@ -80,7 +80,12 @@ public interface InformerSource<T> {
     /** One page. Throws [KubeException]. */
     public suspend fun list(options: ListOptions): InformerPage<T>
 
-    /** A cold watch, with the semantics of `KubeClient.watch`. */
+    /**
+     * A cold watch, with the semantics of `KubeClient.watch`. The informer collects it with a
+     * [io.github.johnnycube.kubekmp.client.WatchOpenListener] in the coroutine context. A source that calls the
+     * listener when the server accepted the watch, as the adapters over `KtorKubeClient` do, lets the informer
+     * show a resumed watch as synced before its first event; without, it shows reconnecting until then.
+     */
     public fun watch(options: WatchOptions): Flow<InformerEvent<T>>
 }
 
@@ -128,6 +133,7 @@ public data class InformerOptions(
  * - 429 on a watch: re-watch from the resume version after backoff, or after `Retry-After` when that is longer (at
  *   most the backoff's maximum). A throttled server gets no relist. Other API errors of a watch relist after backoff.
  * - A watch that ends normally re-watches at once; one that ends without any event backs off first.
+ * - A watch that resumes after a failure counts as synced once the server accepted it ([onWatchOpened]).
  * - 403 and 404 park the informer and retry after [InformerOptions.parkedRetry], with the backoff's jitter.
  *   Unauthenticated stops it.
  * - Backoff grows with consecutive failures and resets only when a watch delivers an event or bookmark: a list
@@ -246,6 +252,19 @@ public class InformerMachine<T>(
         }
         if (state != InformerState.Synced) markSynced()
         return version != before
+    }
+
+    /**
+     * The server accepted the watch (see [io.github.johnnycube.kubekmp.client.WatchOpenListener]). Returns true when
+     * the visible snapshot changed: a watch that resumes from the resume version after a failure makes the data
+     * current again, so the state is [InformerState.Synced] before the first event, which on a quiet collection
+     * may take minutes. Changes nothing during the initial events of a WatchList, and leaves the backoff as it is:
+     * only an event shows that the watch also lasts.
+     */
+    public fun onWatchOpened(): Boolean {
+        if (initialEvents != null || !hasSynced || resourceVersion == null || state !is InformerState.Reconnecting) return false
+        markSynced()
+        return true
     }
 
     /** The watch ended without error (server timeout). */

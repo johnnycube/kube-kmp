@@ -4,6 +4,7 @@ import io.github.johnnycube.kubekmp.client.IncludeObject
 import io.github.johnnycube.kubekmp.client.KubeClient
 import io.github.johnnycube.kubekmp.client.ListOptions
 import io.github.johnnycube.kubekmp.client.TableOptions
+import io.github.johnnycube.kubekmp.client.WatchOpenListener
 import io.github.johnnycube.kubekmp.client.WatchOptions
 import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.KubeException
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 /**
@@ -58,8 +60,13 @@ public class Informer<T>(
                         lock.withLock { machine.onFailure(e, InformerMachine.Phase.LIST) }
                     }
                     is InformerMachine.Command.Watch -> try {
-                        source.watch(current.options).collect { event ->
-                            if (lock.withLock { machine.onWatchEvent(event) }) changed.trySend(Unit)
+                        val opened = WatchOpenListener {
+                            if (lock.withLock { machine.onWatchOpened() }) changed.trySend(Unit)
+                        }
+                        withContext(opened) {
+                            source.watch(current.options).collect { event ->
+                                if (lock.withLock { machine.onWatchEvent(event) }) changed.trySend(Unit)
+                            }
                         }
                         lock.withLock { machine.onWatchClosed() }
                     } catch (e: KubeException) {

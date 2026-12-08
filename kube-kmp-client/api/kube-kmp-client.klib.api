@@ -464,6 +464,7 @@ final class <#A: kotlin/Any?> io.github.johnnycube.kubekmp.client.informer/Infor
     final fun onListPage(io.github.johnnycube.kubekmp.client.informer/InformerPage<#A>): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onListPage|onListPage(io.github.johnnycube.kubekmp.client.informer.InformerPage<1:0>){}[0]
     final fun onWatchClosed(): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchClosed|onWatchClosed(){}[0]
     final fun onWatchEvent(io.github.johnnycube.kubekmp.client.informer/InformerEvent<#A>): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchEvent|onWatchEvent(io.github.johnnycube.kubekmp.client.informer.InformerEvent<1:0>){}[0]
+    final fun onWatchOpened(): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchOpened|onWatchOpened(){}[0]
     final fun snapshot(): io.github.johnnycube.kubekmp.client.informer/InformerSnapshot<#A> // io.github.johnnycube.kubekmp.client.informer/InformerMachine.snapshot|snapshot(){}[0]
     final fun start(): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.start|start(){}[0]
 
@@ -1208,6 +1209,15 @@ final class io.github.johnnycube.kubekmp.client/UpdateOptions { // io.github.joh
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/UpdateOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/UpdateOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/UpdateOptions.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.client/WatchOpenListener : kotlin.coroutines/AbstractCoroutineContextElement { // io.github.johnnycube.kubekmp.client/WatchOpenListener|null[0]
+    constructor <init>(kotlin.coroutines/SuspendFunction0<kotlin/Unit>) // io.github.johnnycube.kubekmp.client/WatchOpenListener.<init>|<init>(kotlin.coroutines.SuspendFunction0<kotlin.Unit>){}[0]
+
+    final val onOpen // io.github.johnnycube.kubekmp.client/WatchOpenListener.onOpen|{}onOpen[0]
+        final fun <get-onOpen>(): kotlin.coroutines/SuspendFunction0<kotlin/Unit> // io.github.johnnycube.kubekmp.client/WatchOpenListener.onOpen.<get-onOpen>|<get-onOpen>(){}[0]
+
+    final object Key : kotlin.coroutines/CoroutineContext.Key<io.github.johnnycube.kubekmp.client/WatchOpenListener> // io.github.johnnycube.kubekmp.client/WatchOpenListener.Key|null[0]
 }
 
 final class io.github.johnnycube.kubekmp.client/WatchOptions { // io.github.johnnycube.kubekmp.client/WatchOptions|null[0]

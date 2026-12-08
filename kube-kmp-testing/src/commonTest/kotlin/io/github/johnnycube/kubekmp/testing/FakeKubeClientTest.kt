@@ -9,6 +9,7 @@ import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.Preconditions
 import io.github.johnnycube.kubekmp.client.RawGet
 import io.github.johnnycube.kubekmp.client.RawResponse
+import io.github.johnnycube.kubekmp.client.WatchOpenListener
 import io.github.johnnycube.kubekmp.client.informer.InformerOptions
 import io.github.johnnycube.kubekmp.client.informer.InformerSnapshot
 import io.github.johnnycube.kubekmp.client.informer.InformerState
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.random.Random
 import kotlin.test.Test
@@ -233,6 +235,23 @@ class FakeKubeClientTest {
         assertTrue((failure as KubeException.Api).isGone)
         assertFalse(watch.isActive)
     }
+
+    @Test
+    fun aWatchCallsTheOpenListenerUnlessItFails() = runTest {
+        val client = FakeKubeClient()
+        var opened = 0
+        val listener = WatchOpenListener { opened++ }
+        client.failNext(Verb.WATCH, KubeException.Api.fromResponse(500, null))
+        assertFailsWith<KubeException.Api> { withContext(listener) { client.watch(pods.inNamespace("shop")).toList() } }
+        assertEquals(0, opened)
+        val job = launch(listener) { client.watch(pods.inNamespace("shop")).collect { } }
+        val watch = client.awaitWatch()
+        runCurrent()
+        assertEquals(1, opened)
+        watch.close()
+        job.join()
+        assertEquals(1, opened)
+    }
 }
 
 class InformerOverFakeClientTest {
@@ -279,6 +298,9 @@ class InformerOverFakeClientTest {
         val second = client.awaitWatch()
         assertEquals("50", second.options.resourceVersion)
         assertEquals(1, client.calls.count { it.verb == Verb.LIST })
+        // The resumed watch is open: the data is current again before any event.
+        runCurrent()
+        assertEquals(InformerState.Synced, snapshots.last().state)
         job.cancel()
     }
 

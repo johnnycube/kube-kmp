@@ -22,6 +22,7 @@ import io.github.johnnycube.kubekmp.client.RequestSpec
 import io.github.johnnycube.kubekmp.client.ServerVersion
 import io.github.johnnycube.kubekmp.client.TableOptions
 import io.github.johnnycube.kubekmp.client.UpdateOptions
+import io.github.johnnycube.kubekmp.client.WatchOpenListener
 import io.github.johnnycube.kubekmp.client.WatchOptions
 import io.github.johnnycube.kubekmp.client.WriteOptions
 import io.github.johnnycube.kubekmp.client.logUnavailableReason
@@ -52,6 +53,7 @@ import io.github.johnnycube.kubekmp.stream.PortForwardOptions
 import io.github.johnnycube.kubekmp.stream.PortForwardSessions
 import io.github.johnnycube.kubekmp.transport.TransportLimits
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
@@ -410,7 +412,8 @@ public object FakeWriteErrors {
  * - [list] honours scope, `limit`, `continue` and equality label selectors (`a=b,c!=d`).
  * - [listTable] returns a table set with [setTable], else a synthesized table of the stored objects.
  * - Watches are flows the test controls: [awaitWatch] / [awaitTableWatch] return the next opened watch,
- *   whose [FakeWatch.send] delivers events.
+ *   whose [FakeWatch.send] delivers events. A watch is open, and a [WatchOpenListener] in the collector's context
+ *   is called, as soon as it is collected, unless [failNext] fails it.
  * - Logs: every [logs] call opens a [FakeLogStream]; [awaitLogStream] returns it, with the options the call sent.
  *   [setLogs] scripts canned lines, [failLogs] an error (see [FakeLogErrors]), per pod, container and `previous`.
  *   Canned lines honour `tailLines`, `sinceTime` and `timestamps`. Without follow, a scripted stream ends after its
@@ -941,6 +944,7 @@ public class FakeKubeClient(
         val watch = open()
         call(verb, path, watch.options) { }
         watches.update { it + watch }
+        currentCoroutineContext()[WatchOpenListener]?.onOpen?.invoke()
         try {
             for (item in watch.channel) {
                 when (item) {

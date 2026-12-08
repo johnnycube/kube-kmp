@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -66,6 +67,25 @@ class KtorStreamingTest {
         val request = api.seen.single()
         assertEquals("5", request.url.parameters["resourceVersion"])
         assertEquals("true", request.url.parameters["allowWatchBookmarks"])
+    }
+
+    @Test
+    fun theOpenListenerHearsOfAnAcceptedWatchBeforeItsFirstEventAndNeverOfARefusedOne() = runTest {
+        val body = WatchBody()
+        val api = MockApi(this).status(500, "InternalError").stream(body.channel)
+        val opened = ArrayList<Int>()
+        val events = ArrayList<WatchEvent<TableRow>>()
+        val listener = WatchOpenListener { opened.add(events.size) }
+        assertFailsWith<KubeException.Api> { withContext(listener) { api.client().watch(pods.inNamespace("shop")).toList() } }
+        assertTrue(opened.isEmpty())
+        val job = launch(listener) { api.client().watchTable(pods.inNamespace("shop")).collect { events += it.event } }
+        runCurrent()
+        assertEquals(listOf(0), opened)
+        body.line(event("ADDED", "a"))
+        body.end()
+        job.join()
+        assertEquals(listOf(0), opened)
+        assertEquals(1, events.size)
     }
 
     @Test

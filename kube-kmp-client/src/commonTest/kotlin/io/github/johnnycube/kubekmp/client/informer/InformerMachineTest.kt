@@ -236,6 +236,31 @@ class InformerMachineTest {
     }
 
     @Test
+    fun aResumedWatchIsSyncedWhenTheServerAcceptsItWithoutResettingTheBackoff() {
+        val m = machine()
+        m.start()
+        m.onListPage(page(pod("a", "5")))
+        assertFalse(m.onWatchOpened())
+        m.onFailure(transportLost, InformerMachine.Phase.WATCH)
+        assertTrue(m.onWatchOpened())
+        assertEquals(InformerState.Synced, m.state)
+        assertFalse(m.snapshot().isStale)
+        assertEquals(2.seconds, assertIs<InformerMachine.Command.Wait>(m.onFailure(transportLost, InformerMachine.Phase.WATCH)).delay)
+    }
+
+    @Test
+    fun anOpenedWatchListIsNotSyncedBeforeItsInitialEventsEnd() {
+        val m = machine(options.copy(useWatchList = true))
+        m.start()
+        assertFalse(m.onWatchOpened())
+        assertEquals(InformerState.Loading, m.state)
+        m.onWatchEvent(event(WatchEvent.Bookmark("3", initialEventsEnd = true)))
+        m.onFailure(KubeException.Api.fromWatchError(KubeStatus(code = 410)), InformerMachine.Phase.WATCH)
+        assertFalse(m.onWatchOpened())
+        assertIs<InformerState.Reconnecting>(m.state)
+    }
+
+    @Test
     fun backoffIsCapped() {
         val m = machine()
         m.start()

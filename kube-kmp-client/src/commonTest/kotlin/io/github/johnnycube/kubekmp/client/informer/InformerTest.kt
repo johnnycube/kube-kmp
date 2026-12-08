@@ -1,10 +1,14 @@
 package io.github.johnnycube.kubekmp.client.informer
 
 import io.github.johnnycube.kubekmp.client.ListOptions
+import io.github.johnnycube.kubekmp.client.MockApi
+import io.github.johnnycube.kubekmp.client.WatchBody
 import io.github.johnnycube.kubekmp.client.WatchOptions
+import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
+import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.core.WatchEvent
@@ -22,8 +26,10 @@ import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -107,6 +113,33 @@ class InformerTest {
         runCurrent()
         assertEquals(InformerState.Synced, snapshots.last().state)
         assertEquals(1, source.listCalls.size)
+        job.cancel()
+    }
+
+    @Test
+    fun aReopenedWatchIsSyncedBeforeItsFirstEvent() = runTest {
+        // A quiet collection on a server without bookmarks: after a lost connection the new watch may stay silent
+        // for minutes. Once the server accepted it, the data is current again.
+        val first = WatchBody()
+        val second = WatchBody()
+        val api = MockApi(this)
+            .json("""{"kind":"PodList","metadata":{"resourceVersion":"10"},"items":[]}""")
+            .stream(first.channel)
+            .stream(second.channel)
+        val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
+        val snapshots = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch { api.client().informer(pods.inNamespace("shop"), options, Random(1)).snapshots.collect { snapshots += it } }
+        runCurrent()
+        assertEquals(InformerState.Synced, snapshots.last().state)
+        first.channel.cancel(KubeException.Transport(TransportFailure.ConnectionLost))
+        runCurrent()
+        assertIs<InformerState.Reconnecting>(snapshots.last().state)
+        testScheduler.advanceTimeBy(1.seconds + 1.milliseconds)
+        runCurrent()
+        assertEquals(3, api.seen.size)
+        assertEquals("10", api.seen.last().url.parameters["resourceVersion"])
+        assertEquals(InformerState.Synced, snapshots.last().state)
+        assertFalse(snapshots.last().isStale)
         job.cancel()
     }
 

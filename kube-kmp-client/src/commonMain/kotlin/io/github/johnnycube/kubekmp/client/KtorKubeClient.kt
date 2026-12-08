@@ -169,6 +169,7 @@ public class KtorKubeClient(
     override fun watch(target: CollectionRef, options: WatchOptions): Flow<WatchEvent<KubeObject>> = flow {
         val spec = KubeRequests.watch(target, options)
         exchange(spec) { response ->
+            currentCoroutineContext()[WatchOpenListener]?.onOpen?.invoke()
             streamLines(response) { line ->
                 WatchEvents.eventOrThrow(WatchEvents.parseLine(line, limits.json))?.let { emitDownstream(it) }
             }
@@ -180,6 +181,7 @@ public class KtorKubeClient(
         exchange(spec) { response ->
             // One decoder per connection: it carries the columns of the first event forward.
             val decoder = TableWatchDecoder(slim = table.includeObject == IncludeObject.OBJECT, limits = limits.json)
+            currentCoroutineContext()[WatchOpenListener]?.onOpen?.invoke()
             streamLines(response) { line ->
                 for (event in decoder.decode(line)) emitDownstream(event)
             }

@@ -819,6 +819,15 @@ public final class io/github/johnnycube/kubekmp/client/UpdateOptions {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/johnnycube/kubekmp/client/WatchOpenListener : kotlin/coroutines/AbstractCoroutineContextElement {
+	public static final field Key Lio/github/johnnycube/kubekmp/client/WatchOpenListener$Key;
+	public fun <init> (Lkotlin/jvm/functions/Function1;)V
+	public final fun getOnOpen ()Lkotlin/jvm/functions/Function1;
+}
+
+public final class io/github/johnnycube/kubekmp/client/WatchOpenListener$Key : kotlin/coroutines/CoroutineContext$Key {
+}
+
 public final class io/github/johnnycube/kubekmp/client/WatchOptions {
 	public static final field Companion Lio/github/johnnycube/kubekmp/client/WatchOptions$Companion;
 	public fun <init> ()V
@@ -907,6 +916,7 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine 
 	public final fun onListPage (Lio/github/johnnycube/kubekmp/client/informer/InformerPage;)Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
 	public final fun onWatchClosed ()Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
 	public final fun onWatchEvent (Lio/github/johnnycube/kubekmp/client/informer/InformerEvent;)Z
+	public final fun onWatchOpened ()Z
 	public final fun snapshot ()Lio/github/johnnycube/kubekmp/client/informer/InformerSnapshot;
 	public final fun start ()Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
 }
