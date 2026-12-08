@@ -44,6 +44,9 @@ import kotlin.time.TimeSource
 private val configMaps = ResourceRef(GroupVersionResource("", "v1", "configmaps"), namespaced = true)
 private val namespaces = ResourceRef(GroupVersionResource("", "v1", "namespaces"), namespaced = false)
 
+/** The ConfigMap the API server's root CA publisher creates in every namespace. */
+private const val ROOT_CA_CONFIG_MAP = "kube-root-ca.crt"
+
 /**
  * The informer against a real API server while its connections are killed: the live half of the acceptance test
  * of M1-5, whose simulated half is `InformerConsistencyTest`. Runs only when `KUBEKMP_IT_KUBECONFIG` names a
@@ -173,7 +176,9 @@ class LiveInformerTest {
                                 latest
                             }
                             assertEquals(fresh, caughtUp?.first)
-                            assertEquals(live, fresh.keys)
+                            // The controller manager puts kube-root-ca.crt into every namespace; the informer
+                            // shows it like any other, the writer never made it.
+                            assertEquals(live, fresh.keys - ROOT_CA_CONFIG_MAP)
                             println("LiveInformerTest: ${proxy.killed} resets, ${fresh.size} objects, useWatchList=$useWatchList")
                         } finally {
                             collector.cancel()

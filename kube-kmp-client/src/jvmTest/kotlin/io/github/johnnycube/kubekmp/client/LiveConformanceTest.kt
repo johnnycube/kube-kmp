@@ -419,8 +419,18 @@ class LiveConformanceTest {
     @Test
     fun logErrorsAreTypedAndAnUnscheduledPodHasAnEmptyLog() = runBlocking<Unit> {
         val client = admin()
-        val web = samplePod(client, "shop", "app=web") { it.string("status", "phase") == "Running" }
-        val noPrevious = assertFailsWith<KubeException.Api> { client.logs(web, LogOptions(container = "nginx", previous = true)).toList() }
+        // A container that never restarted has no previous log. A pod of its own: the sample pods of a long-lived
+        // cluster restart with their node and then have one.
+        client.create(
+            pods.inNamespace(namespace),
+            obj(
+                """{"apiVersion":"v1","kind":"Pod","metadata":{"name":"steady"},"spec":{"terminationGracePeriodSeconds":0,
+                "containers":[{"name":"app","image":"$BUSYBOX","command":["sleep","3600"]}]}}""",
+            ),
+        )
+        val steady = pods.obj("steady", namespace)
+        eventually { client.get(steady).takeIf { it.string("status", "phase") == "Running" } }
+        val noPrevious = assertFailsWith<KubeException.Api> { client.logs(steady, LogOptions(container = "app", previous = true)).toList() }
         assertEquals(LogUnavailableReason.NO_PREVIOUS_CONTAINER, noPrevious.logUnavailableReason, noPrevious.toString())
 
         // The API server answers 204 for a pod without node, also with follow: an empty log that ends at once.
