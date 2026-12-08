@@ -5,12 +5,20 @@ import io.github.johnnycube.kubekmp.auth.oidc.CallbackResult
 import io.github.johnnycube.kubekmp.auth.oidc.PendingAuthorization
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.crypto.PlatformCrypto
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.ConnectException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -18,11 +26,14 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -242,13 +253,137 @@ class LoopbackRedirectReceiverTest {
     @Test
     fun cancellationClosesTheListenerAtOnce(): Unit = runBlocking {
         val receiver = receiver()
-        val result = await(receiver) { error("never called") }
-        assertFalse(refused(receiver.port))
-        withTimeout(5.seconds) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val result = scope.async { receiver.awaitCallback { error("never called") } }
+            // A refused request proves serve() runs and loops on accept(), so only the cancel path can close it.
+            assertEquals(404, status(get(receiver.port, "/other")))
+            assertFalse(refused(receiver.port))
             result.cancel()
-            result.join()
+            // Real-time bound: a regression fails here instead of blocking the test JVM.
+            assertNotNull(withTimeoutOrNull(5.seconds) { result.join() }, "awaitCallback did not finish after cancel")
+            assertTrue(result.isCancelled)
+            assertTrue(refused(receiver.port))
+        } finally {
+            receiver.close()
+            scope.cancel()
         }
-        assertTrue(result.isCancelled)
-        assertTrue(refused(receiver.port))
+    }
+
+    /**
+     * Cancel while the closer child has not been dispatched yet (its dispatcher is busy), with the accept loop running
+     * on an IO thread. Whether the closer's body ever runs must not matter: the socket must be closed.
+     */
+    @Test
+    fun cancellationBeforeTheCloserWasDispatchedStillClosesTheListener(): Unit = runBlocking {
+        val receiver = receiver()
+        val executor = Executors.newSingleThreadExecutor()
+        val release = CountDownLatch(1)
+        val scope = CoroutineScope(SupervisorJob() + executor.asCoroutineDispatcher())
+        try {
+            executor.execute { release.await() }
+            val job = scope.launch(start = CoroutineStart.UNDISPATCHED) { receiver.awaitCallback { error("never called") } }
+            // A refused request proves serve() runs and is looping on accept(); the closer is still queued behind the blocker.
+            assertEquals(404, status(get(receiver.port, "/other")))
+            job.cancel()
+            release.countDown()
+            val finished = withTimeoutOrNull(5.seconds) { job.join() } != null
+            assertTrue(finished, "awaitCallback did not finish after cancel: the listener was not closed")
+            assertTrue(refused(receiver.port))
+        } finally {
+            release.countDown()
+            receiver.close()
+            scope.cancel()
+            executor.shutdownNow()
+        }
+    }
+
+    /** The close happens on the cancelling thread: it does not wait for the caller's (here: blocked) dispatcher. */
+    @Test
+    fun cancellationClosesTheListenerWhileTheCallersDispatcherIsBlocked(): Unit = runBlocking {
+        val receiver = receiver()
+        val executor = Executors.newSingleThreadExecutor()
+        val release = CountDownLatch(1)
+        val scope = CoroutineScope(SupervisorJob() + executor.asCoroutineDispatcher())
+        try {
+            executor.execute { release.await() }
+            val job = scope.launch(start = CoroutineStart.UNDISPATCHED) { receiver.awaitCallback { error("never called") } }
+            assertEquals(404, status(get(receiver.port, "/other")))
+            job.cancel()
+            // The latch is still held: nothing queued on the dispatcher has run.
+            val deadline = System.nanoTime() + 5.seconds.inWholeNanoseconds
+            while (!refused(receiver.port) && System.nanoTime() < deadline) delay(10)
+            assertTrue(refused(receiver.port), "the listener stayed open while the dispatcher was blocked")
+        } finally {
+            release.countDown()
+            receiver.close()
+            scope.cancel()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun aCancelEndsTheReadOfASilentClientAtOnce(): Unit = runBlocking {
+        val receiver = receiver()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val job = scope.launch { receiver.awaitCallback { error("never called") } }
+            Socket(loopback, receiver.port).use { client ->
+                client.getOutputStream().apply {
+                    write("GET / HT".encodeToByteArray())
+                    flush()
+                }
+                delay(300)
+                job.cancel()
+                val finished = withTimeoutOrNull(1.seconds) { job.join() } != null
+                assertTrue(finished, "a connected silent client held the receiver after cancel")
+                assertTrue(refused(receiver.port))
+            }
+        } finally {
+            receiver.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aClientThatDripsBytesIsCutOffAtTheReadTimeoutInTotal(): Unit = runBlocking {
+        val receiver = receiver()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            scope.launch { receiver.awaitCallback { error("never called") } }
+            val elapsedMillis = withTimeout(LoopbackRedirectReceiver.READ_TIMEOUT + 8.seconds) {
+                withContext(Dispatchers.IO) {
+                    Socket(loopback, receiver.port).use { client ->
+                        val start = System.nanoTime()
+                        val out = client.getOutputStream()
+                        // One byte every 2 s never trips a per-read timeout of 10 s; the reader below sees the cut.
+                        val dripper = Thread {
+                            try {
+                                for (byte in "GET / HTTP/1.1\r\nHost: x".encodeToByteArray()) {
+                                    out.write(byte.toInt())
+                                    out.flush()
+                                    Thread.sleep(2000)
+                                }
+                            } catch (_: java.io.IOException) {
+                                // Cut off by the receiver.
+                            } catch (_: InterruptedException) {
+                                // Test over.
+                            }
+                        }.apply { isDaemon = true }
+                        dripper.start()
+                        client.soTimeout = 15_000
+                        while (client.getInputStream().read() >= 0) { /* drain the error page until the close */ }
+                        val elapsed = (System.nanoTime() - start) / 1_000_000
+                        dripper.interrupt()
+                        elapsed
+                    }
+                }
+            }
+            val limit = LoopbackRedirectReceiver.READ_TIMEOUT.inWholeMilliseconds
+            assertTrue(elapsedMillis in (limit - 500)..(limit + 3000), "cut off after $elapsedMillis ms, expected about $limit")
+        } finally {
+            receiver.close()
+            scope.cancel()
+        }
     }
 }

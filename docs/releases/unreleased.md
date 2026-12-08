@@ -17,3 +17,8 @@
   again the same way, but only when no answer had arrived. The CIO engine of plain http clusters never resent a
   request, and now has a test that says so. The Darwin engine on iOS is not covered: whether NSURLSession resends a
   write on a reused connection is not verified.
+- **A cancelled OIDC login no longer keeps its loopback port.** `LoopbackRedirectReceiver.awaitCallback` closed its
+  listener from a coroutine that never ran when the caller was cancelled before it was first dispatched; the blocking
+  `accept()` then waited forever and the port stayed bound. Cancellation and the timeout now close the listener, and
+  the connection being served, on the cancelling thread, whatever the caller's dispatcher. A client that sends its
+  request head a byte at a time is cut off after `READ_TIMEOUT` in total, not per read.

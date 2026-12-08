@@ -2,15 +2,14 @@ package io.github.johnnycube.kubekmp.auth.http
 
 import io.github.johnnycube.kubekmp.auth.oidc.CallbackResult
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
-import java.io.InputStream
 import java.net.BindException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -18,6 +17,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -72,9 +72,9 @@ public sealed interface LoopbackPort {
  *   before the code is used), answers with a static page that reflects nothing of the request, and closes.
  *   Other requests (another path or method, a foreign `Host`, malformed HTTP) get a static error and do not
  *   count; after the callback nothing more is accepted.
- * - Request heads are limited to [MAX_HEAD_BYTES] and must arrive within [READ_TIMEOUT]; the whole wait ends
- *   after the receiver's timeout (5 minutes by default) with [RedirectTimeoutException]. Cancellation closes the
- *   socket at once. Sockets are closed in `finally` (requirement 24).
+ * - Request heads are limited to [MAX_HEAD_BYTES] and must arrive within [READ_TIMEOUT] in total; the whole wait ends
+ *   after the receiver's timeout (5 minutes by default) with [RedirectTimeoutException]. Cancellation and the timeout close the
+ *   listener and the connection being served at once, on the cancelling thread. Sockets are closed in `finally` (requirement 24).
  *
  * Construct it with [bind] or through [factory].
  */
@@ -84,25 +84,23 @@ public class LoopbackRedirectReceiver private constructor(
 ) : RedirectReceiver {
     private val closed = AtomicBoolean(false)
     private val used = AtomicBoolean(false)
+    private val accepted = AtomicReference<Socket?>(null)
 
     /** The bound port. */
     public val port: Int get() = server.localPort
 
     override val redirectUri: String = "http://localhost:${server.localPort}"
 
+    @OptIn(InternalCoroutinesApi::class)
     override suspend fun awaitCallback(validate: (callbackUri: String) -> CallbackResult): CallbackResult {
         check(used.compareAndSet(false, true)) { "awaitCallback may be called once" }
         try {
             return withTimeoutOrNull(timeout) {
                 coroutineScope {
-                    // Blocking accept() does not react to interrupts; closing the socket does.
-                    val closer = launch {
-                        try {
-                            awaitCancellation()
-                        } finally {
-                            close()
-                        }
-                    }
+                    // Blocking accept() and reads do not react to interrupts; closing the sockets does. The handler runs
+                    // synchronously on the thread that cancels (or times out), as soon as the scope is cancelling, so
+                    // it needs no dispatcher and cannot be skipped by a coroutine that never started.
+                    val closer = currentCoroutineContext().job.invokeOnCompletion(onCancelling = true) { close() }
                     try {
                         runInterruptible(Dispatchers.IO) { serve(validate) }
                     } catch (e: IOException) {
@@ -110,7 +108,7 @@ public class LoopbackRedirectReceiver private constructor(
                         currentCoroutineContext().ensureActive()
                         throw e
                     } finally {
-                        closer.cancel()
+                        closer.dispose()
                     }
                 }
             } ?: throw RedirectTimeoutException(timeout)
@@ -126,6 +124,12 @@ public class LoopbackRedirectReceiver private constructor(
             } catch (_: IOException) {
                 // Closing a listener that is already gone has nothing left to release.
             }
+            // The connection being served, if any: ends a read that waits for a slow or silent client at once.
+            try {
+                accepted.get()?.close()
+            } catch (_: IOException) {
+                // Already gone.
+            }
         }
     }
 
@@ -140,7 +144,10 @@ public class LoopbackRedirectReceiver private constructor(
                 // The socket was closed by cancellation or timeout; the coroutine machinery reports which.
                 throw IOException("The redirect listener was closed", e)
             }
+            accepted.set(socket)
             socket.use { connection ->
+                // close() may have run between accept() and the set above and not seen this socket.
+                if (closed.get()) throw IOException("The redirect listener was closed")
                 handle(connection, validate)?.let { return it }
             }
         }
@@ -148,9 +155,8 @@ public class LoopbackRedirectReceiver private constructor(
 
     /** Answers one connection. Returns the callback result when this was the callback, null otherwise. */
     private fun handle(connection: Socket, validate: (String) -> CallbackResult): CallbackResult? {
-        connection.soTimeout = READ_TIMEOUT.inWholeMilliseconds.toInt()
         val head = try {
-            readHead(connection.getInputStream())
+            readHead(connection)
         } catch (_: IOException) {
             null
         }
@@ -211,9 +217,15 @@ public class LoopbackRedirectReceiver private constructor(
     }
 
     /** Reads the request line and headers, up to the empty line. Null when too long or not ASCII. */
-    private fun readHead(input: InputStream): String? {
+    private fun readHead(connection: Socket): String? {
+        val input = connection.getInputStream()
+        // One deadline for the whole head: a client that drips bytes does not hold the listener longer than that.
+        val deadline = System.nanoTime() + READ_TIMEOUT.inWholeNanoseconds
         val bytes = ArrayList<Byte>(512)
         while (bytes.size < MAX_HEAD_BYTES) {
+            val remainingMillis = (deadline - System.nanoTime()) / 1_000_000
+            if (remainingMillis <= 0) return null
+            connection.soTimeout = remainingMillis.toInt()
             val next = input.read()
             if (next < 0) return null
             if (next >= 0x80) return null
@@ -255,7 +267,7 @@ public class LoopbackRedirectReceiver private constructor(
         /** Longest request head accepted. */
         public const val MAX_HEAD_BYTES: Int = 8 * 1024
 
-        /** How long one connection may take to send its request head. */
+        /** How long one connection may take in total to send its request head. */
         public val READ_TIMEOUT: Duration = 10.seconds
 
         /** Default wait for the callback. */
