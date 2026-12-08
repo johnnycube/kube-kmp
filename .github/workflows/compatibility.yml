@@ -242,7 +242,7 @@ jobs:
         run: |
           ./gradlew --no-build-cache --continue --stacktrace \
             :kube-kmp-client:jvmTest --rerun --tests '*.LiveConformanceTest' --tests '*.LiveApplyTest' \
-            --tests '*.LiveExecTest' --tests '*.LivePortForwardTest' \
+            --tests '*.LiveExecTest' --tests '*.LivePortForwardTest' --tests '*.LiveInformerTest' \
             :kube-kmp-testing:jvmTest --rerun --tests '*.LiveWriteContractTest'
 
       # Fails unless every test class ran and every test passed: a skipped test, for example a log test without its
@@ -254,7 +254,7 @@ jobs:
         run: |
           python3 -B compatibility/results.py record --minor "$MINOR" --out "build/compatibility/$MINOR.json" \
             --expect LiveConformanceTest --expect LiveApplyTest --expect LiveExecTest --expect LivePortForwardTest \
-            --expect LiveWriteContractTest \
+            --expect LiveInformerTest --expect LiveWriteContractTest \
             --set "commit=$COMMIT" --set "kind=$KIND_VERSION" --set "nodeImage=$NODE_IMAGE" --set "server=$SERVER_VERSION" \
             kube-kmp-client/build/test-results/jvmTest kube-kmp-testing/build/test-results/jvmTest
 

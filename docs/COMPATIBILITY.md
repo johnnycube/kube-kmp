@@ -84,9 +84,8 @@ workflow `compatibility.yml` runs them against every supported minor, see "The t
 
 `.github/workflows/compatibility.yml` creates one throwaway kind cluster per minor of the table below, applies the
 sample workloads of `compatibility/samples.yaml` and runs the live suite against it: `LiveConformanceTest` (with the
-informer and the 410 test), `LiveApplyTest`, `LiveExecTest` and `LivePortForwardTest` in `kube-kmp-client`,
-`LiveWriteContractTest` in
-`kube-kmp-testing`.
+informer and the 410 test), `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest` and `LiveInformerTest` (the
+informer while its connections are reset) in `kube-kmp-client`, `LiveWriteContractTest` in `kube-kmp-testing`.
 `LiveDexLoginTest` is not part of it: it tests a login against Dex and says nothing about a Kubernetes version.
 
 It runs every Monday on `main`, on every push to `main` that changes the library, its build or the test setup, and by
@@ -161,7 +160,7 @@ compatibility/images.sh matrix-1-37-control-plane
 compatibility/samples.sh matrix-1-37-control-plane
 KUBEKMP_IT_KUBECONFIG=/tmp/matrix-1-37.yaml ./gradlew --no-build-cache \
   :kube-kmp-client:jvmTest --rerun --tests '*.LiveConformanceTest' --tests '*.LiveApplyTest' --tests '*.LiveExecTest' \
-  --tests '*.LivePortForwardTest' \
+  --tests '*.LivePortForwardTest' --tests '*.LiveInformerTest' \
   :kube-kmp-testing:jvmTest --rerun --tests '*.LiveWriteContractTest'
 kind delete cluster --name matrix-1-37
 ```
@@ -177,9 +176,9 @@ feature is on by default.
 | Table format (`as=Table;v=v1;g=meta.k8s.io`) | `listTable`, `watchTable` and the table informers, with `includeObject` | `meta.k8s.io/v1` Tables in 1.15; printer columns of `apiextensions.k8s.io/v1` CRDs in 1.16 | A server that answers with a plain list gets a synthesized table (`KubeTable.serverRendered` is false) |
 | Paging (`limit`, `continue`) | `list`, `listAll`, informers; an expired `continue` restarts the list | On by default in 1.9, stable in 1.29 (?) | No fallback |
 | `resourceVersionMatch` | List and watch options | 1.19 | Optional, off unless the caller sets it |
-| Watch bookmarks (`allowWatchBookmarks`) | Every informer watch asks for them | On by default in 1.16, stable in 1.17 | A server may send none; the informer works without them |
+| Watch bookmarks (`allowWatchBookmarks`) | Every informer watch asks for them | On by default in 1.16, stable in 1.17 | A server may send none; the informer works without them: a resumed watch counts as synced once the server accepted it, and a watch silent for 3 minutes is opened again |
 | WatchList (`sendInitialEvents`) | Informers only with `useWatchList = true`; off by default | On by default in 1.32 (?) | Falls back to list then watch when the server answers 400 or 422 |
-| `410 Gone` on an old resource version | Informers relist | Every version in the table | No fallback needed |
+| `410 Gone` on an old resource version | Informers relist: the first 410 since the last watch event at once, later ones after backoff | Every version in the table | No fallback needed |
 | Dry run (`dryRun=All`) | Write and delete options, in the query of every write; a delete names it in its body too | Stable in 1.18 | No fallback |
 | Field validation (`fieldValidation`) | Write options, optional | On by default in 1.25, stable in 1.27 | Optional, off unless the caller sets it |
 | Server-side apply (`application/apply-patch+yaml`, `fieldManager`, `force`) | `Patch.Apply`, `serverSideApply`, also through the `status` and `scale` subresources | Stable in 1.22 | No fallback |

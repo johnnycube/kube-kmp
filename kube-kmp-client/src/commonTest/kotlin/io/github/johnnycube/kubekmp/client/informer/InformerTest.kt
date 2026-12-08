@@ -14,6 +14,7 @@ import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.transport.Backoff
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -61,6 +62,8 @@ private class FakeSource : InformerSource<KubeObject> {
         }
     }
 }
+
+private const val FLOOD = 50_000
 
 class InformerTest {
     private val options = InformerOptions(
@@ -203,6 +206,41 @@ class InformerTest {
         advanceUntilIdle()
         assertTrue(seen.size <= 4, "got ${seen.size} snapshots")
         assertEquals(100, seen.last().items.size)
+        job.cancel()
+    }
+
+    @Test
+    fun aFloodOfEventsIsAppliedAsItComesWithoutABacklog() = runTest {
+        var produced = 0
+        val source = object : InformerSource<KubeObject> {
+            override suspend fun list(options: ListOptions) = InformerPage<KubeObject>(emptyList(), "1", null)
+
+            override fun watch(options: WatchOptions): Flow<InformerEvent<KubeObject>> = flow {
+                repeat(FLOOD) {
+                    emit(InformerEvent(WatchEvent.Modified(pod("p${it % 10}", "${it + 2}"))))
+                    produced = it + 1
+                }
+                awaitCancellation()
+            }
+        }
+        val gate = CompletableDeferred<Unit>()
+        val seen = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch {
+            Informer(source, KubeObjectIdentity, options, Random(1)).snapshots.collect {
+                seen += it
+                gate.await()
+            }
+        }
+        runCurrent()
+        // The collector is stuck on the first snapshot, and still the informer read the whole flood: nothing waits
+        // in a buffer, and the store holds one copy per object.
+        assertEquals(FLOOD, produced)
+        assertEquals(1, seen.size)
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue(seen.size <= 3, "got ${seen.size} snapshots")
+        assertEquals(10, seen.last().items.size)
+        assertEquals("${FLOOD + 1}", seen.last().resourceVersion)
         job.cancel()
     }
 

@@ -274,6 +274,7 @@ class InformerMachine<T>(identity: ItemIdentity<T>, options: InformerOptions, ra
     fun start(): Command // List | Watch | Wait | Stop
     fun onListPage(page: InformerPage<T>): Command
     fun onWatchEvent(event: InformerEvent<T>): Boolean
+    fun onWatchOpened(): Boolean // the server accepted the watch
     fun onWatchClosed(): Command
     fun onFailure(error: KubeException, phase: Phase): Command
     fun snapshot(): InformerSnapshot<T>
@@ -287,7 +288,35 @@ fun KubeClient.informer(target: CollectionRef, options: InformerOptions = Inform
 fun KubeClient.tableInformer(target: CollectionRef, options: InformerOptions = InformerOptions(), random: Random = Random.Default): Informer<TableRow>
 data class InformerSnapshot<T>(items, state, resourceVersion, columns, hasSynced, isStale)
 sealed interface InformerState { Loading; Synced; Reconnecting(attempt, cause); Forbidden; NotFound; Unauthenticated }
+class WatchOpenListener(onOpen: suspend () -> Unit) : CoroutineContext.Element // in the collector's context of a watch
 ```
+
+How the informer recovers. `InformerMachine`'s KDoc has the full rules; in short:
+
+- It lists in pages, then watches from the list's resource version with bookmarks and a random server timeout of 5
+  to 10 minutes. With `useWatchList` it starts with a WatchList instead and takes its version only from the
+  initial-events-end bookmark; a server that refuses the WatchList with 400 or 422 gets list then watch for the
+  informer's lifetime.
+- A lost connection, a watch idle timeout or a cut watch line: it watches again from the last event's or bookmark's
+  version after backoff, and keeps its data. The new watch counts as synced once the server accepted it, before the
+  first event, through `WatchOpenListener` (called by `KtorKubeClient` and `FakeKubeClient`).
+- 410 in a watch: a relist, at once the first time since the last event, with backoff after that. 410 on a continue
+  token restarts the list. 429 on a watch: the same watch again after the backoff or `Retry-After`, no relist. Other
+  API errors: a relist after backoff.
+- The backoff (1 to 30 seconds, 20 % jitter) resets only when a watch delivers an event or bookmark, so a server
+  that accepts every list and refuses every watch is not asked in a loop. 403 and 404 retry after a minute, jittered.
+- Events are applied in the order they arrive. Duplicates change nothing (same uid and resource version), and a
+  replay in order ends in the right state. The store does not compare resource versions, so an older event of an
+  object that arrives after a newer one would win; a server never sends that within one watch.
+- A slow collector gets the latest snapshot, never a backlog, and the store holds one copy per object, so a flood
+  of events costs no memory beyond the collection.
+
+`InformerConsistencyTest` is the acceptance test: 500 seeded scenarios against a simulated API server on virtual
+time, with writes between list pages, connections lost before an answer, in a stream and in the middle of a watch
+line, 410, 429 and 500 in and before watches, expired continue tokens, compactions, WatchList served or refused,
+bookmarks or none, duplicated and reordered replays, and two minutes in which every watch fails. Every snapshot
+shows the collection exactly as it was at its resource version, and in the end the store equals the server's.
+`LiveInformerTest` does the same against a real cluster through a proxy that resets the informer's connections.
 
 ### Stream
 
@@ -1152,7 +1181,8 @@ What the fake models:
   - `calls` records verb, path and options, and for writes the body and content type the real client sends;
   - `setRaw(path, response)` answers `getRaw`.
 - Watches are cold flows the test drives:
-  - `awaitWatch()` / `awaitTableWatch()` return the next one opened;
+  - `awaitWatch()` / `awaitTableWatch()` return the next one opened; a `WatchOpenListener` in the collector's
+    context is called when it opens, unless `failNext` failed it;
   - `send`, `sendError(status)`, `fail(error)` and `close()` control it;
   - `options` shows the resource version it was opened with.
 - Logs:
