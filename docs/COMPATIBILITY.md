@@ -24,6 +24,7 @@ the tested window, and nothing is promised for them. Below the floor the state i
 | 0.1.2 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
 | 0.1.3 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
 | 0.1.4 | best effort (expected down to the floor below) | expected (4) | expected (4) | expected (4) | expected (3, 4) |
+| 0.2.0 | best effort (expected down to the floor below) | expected (6) | expected (6) | expected (6) | expected (3, 5, 6) |
 | next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected (3, 5) |
 
 No cell is "tested": no results of a live run have been committed so far.
@@ -56,6 +57,17 @@ repository); the workflow warns when a newer one appears.
    `k3d-test` (`v1.37.3+k3s1`), and passed; not recorded as "tested" demands. It passed too against throwaway
    k3s clusters `v1.34.11+k3s1`, in the review and with its RBAC cases. It has not run on kind yet. The wording of
    the exec failures in the code ("seen on 1.37") comes from k3s.
+6. 0.2.0 holds the library code of commit c60616a; its release commit changes only the documentation.
+   `compatibility.yml` did not run for it, so there is no kind result. The live suite of the workflow
+   (`LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest`, `LiveWriteContractTest`) was run by hand on c60616a on
+   8 December 2026 against k3d clusters, each run recorded with `compatibility/results.py record`:
+   - 1.34: server `v1.34.11+k3s1`, image `rancher/k3s:v1.34.11-k3s1`, a throwaway cluster;
+   - 1.35: server `v1.35.5+k3s1`, image `rancher/k3s:v1.35.5-k3s1`, a throwaway cluster;
+   - 1.36: server `v1.36.7+k3s1`, image `rancher/k3s:v1.36.7-k3s1`, a throwaway cluster;
+   - 1.37: server `v1.37.3+k3s1`, image `rancher/k3s:v1.37.3-k3s1`, the throwaway cluster `k3d-test`.
+
+   45 of 45 passed per minor, run by hand on k3s, not kind. The result files are not committed, so the cells say
+   "expected", see "Plan", part 2.
 
 `ci.yml` sets neither `KUBEKMP_IT_KUBECONFIG` nor `KUBEKMP_IT_DEX_ISSUER`, so the build skips the live tests. The
 workflow `compatibility.yml` runs them against every supported minor, see "The test matrix".

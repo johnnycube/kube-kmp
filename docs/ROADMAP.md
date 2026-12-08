@@ -7,7 +7,7 @@ app's roadmap and tasks are kept with the app.
 
 | Item | State today | Open |
 | --- | --- | --- |
-| Exec and port-forward over WebSocket | Exec (M5-2): `KubeClient.exec` with a scoped `ExecSession` (output, input and its end, resize, exit code), `v5.channel.k8s.io` with a fallback to `v4.channel.k8s.io`, typed failures (`ExecFailureReason`), `FakeKubeClient` exec processes; `LiveExecTest` passed by hand against k3s 1.37 | Port-forward (M5-4, spike M0-7) on the same WebSocket layer (`FrameSocket`). Attach. `LiveExecTest` on GitHub against every minor |
+| Exec and port-forward over WebSocket | Exec (M5-2): `KubeClient.exec` with a scoped `ExecSession` (output, input and its end, resize, exit code), `v5.channel.k8s.io` with a fallback to `v4.channel.k8s.io`, typed failures (`ExecFailureReason`), `FakeKubeClient` exec processes. Released in 0.2.0; `LiveExecTest` passed by hand against k3s 1.34 to 1.37 for it | Port-forward (M5-4, spike M0-7) on the same WebSocket layer (`FrameSocket`). Attach. `LiveExecTest` on GitHub against every minor |
 | Server-side apply and dry run | `serverSideApply` and `Patch.Apply` with field manager and `force`, dry run on every write, field manager conflicts and validation errors as data (M1-6). `FakeKubeClient` models field managers; its write contract also runs against a real cluster, by hand | The API questions under "Open". The live tests against each supported minor come with the test matrix |
 | Informer loop with 410 recovery | `Informer`, its state machine and runner, unit-tested; the live test asks for a 410 | The acceptance test of M1-5: the store stays consistent through forced disconnects |
 | YAML | `kube-kmp-yaml` decodes and emits; `Kubeconfig.fromYaml` | Nothing known |
@@ -20,15 +20,17 @@ Decided by the owner on 7 December 2026:
 
 - The library is published to Maven Central with its 1.0, not earlier. Until then consumers use a composite
   (included) build.
-- The repository becomes public with 0.2.0, together with pock8s, after a history audit.
+- The repository becomes public with 0.2.0, together with pock8s, after a history audit. Since kube-kmp has its own
+  versions, its 0.2.0 was released privately on 8 December 2026, built into pock8s 0.1.5. Which kube-kmp version goes
+  public with pock8s 0.2.0 is the owner's decision, see "Open".
 
 ## Which pock8s version consumes what
 
 | pock8s | Needs from kube-kmp |
 | --- | --- |
-| 0.2 Finish the browser | Access reviews as dynamic objects, which work today; the three-role comparison of M1-7 is open. The app link redirect of the OIDC login (M2-4): built, `AppLinkRedirects` beside the loopback receiver; the caller chooses the redirect per login. Decided on 7 December 2026: the loopback redirect stays the default, and the app link is opt-in per cluster at `https://app.example.org/oidc/callback` |
+| 0.2 Finish the browser | Access reviews as dynamic objects, which work today; the three-role comparison of M1-7 is open. The app link redirect of the OIDC login (M2-4): released in 0.2.0, `AppLinkRedirects` beside the loopback receiver; the caller chooses the redirect per login. Decided on 7 December 2026: the loopback redirect stays the default, and the app link is opt-in per cluster at `https://app.example.org/oidc/callback` |
 | 0.3 Write safely | Server-side apply and dry run (M1-6). YAML decoding for the editor, which exists |
-| 0.4 Into the pod | The exec session (M5-2) and port-forward (M5-4) over WebSocket |
+| 0.4 Into the pod | The exec session (M5-2): released in 0.2.0, `KubeClient.exec` over WebSocket. Port-forward (M5-4) over WebSocket |
 | 0.5 CRDs with comfort | Nothing new known |
 | 0.6 More clusters, more signal | Nothing new known. To be checked with M7-4: a request through the API server's service proxy |
 | 0.7 Keep your setup | Nothing |
@@ -72,9 +74,10 @@ The reports go to `docs/reviews/`, beside the reviews of the first scaffold, whi
 
 ## Open
 
-- **Versions.** Today a pock8s release tags kube-kmp with the app's own version, so
-  the two move together. A kube-kmp 1.0 before pock8s 1.0 needs the library to have version numbers of its own, as
-  talos-kmp has for poctos, or "before" to mean "tagged first, on the same day". Not decided.
+- **Versions.** kube-kmp has its own version numbers, decided by the owner: pock8s names the kube-kmp tag it is built
+  with in `.github/kube-kmp-ref`, as poctos does with talos-kmp. Up to 0.1.4 the two had the same tags; pock8s 0.1.5
+  is built with kube-kmp 0.2.0. Which kube-kmp version goes public with pock8s 0.2.0 is the owner's decision; not
+  made yet.
 - **The test matrix:** built; open are the committed results and the generated table (`docs/COMPATIBILITY.md`,
   "Plan", part 2) and whether the gate before a tag becomes a release workflow.
 - **API questions from the review of server-side apply,** for the owner and the API review before 1.0. Not
