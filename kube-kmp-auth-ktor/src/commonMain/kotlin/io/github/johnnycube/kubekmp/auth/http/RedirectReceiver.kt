@@ -15,10 +15,14 @@ import kotlin.time.Duration
  * - The receiver is ready before [redirectUri] is read: a loopback listener is bound when the receiver exists, so
  *   the browser is never sent to a port another process holds.
  * - [awaitCallback] hands every callback that arrives at exactly [redirectUri] to `validate` and returns the first
- *   result that is not [CallbackProblem.STATE_MISMATCH]. `validate` is `PendingAuthorization.validateCallback`, so
- *   the state is checked before anyone sees the code. A callback with another state (a browser tab of an earlier
- *   login reloading its page, another app) is refused and does not end the login: it can never complete it, and
- *   ending the login for it made the user start again. Any callback after the result is refused.
+ *   result that proves the state, that is anything but [CallbackProblem.STATE_MISMATCH] and
+ *   [CallbackProblem.REDIRECT_MISMATCH]. `validate` is `PendingAuthorization.validateCallback`, so the state is
+ *   checked before anyone sees the code, and a callback without the one right `state` is a mismatch, however
+ *   malformed. A callback with another state (a browser tab of an earlier login reloading its page, another app) is
+ *   refused and does not end the login: it can never complete it, and ending the login for it would let anyone who
+ *   reaches the redirect cancel the user's login. Any callback after the result is refused.
+ * - `validate` may be called on the thread that hands the callback in (the app's main thread for an app link). It
+ *   is `PendingAuthorization.validateCallback`: quick, non-blocking and safe to call from any thread.
  * - [awaitCallback] throws [RedirectTimeoutException] after the receiver's timeout and honours cancellation.
  * - [close] releases everything and is idempotent. [awaitCallback] closes the receiver when it returns or fails.
  */
@@ -32,6 +36,13 @@ public interface RedirectReceiver : AutoCloseable {
     /** Stops listening. */
     override fun close()
 }
+
+/**
+ * True when this result answers the login it was checked for: the callback held the login's one `state`. A receiver
+ * ends the login only on such a result; everything else may come from anyone and leaves the login waiting.
+ */
+internal val CallbackResult.provesState: Boolean
+    get() = this !is CallbackResult.Rejected || (problem != CallbackProblem.STATE_MISMATCH && problem != CallbackProblem.REDIRECT_MISMATCH)
 
 /** Creates a ready [RedirectReceiver] for one login. Throws [RedirectPortUnavailableException] when it cannot listen. */
 public fun interface RedirectReceiverFactory {

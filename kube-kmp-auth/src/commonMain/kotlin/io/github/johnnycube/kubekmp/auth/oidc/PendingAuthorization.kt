@@ -42,6 +42,11 @@ public class PendingAuthorization private constructor(
      * Checks the redirect that answers this request. Single use: once a callback with the right state was
      * accepted or rejected for a later reason, every further call answers [CallbackProblem.ALREADY_USED].
      *
+     * The state comes first. Anyone who can reach the redirect can send a callback (another app on the device, a
+     * page that opens the app link), and a receiver ends the login on any answer but [CallbackProblem.STATE_MISMATCH].
+     * So nothing else is looked at, and nothing is refused for another reason, before the query holds exactly one
+     * `state` that matches; a query with no, two or an undecodable `state` is a mismatch, whatever else is wrong with it.
+     *
      * Set [issuerParameterRequired] when the provider's metadata advertises
      * `authorization_response_iss_parameter_supported`; the `iss` parameter is then mandatory. When present it is
      * always checked against [OidcIdentity.issuer], RFC 9207.
@@ -50,19 +55,23 @@ public class PendingAuthorization private constructor(
         val withoutFragment = callbackUri.substringBefore('#')
         if (withoutFragment.substringBefore('?') != redirectUri) return CallbackResult.Rejected(CallbackProblem.REDIRECT_MISMATCH)
         val query = withoutFragment.substringAfter('?', missingDelimiterValue = "")
+        val pairs = query.split('&').filter { it.isNotEmpty() }.map { pair ->
+            pair.substringBefore('=') to pair.substringAfter('=', missingDelimiterValue = "")
+        }
+
+        val receivedState = pairs.filter { (key, _) -> OidcText.formDecode(key) == "state" }
+            .singleOrNull()
+            ?.let { (_, value) -> OidcText.formDecode(value) }
+        if (receivedState == null || Secret(receivedState) != state) return CallbackResult.Rejected(CallbackProblem.STATE_MISMATCH)
+        if (!consumed.compareAndSet(expectedValue = false, newValue = true)) return CallbackResult.Rejected(CallbackProblem.ALREADY_USED)
+
         val parameters = LinkedHashMap<String, String>()
-        for (pair in query.split('&')) {
-            if (pair.isEmpty()) continue
-            val key = OidcText.formDecode(pair.substringBefore('=')) ?: return CallbackResult.Rejected(CallbackProblem.MALFORMED)
-            val value = OidcText.formDecode(pair.substringAfter('=', missingDelimiterValue = ""))
-                ?: return CallbackResult.Rejected(CallbackProblem.MALFORMED)
+        for ((rawKey, rawValue) in pairs) {
+            val key = OidcText.formDecode(rawKey) ?: return CallbackResult.Rejected(CallbackProblem.MALFORMED)
+            val value = OidcText.formDecode(rawValue) ?: return CallbackResult.Rejected(CallbackProblem.MALFORMED)
             // RFC 6749 section 3.1: parameters must not be included more than once.
             if (parameters.put(key, value) != null) return CallbackResult.Rejected(CallbackProblem.MALFORMED)
         }
-
-        val receivedState = parameters["state"]
-        if (receivedState == null || Secret(receivedState) != state) return CallbackResult.Rejected(CallbackProblem.STATE_MISMATCH)
-        if (!consumed.compareAndSet(expectedValue = false, newValue = true)) return CallbackResult.Rejected(CallbackProblem.ALREADY_USED)
         if (nowEpochSeconds - createdAtEpochSeconds > ttlSeconds || nowEpochSeconds < createdAtEpochSeconds - CLOCK_SLACK_SECONDS) {
             return CallbackResult.Rejected(CallbackProblem.EXPIRED)
         }
@@ -162,10 +171,13 @@ public enum class CallbackProblem {
     /** It arrived at another URI than the redirect URI of the request. */
     REDIRECT_MISMATCH,
 
-    /** Bad escapes, invalid UTF-8 or a repeated parameter. */
+    /** Bad escapes, invalid UTF-8 or a repeated parameter, in a callback whose one `state` matched. */
     MALFORMED,
 
-    /** `state` missing or different. Possibly a cross-site request forgery. */
+    /**
+     * `state` missing, repeated, undecodable or different, whatever else the callback holds. Possibly a cross-site
+     * request forgery. The only problem that leaves the request open.
+     */
     STATE_MISMATCH,
 
     /** This request was already answered. */

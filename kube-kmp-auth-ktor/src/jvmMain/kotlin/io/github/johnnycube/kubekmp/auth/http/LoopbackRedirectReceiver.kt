@@ -1,6 +1,5 @@
 package io.github.johnnycube.kubekmp.auth.http
 
-import io.github.johnnycube.kubekmp.auth.oidc.CallbackProblem
 import io.github.johnnycube.kubekmp.auth.oidc.CallbackResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -182,9 +181,10 @@ public class LoopbackRedirectReceiver private constructor(
         } else {
             respond(connection, 400, "Bad Request", FAILURE_PAGE)
         }
-        // Not this login's callback: a tab of an earlier login reloading its page, or another app. Its state cannot
-        // match, so it can never complete the login; ending the login for it would only make the user start again.
-        if (result == CallbackResult.Rejected(CallbackProblem.STATE_MISMATCH)) return null
+        // Not this login's callback: a tab of an earlier login reloading its page, or another program on the device. It
+        // does not hold the login's state, so it can never complete the login, and it must not end it either, however
+        // malformed: anyone who can reach the port could cancel the user's login.
+        if (!result.provesState) return null
         return result
     }
 

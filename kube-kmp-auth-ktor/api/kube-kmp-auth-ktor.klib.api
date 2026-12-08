@@ -146,8 +146,8 @@ final class io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects : io.github.
     final object Companion { // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion|null[0]
         final const val MAX_CALLBACK_LENGTH // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.MAX_CALLBACK_LENGTH|{}MAX_CALLBACK_LENGTH[0]
             final fun <get-MAX_CALLBACK_LENGTH>(): kotlin/Int // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.MAX_CALLBACK_LENGTH.<get-MAX_CALLBACK_LENGTH>|<get-MAX_CALLBACK_LENGTH>(){}[0]
-        final const val MAX_QUEUED // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.MAX_QUEUED|{}MAX_QUEUED[0]
-            final fun <get-MAX_QUEUED>(): kotlin/Int // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.MAX_QUEUED.<get-MAX_QUEUED>|<get-MAX_QUEUED>(){}[0]
+        final const val MAX_EARLY_CALLBACKS // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.MAX_EARLY_CALLBACKS|{}MAX_EARLY_CALLBACKS[0]
+            final fun <get-MAX_EARLY_CALLBACKS>(): kotlin/Int // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.MAX_EARLY_CALLBACKS.<get-MAX_EARLY_CALLBACKS>|<get-MAX_EARLY_CALLBACKS>(){}[0]
 
         final val DEFAULT_TIMEOUT // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.DEFAULT_TIMEOUT|{}DEFAULT_TIMEOUT[0]
             final fun <get-DEFAULT_TIMEOUT>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.auth.http/AppLinkRedirects.Companion.DEFAULT_TIMEOUT.<get-DEFAULT_TIMEOUT>|<get-DEFAULT_TIMEOUT>(){}[0]

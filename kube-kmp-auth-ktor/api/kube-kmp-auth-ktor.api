@@ -1,7 +1,7 @@
 public final class io/github/johnnycube/kubekmp/auth/http/AppLinkRedirects : io/github/johnnycube/kubekmp/auth/http/RedirectReceiverFactory {
 	public static final field Companion Lio/github/johnnycube/kubekmp/auth/http/AppLinkRedirects$Companion;
 	public static final field MAX_CALLBACK_LENGTH I
-	public static final field MAX_QUEUED I
+	public static final field MAX_EARLY_CALLBACKS I
 	public synthetic fun <init> (Ljava/lang/String;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ljava/lang/String;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun deliver (Ljava/lang/String;)Z

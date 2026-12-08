@@ -81,8 +81,9 @@ class AppLinkRedirectsTest {
         runCurrent()
         val authorization = setup.opened.single().await()
 
-        assertTrue(setup.redirects.deliver(callback("forged", code = "attacker-code")))
-        assertTrue(setup.redirects.deliver(callback(null, code = "attacker-code")))
+        // False: the app must not come to the front for it, which would close the browser tab the user signs in with.
+        assertFalse(setup.redirects.deliver(callback("forged", code = "attacker-code")))
+        assertFalse(setup.redirects.deliver(callback(null, code = "attacker-code")))
         runCurrent()
         assertTrue(login.isActive, "a callback of another login cannot complete this one, so it does not end it")
         assertEquals(listOf("GET"), setup.idp.seen.map { it.method })
@@ -91,6 +92,42 @@ class AppLinkRedirectsTest {
         assertTrue(setup.redirects.deliver(callback(authorization.parameters["state"])))
         assertIs<LoginResult.Success>(login.await())
         assertEquals("the-code", setup.idp.seen.last().form["code"])
+    }
+
+    /**
+     * Anyone can send the link with any query. Without the login's one `state` it must neither end the login nor count
+     * as taken, however malformed (security review of M2-4, findings 1 and 2).
+     */
+    @Test
+    fun aMalformedForgedCallbackDoesNotEndTheLoginAndIsNotTaken() = runTest {
+        val setup = setup()
+        val login = async { setup.login() }
+        runCurrent()
+        val authorization = setup.opened.single().await()
+        val state = authorization.parameters["state"]
+        for (query in listOf("a=1&a=2", "x=%ZZ", "code=a&code=b", "code=c&state=$state&state=$state", "code=c&state=%ZZ", "")) {
+            assertFalse(setup.redirects.deliver("$CALLBACK?$query"), query)
+            runCurrent()
+            assertTrue(login.isActive, query)
+        }
+        assertFalse(setup.redirects.deliver(CALLBACK))
+        assertEquals(listOf("GET"), setup.idp.seen.map { it.method })
+
+        setup.answerWithTokens { authorization }
+        assertTrue(setup.redirects.deliver(callback(state)))
+        assertIs<LoginResult.Success>(login.await())
+    }
+
+    /** With the right state the URL is the login's answer, also when it then fails a check: the app shows the failure. */
+    @Test
+    fun aCallbackWithTheRightStateThatFailsLaterIsTaken() = runTest {
+        val setup = setup()
+        val login = async { setup.login() }
+        runCurrent()
+        val state = setup.opened.single().await().parameters["state"]
+        assertTrue(setup.redirects.deliver("$CALLBACK?code=a&code=b&state=$state"))
+        assertEquals(LoginResult.CallbackRejected(CallbackProblem.MALFORMED), login.await())
+        assertEquals(listOf("GET"), setup.idp.seen.map { it.method })
     }
 
     @Test
@@ -112,7 +149,7 @@ class AppLinkRedirectsTest {
         val login = async { setup.login() }
         runCurrent()
         val state = setup.opened.single().await().parameters["state"]
-        setup.redirects.deliver(callback(state, extra = "&iss=https%3A%2F%2Fevil.example"))
+        assertTrue(setup.redirects.deliver(callback(state, extra = "&iss=https%3A%2F%2Fevil.example")))
         assertEquals(LoginResult.CallbackRejected(CallbackProblem.ISSUER_MISMATCH), login.await())
         assertEquals(listOf("GET"), setup.idp.seen.map { it.method })
         assertTrue(store.tokens.isEmpty())
@@ -200,7 +237,7 @@ class AppLinkRedirectsTest {
         assertTrue(firstUrl.parameters["state"] != secondUrl.parameters["state"])
 
         setup.answerWithTokens { secondUrl }
-        setup.redirects.deliver(callback(secondUrl.parameters["state"], code = "second-code"))
+        assertTrue(setup.redirects.deliver(callback(secondUrl.parameters["state"], code = "second-code")))
         assertIs<LoginResult.Success>(second.await())
         assertEquals("second-code", setup.idp.seen.last().form["code"])
         assertTrue(first.isActive, "the first login ignored the second one's callback")
@@ -211,12 +248,15 @@ class AppLinkRedirectsTest {
         assertEquals("first-code", setup.idp.seen.last().form["code"])
     }
 
+    /**
+     * Before a login waits it cannot check a URL, so it keeps a few (a provider that answers at once) and drops the
+     * rest; none counts as taken. Once it waits, it checks each URL at once and keeps none.
+     */
     @Test
     fun aFloodOfCallbacksIsBoundedPerLogin() = runTest {
         val redirects = AppLinkRedirects(CALLBACK)
         val receiver = redirects.open()
-        val accepted = (1..100).count { redirects.deliver(callback("forged-$it")) }
-        assertEquals(AppLinkRedirects.MAX_QUEUED, accepted)
+        assertEquals(0, (1..100).count { redirects.deliver(callback("forged-$it")) })
 
         val validated = ArrayList<String>()
         val waiting = async {
@@ -228,10 +268,24 @@ class AppLinkRedirectsTest {
             }
         }
         runCurrent()
-        assertEquals(AppLinkRedirects.MAX_QUEUED, validated.size)
+        assertEquals((1..AppLinkRedirects.MAX_EARLY_CALLBACKS).map { callback("forged-$it") }, validated)
+        assertEquals(0, (1..100).count { redirects.deliver(callback("late-$it")) })
+        assertEquals(AppLinkRedirects.MAX_EARLY_CALLBACKS + 100, validated.size, "checked at once, each")
         receiver.close()
         runCurrent()
         assertTrue(waiting.await().isFailure)
+    }
+
+    /** A provider that answers before the login waits (single sign-on) still completes it. */
+    @Test
+    fun anAnswerBeforeTheLoginWaitsIsCheckedOnceItDoes() = runTest {
+        val redirects = AppLinkRedirects(CALLBACK)
+        val receiver = redirects.open()
+        val answer = callback("right")
+        assertFalse(redirects.deliver(answer), "not checked yet")
+        val result = receiver.awaitCallback { if (it == answer) CallbackResult.Rejected(CallbackProblem.EXPIRED) else error(it) }
+        assertEquals(CallbackResult.Rejected(CallbackProblem.EXPIRED), result)
+        assertFalse(redirects.hasWaitingLogin)
     }
 
     @Test

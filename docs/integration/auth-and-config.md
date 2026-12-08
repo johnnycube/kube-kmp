@@ -143,7 +143,10 @@ Rules:
 2. Loopback redirect: bind before opening the browser and fail closed if the port cannot be bound. Hand every
    request on the redirect path to `validateCallback`; only `Success` leads to a code exchange. App link redirect:
    hand every URL the platform opens the app with to `AppLinkRedirects.deliver`, which passes only URLs at exactly
-   the redirect URI to the waiting logins' `validateCallback`; the same rule holds.
+   the redirect URI to the waiting logins' `validateCallback`; the same rule holds. `validateCallback` checks first
+   that the query holds exactly one `state` and that it matches; until then every callback, however malformed, is
+   `STATE_MISMATCH`, the one result that leaves the login waiting. So nobody who can reach the redirect can end a
+   login without its state.
 3. `ProviderError` with `login_required` or `interaction_required` after a silent re-authorization (`prompt=none`
    in `extraParameters`) means: show the interactive login. Other errors: show the sanitized `error` and stop.
 4. Any `Rejected` or a non-null `validateIdToken` result: discard the response, show a generic login failure.
@@ -226,7 +229,7 @@ class AppLinkRedirects(redirectUri: String, timeout: Duration = 5.minutes) : Red
     val redirectUri: String
     val hasWaitingLogin: Boolean
     fun deliver(callbackUri: String): Boolean
-    companion object { DEFAULT_TIMEOUT = 5.minutes; MAX_CALLBACK_LENGTH = 8192; MAX_QUEUED = 8 }
+    companion object { DEFAULT_TIMEOUT = 5.minutes; MAX_CALLBACK_LENGTH = 8192; MAX_EARLY_CALLBACKS = 8 }
 }
 
 class OidcLoginFlow(http: KtorOidcClient, registry: OidcSessionRegistry, random: SecureRandomBytes, sha256: Sha256, clock: EpochClock) {
@@ -269,7 +272,8 @@ accepts any loopback port, as RFC 8252 requires and Dex does for public clients.
 The listener binds `127.0.0.1` only, before the browser opens, and fails closed with
 `RedirectPortUnavailableException` when no candidate port is free. It accepts exactly one `GET /` with a
 `Host` of `localhost:<port>` or `127.0.0.1:<port>`, passes it to `PendingAuthorization.validateCallback` (state
-before code), answers with a static page that reflects no input (`no-store`, `no-referrer`, CSP `default-src
+before code; a request without the login's one `state` does not end the login, however malformed), answers with a
+static page that reflects no input (`no-store`, `no-referrer`, CSP `default-src
 'none'`) and closes. Other paths, methods, hosts and malformed heads get a static error and do not count. Heads
 are limited to 8 KiB and 10 s per connection; the whole wait to 5 minutes (`RedirectTimeoutException`);
 cancellation closes the socket at once.
@@ -285,10 +289,13 @@ without user info, query or fragment; the provider must list it as an allowed re
 One instance serves the process. `open()` is the receiver factory of a login; the platform's link handler calls
 `deliver(callbackUri)` with the URL it was opened with. That URL is untrusted: on Android any app can start the
 exported activity with any URL. `deliver` refuses at once a URL over 8 KiB, with characters outside printable ASCII,
-or at another scheme, host, port or path than the redirect URI; it hands every other URL to each waiting login,
-whose `validateCallback` checks state, single use, expiry and `iss` exactly as for loopback. A URL with another
-state does not end a login, so overlapping logins each take their own callback. Without a waiting login a URL is
-dropped (`deliver` answers false); each login queues at most 8 URLs and drops the rest. The wait ends after 5
+or at another scheme, host, port or path than the redirect URI. Each waiting login checks every other URL at once,
+on the caller's thread, with its `validateCallback`: state first, then single use, expiry and `iss`, exactly as for
+loopback. Only a URL with the login's one `state` ends that login, as success or failure; a URL without it, however
+malformed, leaves every login waiting, so overlapping logins each take their own callback. `deliver` answers true
+only when a login took the URL as its answer, so the app can act on true (come to the front, which closes the
+browser tab) without a forged URL changing anything the user sees. Without a waiting login a URL is dropped. A
+login keeps at most 8 URLs that arrive before it waits for its callback, and none after. The wait ends after 5
 minutes (`RedirectTimeoutException`) or on cancellation, and the login's receiver is gone with it.
 
 ### HTTP rules
@@ -363,7 +370,7 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
    The app link redirect: one `AppLinkRedirects` per process, passed as `receivers`, and an exported activity with
    an `android:autoVerify="true"` intent filter for exactly the redirect URI's scheme, host and path that calls
    `deliver(intent.data.toString())` and finishes. Treat the intent as untrusted; `deliver` checks everything the
-   login needs. Publish `/.well-known/assetlinks.json` on the domain with the package name and the SHA-256 of every
+   login needs. Bring the app to the front only when `deliver` answers true. Publish `/.well-known/assetlinks.json` on the domain with the package name and the SHA-256 of every
    certificate the app is signed with. `beforeExchange` applies as for loopback.
 
 5. Results:
@@ -400,13 +407,14 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
   `OidcLoginFlowTest` (whole flow with a fake provider and a fake browser: success, forged state, provider error,
   nonce mismatch, missing ID token, refused code, the exchange waiting for `beforeExchange`, a failing
   `beforeExchange`, a cancel during it, also one it swallows), `AppLinkRedirectsTest` (the whole flow through the app
-  link with a fake provider: the https redirect URI in the request and the exchange, forged and missing state that
-  neither end nor complete the login, a wrong or missing `iss`, URLs at another scheme, host, port or path, too long
-  or not ASCII, no waiting login, replay after the login, cancellation, overlapping logins, the queue bound, the
-  redirect URI's form).
+  link with a fake provider: the https redirect URI in the request and the exchange, forged, missing, repeated and
+  malformed state and queries that neither end nor complete the login and are not taken, a wrong or missing `iss`,
+  URLs at another scheme, host, port or path, too long or not ASCII, no waiting login, replay after the login,
+  cancellation, overlapping logins, an answer before the login waits, the bound on early URLs, the redirect URI's
+  form).
 - `jvmTest`: `LoopbackRedirectReceiverTest` on real sockets (redirect URI form, loopback only, callback page,
-  forged state, wrong path, method, absolute target, oversized head, Host header, taken and wildcard-held ports,
-  fallback port, timeout, cancellation), `LoopbackLoginFlowTest` (fake provider, real loopback, simulated browser).
+  forged state, malformed queries without the one right state, wrong path, method, absolute target, oversized head,
+  Host header, taken and wildcard-held ports, fallback port, timeout, cancellation), `LoopbackLoginFlowTest` (fake provider, real loopback, simulated browser).
 - Live: `LiveDexLoginTest`, gated by `KUBEKMP_IT_DEX_ISSUER`; see `kube-kmp-auth-ktor/dex/README.md`.
 
 ## Kubeconfig import

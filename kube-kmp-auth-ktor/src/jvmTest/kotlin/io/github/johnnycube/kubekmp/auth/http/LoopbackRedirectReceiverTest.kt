@@ -152,6 +152,24 @@ class LoopbackRedirectReceiverTest {
         assertIs<CallbackResult.Success>(result.await())
     }
 
+    /**
+     * A malformed query, or one that names the right state twice, does not prove the state and must not end the login:
+     * any program on the device can send it to the port (security review of M2-4, finding 1).
+     */
+    @Test
+    fun aMalformedCallbackWithoutTheOneRightStateDoesNotEndTheLogin(): Unit = runBlocking {
+        val receiver = receiver()
+        val pending = pending(receiver)
+        val state = pending.state.reveal()
+        val result = await(receiver, pending.validator())
+        for (query in listOf("a=1&a=2", "x=%ZZ", "code=c&state=$state&state=$state", "code=c&state=%ZZ")) {
+            assertEquals(400, status(get(receiver.port, "/?$query")), query)
+            assertFalse(result.isCompleted, query)
+        }
+        assertEquals(200, status(get(receiver.port, "/?code=c&state=$state")))
+        assertIs<CallbackResult.Success>(result.await())
+    }
+
     @Test
     fun otherPathsMethodsAndMalformedRequestsAreRefusedAndDoNotCount(): Unit = runBlocking {
         val receiver = receiver()

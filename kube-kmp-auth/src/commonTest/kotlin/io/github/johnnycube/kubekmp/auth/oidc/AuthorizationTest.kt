@@ -186,10 +186,42 @@ class PendingAuthorizationTest {
             CallbackResult.Rejected(CallbackProblem.MALFORMED),
             pending.validateCallback("$redirect?code=a&code=b&state=$state", created),
         )
+        // Its state was right, so it was this request's answer: used up.
+        assertEquals(
+            CallbackResult.Rejected(CallbackProblem.ALREADY_USED),
+            pending.validateCallback("$redirect?code=c&state=$state", created),
+        )
+        val other = pending()
         assertEquals(
             CallbackResult.Rejected(CallbackProblem.MALFORMED),
-            pending.validateCallback("$redirect?code=%zz&state=$state", created),
+            other.validateCallback("$redirect?code=%zz&state=${other.state.reveal()}", created),
         )
+    }
+
+    /**
+     * Anyone who can reach the redirect (any app, on Android) can send a callback. Only one that proves the state may
+     * end the request, so a malformed or repeated query without it looks exactly like a wrong state (security review of
+     * M2-4, finding 1).
+     */
+    @Test
+    fun aMalformedCallbackWithoutTheOneRightStateDoesNotUseUpTheRequest() {
+        val pending = pending()
+        val state = pending.state.reveal()
+        for (query in listOf(
+            "a=1&a=2",
+            "x=%ZZ",
+            "%ZZ=1",
+            "code=a&code=b",
+            "code=c&state=$state&state=$state",
+            "code=c&state=forged&state=$state",
+            "code=c&state=%ZZ",
+            "code=c&state=$state%",
+            "code=c&st%ZZate=$state",
+        )) {
+            val result = pending.validateCallback("$redirect?$query", created)
+            assertEquals(CallbackResult.Rejected(CallbackProblem.STATE_MISMATCH), result, query)
+        }
+        assertIs<CallbackResult.Success>(pending.validateCallback(pending.callback("code" to "c", "state" to state), created))
     }
 
     @Test
