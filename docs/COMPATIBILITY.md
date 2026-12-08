@@ -25,7 +25,7 @@ the tested window, and nothing is promised for them. Below the floor the state i
 | 0.1.3 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
 | 0.1.4 | best effort (expected down to the floor below) | expected (4) | expected (4) | expected (4) | expected (3, 4) |
 | 0.2.0 | best effort (expected down to the floor below) | expected (6) | expected (6) | expected (6) | expected (3, 5, 6) |
-| next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected (3, 5) |
+| next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected (3, 5, 7) |
 
 No cell is "tested": no results of a live run have been committed so far.
 
@@ -68,6 +68,11 @@ repository); the workflow warns when a newer one appears.
 
    45 of 45 passed per minor, run by hand on k3s, not kind. The result files are not committed, so the cells say
    "expected", see "Plan", part 2.
+7. `LivePortForwardTest` was run by hand on 8 December 2026 while port-forward was written, against the throwaway
+   k3d cluster `k3d-test` (`v1.37.3+k3s1`), and passed; not recorded as "tested" demands. The protocol, the
+   wording of the failures and the RBAC verbs were measured there first with a WebSocket client of its own. It has
+   not run against 1.34, 1.35, 1.36 or on kind yet. The wording of the port-forward failures in the code ("seen on
+   1.37") comes from k3s with containerd.
 
 `ci.yml` sets neither `KUBEKMP_IT_KUBECONFIG` nor `KUBEKMP_IT_DEX_ISSUER`, so the build skips the live tests. The
 workflow `compatibility.yml` runs them against every supported minor, see "The test matrix".
@@ -76,7 +81,8 @@ workflow `compatibility.yml` runs them against every supported minor, see "The t
 
 `.github/workflows/compatibility.yml` creates one throwaway kind cluster per minor of the table below, applies the
 sample workloads of `compatibility/samples.yaml` and runs the live suite against it: `LiveConformanceTest` (with the
-informer and the 410 test), `LiveApplyTest` and `LiveExecTest` in `kube-kmp-client`, `LiveWriteContractTest` in
+informer and the 410 test), `LiveApplyTest`, `LiveExecTest` and `LivePortForwardTest` in `kube-kmp-client`,
+`LiveWriteContractTest` in
 `kube-kmp-testing`.
 `LiveDexLoginTest` is not part of it: it tests a login against Dex and says nothing about a Kubernetes version.
 
@@ -152,6 +158,7 @@ compatibility/images.sh matrix-1-37-control-plane
 compatibility/samples.sh matrix-1-37-control-plane
 KUBEKMP_IT_KUBECONFIG=/tmp/matrix-1-37.yaml ./gradlew --no-build-cache \
   :kube-kmp-client:jvmTest --rerun --tests '*.LiveConformanceTest' --tests '*.LiveApplyTest' --tests '*.LiveExecTest' \
+  --tests '*.LivePortForwardTest' \
   :kube-kmp-testing:jvmTest --rerun --tests '*.LiveWriteContractTest'
 kind delete cluster --name matrix-1-37
 ```
@@ -181,15 +188,25 @@ feature is on by default.
 | Wording and form of the kubelet's log error | An answer that is nothing but `unable to retrieve container logs for <runtime>://<hex id>`, without timestamp and line break, fails `logs` with `LOG_NOT_RETRIEVABLE` | The kubelet code that writes it is the same in 1.34.11, 1.35.8, 1.36.4 and 1.37.0; seen on kind 1.34 and 1.37 and k3s 1.37 | Another wording arrives as a last line without timestamp, as every other kubelet error after the answer started does |
 | Exec over WebSocket, `v5.channel.k8s.io` | `KubeClient.exec` offers `v5.channel.k8s.io` and `v4.channel.k8s.io` and takes what the server picks; attach is not built yet | Answered by default from 1.30 (?); kubectl uses it by default since 1.31 | `v4.channel.k8s.io`, without the half-close of input (`closeStdin` answers false) |
 | `get` and `create` on `pods/exec` for a WebSocket exec | The RBAC a user needs; a 403 is `ExecFailureReason.FORBIDDEN` | `get` alone before 1.35; from 1.35 `get` and `create` (`AuthorizePodWebsocketUpgradeCreatePermission`, beta and on by default). Measured with curl on k3s 1.34.11 (`get` alone works, `create` alone is 403 "cannot get") and 1.37 (both needed) | A role with `get` only fails with 403 from 1.35 |
-| Port-forward over WebSocket | Not built yet | On by default in 1.31 (?) | To be decided with the implementation |
+| Port-forward over WebSocket, `v4.channel.k8s.io` | `KubeClient.portForward` and `forwardLocalPort` offer `v4.channel.k8s.io` alone, one WebSocket per connection. The API server passes that subprotocol through to the kubelet, which speaks port-forward over it (port frames first, a data and an error channel per port) | The kubelet's WebSocket port-forward is old (it predates the window by years (?)); measured on k3s 1.37.3. From 1.30 (`PortForwardWebsockets`, on by default from 1.31) the API server also accepts `SPDY/3.1+portforward.k8s.io`, SPDY tunnelled in WebSocket messages, which kubectl uses; it still passes every other subprotocol to the kubelet | No fallback. A server or proxy that refuses it fails with `PROTOCOL_NOT_SUPPORTED` |
+| `get` and `create` on `pods/portforward` for a WebSocket port-forward | The RBAC a user needs; a 403 is `PortForwardFailureReason.FORBIDDEN` | As for exec: `get` alone before 1.35 (?), `get` and `create` from 1.35 (`AuthorizePodWebsocketUpgradeCreatePermission`). Measured on k3s 1.37.3: `get` alone is 403 `pods "p" is forbidden: `, `create` alone 403 "cannot get", both work. Not measured on 1.34 yet | A role with `create` only, which was enough for kubectl's SPDY port-forward, fails with 403 |
 
 **The floor.** Nothing the released versions call is newer than Kubernetes 1.28 without a fallback: the newest such
 feature is `SelfSubjectReview`, which pock8s uses through the library. The library's own calls reach further back,
 to server-side apply in 1.22. So "expected down to the floor" means down to 1.28 for a consumer that does what
 pock8s does. This is derived from the table, not tested (?).
 
-Exec over WebSocket will not move the floor, because it falls back to `v4.channel.k8s.io`. Whether port-forward
-over WebSocket moves it is decided with its implementation.
+Exec over WebSocket will not move the floor, because it falls back to `v4.channel.k8s.io`. Port-forward does not move
+it either, as far as known: it uses only `v4.channel.k8s.io`, which the API server passes through to the kubelet,
+not the SPDY tunnel of 1.30 (?).
+
+**Why port-forward does not speak SPDY.** kubectl sends port-forward as SPDY/3.1 tunnelled in WebSocket messages
+(`SPDY/3.1+portforward.k8s.io`), so one WebSocket carries many connections as SPDY streams. SPDY/3.1 compresses its
+headers with zlib and a fixed dictionary, which has no common Kotlin implementation on every target, and needs stream
+and flow control windows on top: a large piece of protocol code for one feature. `v4.channel.k8s.io` works on every
+server of the window and gives each connection its own WebSocket, which costs a TLS handshake per connection and
+nothing else an app notices. If a server ever stops passing `v4.channel.k8s.io` to the kubelet, the SPDY tunnel is
+the way back, behind the same `PortForwardConnection`.
 
 Not a question of the Kubernetes version: TLS trust, client certificates, bearer tokens and OIDC. They depend on how
 the cluster is set up, and `docs/integration/` describes them.

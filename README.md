@@ -23,16 +23,18 @@ makes `logs` always ask the server for timestamps and fail with `LOG_NOT_RETRIEV
 retrieve container logs" used to arrive as a line, for example the previous log of a crash-looping container;
 `limitBytes` counts the timestamps. It adds the app link redirect of the OIDC login (`AppLinkRedirects`) beside the
 loopback receiver, ends a login only on a callback that carries its state, and adds exec over WebSocket
-(`KubeClient.exec`). The API is not stable yet: it may change in any 0.x release, and `api/` in each module records
-it. Any 0.x release may add entries to an enum such as `LogUnavailableReason`, so a `when` over one keeps an `else`
-branch. Not published to a Maven repository; consume it as an included build.
+(`KubeClient.exec`). `main` adds port-forward over WebSocket (`KubeClient.portForward`, and `forwardLocalPort` for a
+local port on loopback, JVM and Android), not released yet. The API is not stable yet: it may change in any 0.x
+release, and `api/` in each module records it. Any 0.x release may add entries to an enum such as
+`LogUnavailableReason`, so a `when` over one keeps an `else` branch. Not published to a Maven repository; consume it
+as an included build.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
-`KtorKubeClient` with discovery, informers, pod log streaming, exec over WebSocket (terminal, resize, exit code)
-and all write paths (create, update, the patch types, server-side apply, delete with its options, each with dry
-run), the exec and attach channel codec, OIDC session logic and the
-OIDC HTTP client and login flow, kubeconfig parsing and mapping, safe YAML, platform crypto, and a fake client
-for consumers' tests.
+`KtorKubeClient` with discovery, informers, pod log streaming, exec over WebSocket (terminal, resize, exit code),
+port-forward over WebSocket with a loopback listener, and all write paths (create, update, the patch types,
+server-side apply, delete with its options, each with dry run), the exec and attach channel codec, OIDC session logic
+and the OIDC HTTP client and login flow, kubeconfig parsing and mapping, safe YAML, platform crypto, and a fake
+client for consumers' tests.
 
 What is tested, and where:
 
@@ -41,13 +43,14 @@ What is tested, and where:
 - iOS: every module compiles for both iOS targets in CI on Linux. The common tests have not run on the iOS
   simulator yet, so the iOS crypto actuals are untested.
 - Not run anywhere yet: the Darwin HTTP engine (compiled, never exercised against a server).
-- Live tests: `LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest` and `LiveWriteContractTest`, the write
-  contract of the fake client run against a real API server, need a real cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`)
-  and `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). They are skipped unless their variables are
-  set, so the build skips them. The workflow `compatibility.yml` runs the first four against a kind cluster of each
-  of the four newest Kubernetes minors, weekly and on changes to `main`.
+- Live tests: `LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest` and
+  `LiveWriteContractTest`, the write contract of the fake client run against a real API server, need a real
+  cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`) and `LiveDexLoginTest` a Dex container
+  (`kube-kmp-auth-ktor/dex`). They are skipped unless their variables are set, so the build skips them. The workflow
+  `compatibility.yml` runs the first five against a kind cluster of each of the four newest Kubernetes minors, weekly
+  and on changes to `main`.
 
-Not there yet: attach and port-forward, cloud provider logins, typed models.
+Not there yet: attach, a local port-forward listener on iOS, cloud provider logins, typed models.
 
 What 1.0 needs is in [docs/ROADMAP.md](docs/ROADMAP.md). Which Kubernetes versions each release was tested against,
 and where to see the latest run of the test matrix, is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).

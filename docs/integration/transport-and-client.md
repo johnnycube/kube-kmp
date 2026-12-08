@@ -16,8 +16,8 @@ implementation has to do.
 Status:
 - `KtorKubeClient`, `KubeClients` and the engine factories exist; see "Building a client". The OkHttp engine is
   tested against a local TLS server, the Darwin engine compiles for iOS but has not run yet.
-- Exec runs over WebSocket (`KubeClient.exec`, see "Exec" below). Attach and port-forward belong to a later phase;
-  port-forward reuses the same WebSocket layer.
+- Exec runs over WebSocket (`KubeClient.exec`, see "Exec" below), and so does port-forward (`KubeClient.portForward`
+  and the local listener `forwardLocalPort`, see "Port-forward" below). Attach belongs to a later phase.
 
 ## Module layout
 
@@ -26,7 +26,7 @@ Status:
 | `kube-kmp-core` | serialization | `KubeObject`, `ResourcePaths` and its scope types, `KubeException`, `KubeStatus`, watch and Table parsing, `KubeLimits` / `JsonLimits`, `ServerOrigin` / `WebUrl` (from the auth/config branch), `@InternalKubeKmpApi` |
 | `kube-kmp-transport` | core, coroutines; engines: Ktor, OkHttp, CIO, Darwin, crypto | `CredentialSource` and the 401 contract, `ServerEndpoint`, `TlsTrust` / `ClientIdentity` / `TlsConfig`, `CaPinning`, timeouts, retry, limits, `EngineFactory` / `EnginePool`, header redaction, `EngineErrors`. `commonMain` has no crypto and no Ktor; the engine factories in `jvmMain` / `iosMain` do |
 | `kube-kmp-client` | core, transport (api), stream (api), Ktor core | `KubeClient`, `KtorKubeClient`, `KubeClients`, `KubeEngines`, per-verb options, request building and response decoding, discovery and its cache, informer |
-| `kube-kmp-stream` | core, transport (api) | Channel protocol negotiation and codec for exec, attach and port-forward; the exec session over the `FrameSocket` port |
+| `kube-kmp-stream` | core, transport (api) | Channel protocol negotiation and codec for exec and attach; the exec session and the port-forward connection over the `FrameSocket` port |
 | `kube-kmp-testing` | client | `FakeKubeClient` for consumers' tests |
 
 Plumbing marked `@InternalKubeKmpApi` includes the JSON helpers, `KubeRequests` / `KubeResponses`,
@@ -333,6 +333,30 @@ suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecS
 class ExecResult(val exit: ExecExit, val stdout: ByteArray, val stderr: ByteArray, val truncated: Boolean)
 suspend fun KubeClient.execAndCollect(pod: ObjectRef, options: ExecOptions, input: ByteArray? = null, maxOutputBytes: Int = 1 MiB): ExecResult
 
+// port-forward, kube-kmp-stream
+data class PortForwardOptions(val port: Int, val maxBufferedBytes: Int = 4 MiB) // one port per connection
+interface PortForwardConnection {
+    val port: Int
+    suspend fun read(): ByteArray?          // null once the pod's side closed; throws the failure
+    suspend fun write(data: ByteArray)      // frames of 32 KiB at most
+}
+enum class PortForwardFailureReason {
+    FORBIDDEN, POD_NOT_FOUND, POD_NOT_RUNNING, PORT_NOT_LISTENING, PROTOCOL_NOT_SUPPORTED, CONNECTION_LOST,
+}
+val KubeException.portForwardFailureReason: PortForwardFailureReason?
+
+// kube-kmp-client: a member of KubeClient, and the local listener (commonMain types, jvmMain entry point)
+suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R
+enum class LoopbackAddress(val literal: String) { IPV4, IPV6 }   // 127.0.0.1, ::1; nothing else
+data class LocalPortForwardOptions(
+    val podPort: Int, val localPort: Int = 0, val address: LoopbackAddress = IPV4,
+    val maxConnections: Int = 16, val inputEndGrace: Duration = 10.seconds, val maxBufferedBytes: Int = 4 MiB,
+)
+interface LocalPortForward { val pod; val podPort; val address; val localPort; val state: StateFlow<LocalPortForwardState> }
+data class LocalPortForwardState(val activeConnections: Int, val acceptedConnections: Long, val failedConnections: Long, val lastFailure: KubeException?)
+suspend fun <R> KubeClient.forwardLocalPort(pod: ObjectRef, options: LocalPortForwardOptions, block: suspend (LocalPortForward) -> R): R // JVM, Android
+class LocalBindException(val address: LoopbackAddress, val port: Int, detail: String)
+
 // transport additions
 Timeouts.webSocketPing: Duration = 30.seconds   // zero turns pings off
 TransportLimits.maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES // 16 MiB
@@ -386,9 +410,86 @@ TransportLimits.maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES
 token through `CredentialExecutor` with the 401 retry, the TLS engine of the connection, the origin and redirect
 checks, the mapping of a refused upgrade to `KubeException`, and the pings. It hands the session a `FrameSocket`
 (`@InternalKubeKmpApi` in `kube-kmp-stream`): binary frames in and out, a normal close as null, failures as
-`KubeException`. Exec is `ExecSessions.run` over that socket. Port-forward adds `KubeRequests.portForward` (the
-`portforward` subresource with its `ports`), offers its own subprotocol, and runs a port-forward session over the
-same `FrameSocket`, pure and tested against a scripted socket like `ExecSessions`.
+`KubeException`. Exec is `ExecSessions.run` over that socket, port-forward `PortForwardSessions.run`, both pure and
+tested against a scripted socket.
+
+#### Port-forward
+
+The protocol. `KubeRequests.portForward` is `GET /api/v1/namespaces/{ns}/pods/{name}/portforward?ports={port}`,
+upgraded to a WebSocket that offers `v4.channel.k8s.io` alone. The API server passes it to the kubelet, which speaks
+the port-forward variant of that channel protocol (measured on k3s 1.34.11 and 1.37.3):
+
+- The `i`-th port of the request has the data channel `2i` and the error channel `2i + 1`. Every frame starts with
+  its channel byte, as for exec.
+- The kubelet first sends one frame on each channel with the port number, two bytes little endian
+  (`00 90 1f`, `01 90 1f` for 8080). `PortForwardSessions` checks it and fails with `TransportFailure.Protocol` on
+  anything else.
+- Then the data channel carries the connection's bytes both ways. The client may write at once.
+- A failure of the kubelet (nothing listens on the port, the sandbox is gone) arrives as plain text on the error
+  channel, after which the kubelet closes the WebSocket. `read` throws it as `KubeException.Api` (500, the text as
+  message).
+- When the application in the pod closes its side, the kubelet closes the WebSocket normally (about a second later
+  on k3s). That is the end of the stream: `read` returns null.
+- There is no half-close: the protocol cannot say "this side sent everything". The pod sees the end of input only
+  when the WebSocket closes.
+
+One WebSocket is one connection. The protocol has no way to open a second connection to the same port on one
+WebSocket: each port has its one data channel. So every local connection opens its own WebSocket, with its own TLS
+handshake and token, never retried. kubectl multiplexes connections as streams of one SPDY connection, which the
+newer servers also tunnel through a WebSocket (`SPDY/3.1+portforward.k8s.io`); see `docs/COMPATIBILITY.md` for why
+this client does not speak SPDY.
+
+The connection (`KubeClient.portForward`) lives while its block runs, like exec. A reader takes the frames on its
+own and keeps unread data up to `PortForwardOptions.maxBufferedBytes` (4 MiB, never more than
+`TransportLimits.maxStreamBacklogBytes`); past it the connection fails with `ResponseTooLarge(STREAM_BACKLOG)`. That
+is the only backpressure there is: OkHttp reads a WebSocket as fast as the network delivers and Ktor's OkHttp
+engine cannot pause it. Writes return when the frames are queued in the engine.
+
+Typed failures (`portForwardFailureReason`), seen on k3s 1.37:
+
+| Reason | Server answer | Where it arrives |
+| --- | --- | --- |
+| `FORBIDDEN` | 403: no `get` on `pods/portforward` (`cannot get resource "pods/portforward"`), or from 1.35 no `create` (`pods "p" is forbidden: ` without more) | `portForward` throws |
+| `POD_NOT_FOUND` | 404 | `portForward` throws |
+| `POD_NOT_RUNNING` | 400 `pod p does not have a host assigned`; the kubelet's 500 `pod not found ("p_ns")` in plain text for a pod that ended | `portForward` throws |
+| `PORT_NOT_LISTENING` | `error forwarding port 81 to pod ...: connect: connection refused` on the error channel | `read` throws, at once |
+| `PROTOCOL_NOT_SUPPORTED` | 403 with an empty body (`v5.channel.k8s.io` alone is answered that way), or a 101 with another subprotocol | `portForward` throws |
+| `CONNECTION_LOST` | the WebSocket breaks or stops answering pings | `read` and `write` throw |
+
+The kubelet's plain text `pod not found ("p_ns")` is kept as the message on OkHttp, as `container not found` is for
+exec; on CIO (plain http) Ktor hands out no body of a refused upgrade, so there it is a bare 500.
+
+The local listener (`forwardLocalPort`, JVM and Android) binds `127.0.0.1` or `::1` (`LoopbackAddress`; the address
+is built from its bytes and checked after the bind) on the chosen port or one the system picks, and forwards every
+accepted connection over its own `portForward`:
+
+- At most `maxConnections` (16) at once; further clients wait in the system's listen backlog.
+- The pod closing its side closes the local connection. The local client ending its input cannot be passed on;
+  the connection stays open for the pod's answer and closes once the pod has sent nothing for `inputEndGrace`
+  (10 seconds; checked once per grace). A local client that closed its connection looks the same, so a server that
+  keeps idle connections open holds a slot for that long, not for ever.
+- A failure of one connection closes that local connection without data and is counted in `state`
+  (`failedConnections`, `lastFailure`). A failure every further connection would repeat ends the forward:
+  `forwardLocalPort` cancels its block and throws it. That is `FORBIDDEN`, `POD_NOT_FOUND`, `POD_NOT_RUNNING`,
+  `PROTOCOL_NOT_SUPPORTED`, `Unauthenticated`, and the TLS and redirect failures.
+- Leaving the block, a failure in it or cancelling the caller closes the listener, every local connection and every
+  WebSocket.
+- Each connection holds a thread of `Dispatchers.IO` while it waits for local data (blocking NIO channels,
+  interrupted on cancellation).
+- `LocalBindException` when the address or port cannot be bound (in use, or no `::1` on the device).
+
+Security: any process on the device can connect to a loopback port, on Android every other app too, and reach the
+pod with the user's credentials while the forward runs. The app has to keep forwards visible (the foreground
+service with its notification of M5-4) and stoppable.
+
+iOS: the forwarding is common code (`LocalPortForwards.run` over the `@InternalKubeKmpApi` ports `LoopbackListener`
+and `LocalSocket`); only the JVM implements the listener. An iOS listener on POSIX sockets, or on ktor-network (a
+new dependency), is the missing piece. `KubeClient.portForward` itself is common and runs on iOS as exec does.
+
+The fake: `FakeKubeClient.portForward` opens a `FakePortForward` per connection, the pod's application played by
+the test (`awaitPortForward`, `read`, `write`, `close`, `refuse`, `disconnect`), with the library's real connection
+over it; `failPortForward` and `FakePortForwardErrors` script the refusals. `forwardLocalPort` runs against the fake
+too, with real loopback sockets.
 
 ## Building a client
 
@@ -1043,6 +1144,16 @@ What the fake models:
     `PROTOCOL_NOT_SUPPORTED`;
   - `failExec(pod, error, container)` refuses the upgrade, as `failNext(Verb.EXEC, error)` does once;
     `FakeExecErrors` builds the server's errors with its own wording, so `execFailureReason` works on them.
+- Port-forward:
+  - every `portForward` opens a `FakePortForward`, the application in the pod, and runs the library's real
+    connection over it; `awaitPortForward { ... }` returns the next one, `openedPortForwards` lists all;
+  - the test plays the application: `read()` / `readUntil(text)` (null once the connection is closed), `write`,
+    then `close()` (the application closes its side), `refuse()` (nothing listens: the kubelet's text on the error
+    channel, `PORT_NOT_LISTENING`), `fail(message)` or `disconnect()`;
+  - `failPortForward(pod, error, port)` refuses the upgrade, as `failNext(Verb.PORT_FORWARD, error)` does once;
+    `FakePortForwardErrors` builds the server's errors with its own wording, so `portForwardFailureReason` works on
+    them;
+  - `forwardLocalPort` runs against the fake as against a server, with real loopback sockets on the JVM.
 - After `close()` every call throws `IllegalStateException`.
 
 Use `runTest`, `runCurrent()` and `testScheduler.advanceTimeBy(...)` to drive informer backoff on virtual time.

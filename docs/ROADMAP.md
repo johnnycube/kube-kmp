@@ -7,7 +7,7 @@ app's roadmap and tasks are kept with the app.
 
 | Item | State today | Open |
 | --- | --- | --- |
-| Exec and port-forward over WebSocket | Exec (M5-2): `KubeClient.exec` with a scoped `ExecSession` (output, input and its end, resize, exit code), `v5.channel.k8s.io` with a fallback to `v4.channel.k8s.io`, typed failures (`ExecFailureReason`), `FakeKubeClient` exec processes. Released in 0.2.0; `LiveExecTest` passed by hand against k3s 1.34 to 1.37 for it | Port-forward (M5-4, spike M0-7) on the same WebSocket layer (`FrameSocket`). Attach. `LiveExecTest` on GitHub against every minor |
+| Exec and port-forward over WebSocket | Exec (M5-2): `KubeClient.exec` with a scoped `ExecSession` (output, input and its end, resize, exit code), `v5.channel.k8s.io` with a fallback to `v4.channel.k8s.io`, typed failures (`ExecFailureReason`), `FakeKubeClient` exec processes. Released in 0.2.0; `LiveExecTest` passed by hand against k3s 1.34 to 1.37 for it. Port-forward (M5-4, spike M0-7), on `main`: `KubeClient.portForward` on `v4.channel.k8s.io`, one WebSocket per connection, typed failures (`PortForwardFailureReason`), the loopback listener `forwardLocalPort` on the JVM and Android (loopback only, connection limit, the end of local input bounded by a grace), `FakeKubeClient` port-forward connections; `LivePortForwardTest` passed by hand against k3s 1.37 | Attach. A loopback listener on iOS (the `LoopbackListener` port). Port-forward to a service (resolving it to a pod and its target port is the caller's for now). SPDY over WebSocket, if a server ever stops passing `v4.channel.k8s.io` to the kubelet. `LiveExecTest` and `LivePortForwardTest` on GitHub against every minor |
 | Server-side apply and dry run | `serverSideApply` and `Patch.Apply` with field manager and `force`, dry run on every write, field manager conflicts and validation errors as data (M1-6). `FakeKubeClient` models field managers; its write contract also runs against a real cluster, by hand | The API questions under "Open". The live tests against each supported minor come with the test matrix |
 | Informer loop with 410 recovery | `Informer`, its state machine and runner, unit-tested; the live test asks for a 410 | The acceptance test of M1-5: the store stays consistent through forced disconnects |
 | YAML | `kube-kmp-yaml` decodes and emits; `Kubeconfig.fromYaml` | Nothing known |
@@ -30,7 +30,7 @@ Decided by the owner on 7 December 2026:
 | --- | --- |
 | 0.2 Finish the browser | Access reviews as dynamic objects, which work today; the three-role comparison of M1-7 is open. The app link redirect of the OIDC login (M2-4): released in 0.2.0, `AppLinkRedirects` beside the loopback receiver; the caller chooses the redirect per login. Decided on 7 December 2026: the loopback redirect stays the default, and the app link is opt-in per cluster at `https://app.example.org/oidc/callback` |
 | 0.3 Write safely | Server-side apply and dry run (M1-6). YAML decoding for the editor, which exists |
-| 0.4 Into the pod | The exec session (M5-2): released in 0.2.0, `KubeClient.exec` over WebSocket. Port-forward (M5-4) over WebSocket |
+| 0.4 Into the pod | The exec session (M5-2): released in 0.2.0, `KubeClient.exec` over WebSocket. Port-forward (M5-4) over WebSocket: on `main`, `KubeClient.portForward` and `forwardLocalPort` |
 | 0.5 CRDs with comfort | Nothing new known |
 | 0.6 More clusters, more signal | Nothing new known. To be checked with M7-4: a request through the API server's service proxy |
 | 0.7 Keep your setup | Nothing |

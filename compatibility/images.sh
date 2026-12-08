@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pulls every image the live suite starts into a fresh kind node before samples.sh and the tests: the sample
 # workloads of samples.yaml and the pods the tests create (LiveConformanceTest, LiveApplyTest, LiveExecTest,
-# WriteContractTest).
+# LivePortForwardTest, WriteContractTest).
 # The tests then never wait for a registry; anonymous pulls from Docker Hub on hosted runners are slow and
 # rate-limited. Every image field of those files must be a fully qualified reference pinned by digest, or a
 # constant of the same file that is one; anything else, an unqualified, tag-only or computed name, fails this script.
@@ -19,6 +19,7 @@ sources=(
   kube-kmp-client/src/jvmTest/kotlin/io/github/johnnycube/kubekmp/client/LiveConformanceTest.kt
   kube-kmp-client/src/jvmTest/kotlin/io/github/johnnycube/kubekmp/client/LiveApplyTest.kt
   kube-kmp-client/src/jvmTest/kotlin/io/github/johnnycube/kubekmp/client/LiveExecTest.kt
+  kube-kmp-client/src/jvmTest/kotlin/io/github/johnnycube/kubekmp/client/LivePortForwardTest.kt
   kube-kmp-testing/src/commonTest/kotlin/io/github/johnnycube/kubekmp/testing/WriteContractTest.kt
 )
 pinned='(docker\.io|registry\.k8s\.io|ghcr\.io|quay\.io)/[a-z0-9._/-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}'
