@@ -193,6 +193,76 @@ class InformerMachineTest {
     }
 
     @Test
+    fun theFirstGoneAfterAnOutageRelistsAtOnce() {
+        // Five lost connections leave the backoff at its maximum; a 410 after them still means the data is too
+        // old to resume, and waiting the backoff first only keeps it stale for longer.
+        val m = machine()
+        m.start()
+        m.onListPage(page())
+        repeat(5) { m.onFailure(transportLost, InformerMachine.Phase.WATCH) }
+        val gone = KubeException.Api.fromWatchError(KubeStatus(code = 410))
+        assertIs<InformerMachine.Command.List>(m.onFailure(gone, InformerMachine.Phase.WATCH))
+    }
+
+    @Test
+    fun theFirstGoneAfterThrottlingRelistsAtOnce() {
+        val m = machine()
+        m.start()
+        m.onListPage(page())
+        val throttled = KubeException.Api.fromResponse(429, null, "1")
+        repeat(2) { assertIs<InformerMachine.Command.Wait>(m.onFailure(throttled, InformerMachine.Phase.WATCH)) }
+        val gone = KubeException.Api.fromWatchError(KubeStatus(code = 410))
+        assertIs<InformerMachine.Command.List>(m.onFailure(gone, InformerMachine.Phase.WATCH))
+    }
+
+    @Test
+    fun aLastingWatchResetsTheBackoff() {
+        val m = machine()
+        m.start()
+        m.onListPage(page())
+        val delays = (1..3).map { assertIs<InformerMachine.Command.Wait>(m.onFailure(transportLost, InformerMachine.Phase.WATCH)).delay }
+        assertEquals(listOf(1.seconds, 2.seconds, 4.seconds), delays)
+        m.onWatchOpened()
+        m.onWatchLasted()
+        assertEquals(1.seconds, assertIs<InformerMachine.Command.Wait>(m.onFailure(transportLost, InformerMachine.Phase.WATCH)).delay)
+        assertEquals(InformerState.Reconnecting(1, transportLost), m.state)
+    }
+
+    @Test
+    fun theIdleEndOfALastingWatchIsAQuietEnd() {
+        // A quiet collection on a server without bookmarks: the client's idle timer ends every watch.
+        val idle = KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE))
+        val m = machine()
+        m.start()
+        m.onListPage(page(pod("a", "5"), version = "10"))
+        val before = m.version
+        repeat(10) {
+            m.onWatchOpened()
+            m.onWatchLasted()
+            val next = assertIs<InformerMachine.Command.Wait>(m.onFailure(idle, InformerMachine.Phase.WATCH))
+            assertEquals(1.seconds, next.delay)
+            assertEquals("10", assertIs<InformerMachine.Command.Watch>(next.then).options.resourceVersion)
+        }
+        assertEquals(InformerState.Synced, m.state)
+        assertEquals(before, m.version)
+        // A watch that went idle before it lasted is a failure as before.
+        assertIs<InformerMachine.Command.Wait>(m.onFailure(idle, InformerMachine.Phase.WATCH))
+        assertEquals(InformerState.Reconnecting(1, idle), m.state)
+    }
+
+    @Test
+    fun goneAfterALastingWatchRelistsAtOnce() {
+        val m = machine()
+        m.start()
+        m.onListPage(page())
+        val gone = KubeException.Api.fromWatchError(KubeStatus(code = 410))
+        assertIs<InformerMachine.Command.List>(m.onFailure(gone, InformerMachine.Phase.WATCH))
+        m.onListPage(page(version = "20"))
+        m.onWatchLasted()
+        assertIs<InformerMachine.Command.List>(m.onFailure(gone, InformerMachine.Phase.WATCH))
+    }
+
+    @Test
     fun aWatchRefusedAfterEveryListBacksOffLongerEachTime() {
         val m = machine()
         m.start()

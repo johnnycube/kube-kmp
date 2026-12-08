@@ -464,6 +464,7 @@ final class <#A: kotlin/Any?> io.github.johnnycube.kubekmp.client.informer/Infor
     final fun onListPage(io.github.johnnycube.kubekmp.client.informer/InformerPage<#A>): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onListPage|onListPage(io.github.johnnycube.kubekmp.client.informer.InformerPage<1:0>){}[0]
     final fun onWatchClosed(): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchClosed|onWatchClosed(){}[0]
     final fun onWatchEvent(io.github.johnnycube.kubekmp.client.informer/InformerEvent<#A>): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchEvent|onWatchEvent(io.github.johnnycube.kubekmp.client.informer.InformerEvent<1:0>){}[0]
+    final fun onWatchLasted() // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchLasted|onWatchLasted(){}[0]
     final fun onWatchOpened(): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchOpened|onWatchOpened(){}[0]
     final fun snapshot(): io.github.johnnycube.kubekmp.client.informer/InformerSnapshot<#A> // io.github.johnnycube.kubekmp.client.informer/InformerMachine.snapshot|snapshot(){}[0]
     final fun start(): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.start|start(){}[0]
@@ -527,6 +528,13 @@ final class <#A: kotlin/Any?> io.github.johnnycube.kubekmp.client.informer/Infor
             final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Stop.hashCode|hashCode(){}[0]
             final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Stop.toString|toString(){}[0]
         }
+    }
+
+    final object Companion { // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Companion|null[0]
+        final val LASTING_WATCH // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Companion.LASTING_WATCH|{}LASTING_WATCH[0]
+            final fun <get-LASTING_WATCH>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Companion.LASTING_WATCH.<get-LASTING_WATCH>|<get-LASTING_WATCH>(){}[0]
+        final val WATCH_SETTLE // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Companion.WATCH_SETTLE|{}WATCH_SETTLE[0]
+            final fun <get-WATCH_SETTLE>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Companion.WATCH_SETTLE.<get-WATCH_SETTLE>|<get-WATCH_SETTLE>(){}[0]
     }
 }
 

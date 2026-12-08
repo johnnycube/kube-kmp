@@ -6,6 +6,8 @@ import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeLimits
 import io.github.johnnycube.kubekmp.core.ObjectKey
 import io.github.johnnycube.kubekmp.core.TableColumn
+import io.github.johnnycube.kubekmp.core.TimeoutPhase
+import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.transport.Backoff
 import kotlinx.coroutines.flow.Flow
@@ -81,10 +83,12 @@ public interface InformerSource<T> {
     public suspend fun list(options: ListOptions): InformerPage<T>
 
     /**
-     * A cold watch, with the semantics of `KubeClient.watch`. The informer collects it with a
-     * [io.github.johnnycube.kubekmp.client.WatchOpenListener] in the coroutine context. A source that calls the
-     * listener when the server accepted the watch, as the adapters over `KtorKubeClient` do, lets the informer
-     * show a resumed watch as synced before its first event; without, it shows reconnecting until then.
+     * A cold watch, with the semantics of `KubeClient.watch`. The informer gives the flow a
+     * [io.github.johnnycube.kubekmp.client.WatchOpenListener] with `flowOn`. A source that calls the listener when
+     * the server accepted the watch, as the adapters over `KtorKubeClient` do, lets the informer show a resumed
+     * watch as synced a moment later, before its first event; without, it shows reconnecting until then. The
+     * informer heeds only the first call per watch, so a source that opens other watches before its own must
+     * hide the listener from them (see the listener's documentation).
      */
     public fun watch(options: WatchOptions): Flow<InformerEvent<T>>
 }
@@ -128,16 +132,21 @@ public data class InformerOptions(
  *   sets it, because the events carry the versions of individual objects, not of the collection.
  * - 410 Gone during a watch, or any `ERROR` in the stream: relist (WatchList: restart the initial events).
  *   410 on a continue token: restart the list from the first page. Only the first 410 since the last watch event
- *   relists at once; later ones back off, so a server that answers every watch with 410 is not relisted in a loop.
+ *   or lasting watch relists at once, whatever failed before it; later ones back off, so a server that answers
+ *   every watch with 410 is not relisted in a loop.
  * - Transport failures during a watch: re-watch from the resume version after backoff, keeping the data.
  * - 429 on a watch: re-watch from the resume version after backoff, or after `Retry-After` when that is longer (at
  *   most the backoff's maximum). A throttled server gets no relist. Other API errors of a watch relist after backoff.
  * - A watch that ends normally re-watches at once; one that ends without any event backs off first.
- * - A watch that resumes after a failure counts as synced once the server accepted it ([onWatchOpened]).
+ * - A watch that resumes after a failure counts as synced once the server kept it open for a moment
+ *   ([onWatchOpened]); a 2xx alone is not enough, because the server may still send an `ERROR` event at once.
+ * - A watch that stays open for a minute ([onWatchLasted]) resets the backoff, even without events. When such a
+ *   watch ends by the client's watch idle timeout (a quiet collection on a server without bookmarks), the
+ *   informer re-watches from the resume version and stays synced, as after a normal end.
  * - 403 and 404 park the informer and retry after [InformerOptions.parkedRetry], with the backoff's jitter.
  *   Unauthenticated stops it.
- * - Backoff grows with consecutive failures and resets only when a watch delivers an event or bookmark: a list
- *   that works while every watch fails does not reset it.
+ * - Backoff grows with consecutive failures and resets only when a watch delivers an event or bookmark, or
+ *   lasts: a list that works while every watch fails does not reset it.
  */
 public class InformerMachine<T>(
     private val identity: ItemIdentity<T>,
@@ -175,6 +184,8 @@ public class InformerMachine<T>(
     private var watchListSupported = options.useWatchList
     private var eventsInWatch = 0
     private var failures = 0
+    private var gones = 0
+    private var watchLasted = false
 
     /** Current state. */
     public var state: InformerState = InformerState.Loading
@@ -227,6 +238,7 @@ public class InformerMachine<T>(
         val before = version
         eventsInWatch++
         failures = 0
+        gones = 0
         if (event.columns.isNotEmpty()) setColumns(event.columns)
         val initial = initialEvents
         if (initial != null) {
@@ -255,11 +267,12 @@ public class InformerMachine<T>(
     }
 
     /**
-     * The server accepted the watch (see [io.github.johnnycube.kubekmp.client.WatchOpenListener]). Returns true when
-     * the visible snapshot changed: a watch that resumes from the resume version after a failure makes the data
-     * current again, so the state is [InformerState.Synced] before the first event, which on a quiet collection
-     * may take minutes. Changes nothing during the initial events of a WatchList, and leaves the backoff as it is:
-     * only an event shows that the watch also lasts.
+     * The server accepted the watch (see [io.github.johnnycube.kubekmp.client.WatchOpenListener]) and kept it open
+     * for [WATCH_SETTLE] without an error. Returns true when the visible snapshot changed: a watch that resumes
+     * from the resume version after a failure makes the data current again, so the state is
+     * [InformerState.Synced] before the first event, which on a quiet collection may take minutes. Changes nothing
+     * during the initial events of a WatchList, and leaves the backoff as it is: only an event or
+     * [onWatchLasted] shows that the watch also lasts.
      */
     public fun onWatchOpened(): Boolean {
         if (initialEvents != null || !hasSynced || resourceVersion == null || state !is InformerState.Reconnecting) return false
@@ -267,10 +280,22 @@ public class InformerMachine<T>(
         return true
     }
 
+    /**
+     * The watch has been open for a minute (see [LASTING_WATCH]). Resets the backoff, as an event does: a quiet
+     * collection on a server without bookmarks may send nothing for longer than the watch idle timeout, and its
+     * watches must not count as failures for ever. Changes nothing visible.
+     */
+    public fun onWatchLasted() {
+        failures = 0
+        gones = 0
+        watchLasted = true
+    }
+
     /** The watch ended without error (server timeout). */
     public fun onWatchClosed(): Command {
         val hadEvents = eventsInWatch > 0
         eventsInWatch = 0
+        watchLasted = false
         if (initialEvents != null) {
             initialEvents = null
             return backoffThen(restart())
@@ -281,7 +306,11 @@ public class InformerMachine<T>(
 
     /** A call failed with [error] in [phase]. */
     public fun onFailure(error: KubeException, phase: Phase): Command {
+        val hadEvents = eventsInWatch > 0
         eventsInWatch = 0
+        val quietEnd = watchLasted && phase == Phase.WATCH && error is KubeException.Transport &&
+            error.failure == TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE)
+        watchLasted = false
         val wasInitialEvents = initialEvents != null
         initialEvents = null
         pendingPages = null
@@ -299,9 +328,15 @@ public class InformerMachine<T>(
                 }
             }
         }
+        if (quietEnd && !wasInitialEvents && resourceVersion != null && state == InformerState.Synced) {
+            val next = watchFrom(resourceVersion)
+            return if (hadEvents) next else backoffThen(next)
+        }
         failures++
         setState(InformerState.Reconnecting(failures, error))
-        val goneOnce = error is KubeException.Api && error.isGone && failures == 1
+        val gone = error is KubeException.Api && error.isGone
+        if (gone) gones++
+        val goneOnce = gone && gones == 1
         val throttled = error is KubeException.Api && error.isTooManyRequests
         return when {
             phase == Phase.LIST -> if (goneOnce) restart() else backoffThen(restart(), error)
@@ -377,4 +412,13 @@ public class InformerMachine<T>(
     }
 
     private fun versionOf(item: T): String? = identity.resourceVersion(item)
+
+    /** Timing the runner applies around [onWatchOpened] and [onWatchLasted]. */
+    public companion object {
+        /** How long a watch must stay open before the informer shows a resumed watch as synced. */
+        public val WATCH_SETTLE: Duration = 1.seconds
+
+        /** How long a watch must stay open to reset the backoff. */
+        public val LASTING_WATCH: Duration = 1.minutes
+    }
 }

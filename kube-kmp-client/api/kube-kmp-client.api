@@ -904,6 +904,7 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerKt {
 }
 
 public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine {
+	public static final field Companion Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Companion;
 	public fun <init> (Lio/github/johnnycube/kubekmp/client/informer/ItemIdentity;Lio/github/johnnycube/kubekmp/client/informer/InformerOptions;Lkotlin/random/Random;)V
 	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/client/informer/ItemIdentity;Lio/github/johnnycube/kubekmp/client/informer/InformerOptions;Lkotlin/random/Random;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getColumns ()Ljava/util/List;
@@ -916,6 +917,7 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine 
 	public final fun onListPage (Lio/github/johnnycube/kubekmp/client/informer/InformerPage;)Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
 	public final fun onWatchClosed ()Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
 	public final fun onWatchEvent (Lio/github/johnnycube/kubekmp/client/informer/InformerEvent;)Z
+	public final fun onWatchLasted ()V
 	public final fun onWatchOpened ()Z
 	public final fun snapshot ()Lio/github/johnnycube/kubekmp/client/informer/InformerSnapshot;
 	public final fun start ()Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
@@ -964,6 +966,11 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$
 	public final fun getOptions ()Lio/github/johnnycube/kubekmp/client/WatchOptions;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Companion {
+	public final fun getLASTING_WATCH-UwyO8pc ()J
+	public final fun getWATCH_SETTLE-UwyO8pc ()J
 }
 
 public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Phase : java/lang/Enum {
