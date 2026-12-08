@@ -13,11 +13,11 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.StandardProtocolFamily
 import java.net.StandardSocketOptions
 import java.nio.ByteBuffer
 import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
+import java.nio.channels.UnsupportedAddressTypeException
 
 /**
  * Forwards a local port on a loopback address to a port of [pod] while [block] runs, the way `kubectl port-forward`
@@ -96,16 +96,17 @@ internal class JvmLoopbackListener private constructor(
     }
 
     companion object {
-        /** Binds [address] and [port] (0 for any) and checks that the bound address is loopback. */
+        /**
+         * Binds [address] and [port] (0 for any) and checks that the bound address is loopback. `open()` without a
+         * protocol family: `open(ProtocolFamily)` is JDK 15 and Android 34. The channel is dual-stack where the
+         * system has IPv6 and binds either address; on an IPv4-only stack, `::1` fails to bind.
+         */
         fun bind(address: LoopbackAddress, port: Int, backlog: Int): JvmLoopbackListener {
             val inet = inetAddress(address)
-            val family = if (inet is Inet6Address) StandardProtocolFamily.INET6 else StandardProtocolFamily.INET
             val channel = try {
-                ServerSocketChannel.open(family)
+                ServerSocketChannel.open()
             } catch (e: IOException) {
                 throw LocalBindException(address, port, e::class.simpleName.orEmpty())
-            } catch (e: UnsupportedOperationException) {
-                throw LocalBindException(address, port, "${e::class.simpleName}: the device has no ${address.literal}")
             }
             try {
                 channel.bind(InetSocketAddress(inet, port), backlog)
@@ -114,6 +115,9 @@ internal class JvmLoopbackListener private constructor(
             } catch (e: IOException) {
                 channel.close()
                 throw LocalBindException(address, port, "${e::class.simpleName}: ${e.message?.take(MAX_DETAIL)}")
+            } catch (e: UnsupportedAddressTypeException) {
+                channel.close()
+                throw LocalBindException(address, port, "${e::class.simpleName}: the device has no ${address.literal}")
             } catch (e: Throwable) {
                 channel.close()
                 throw e
