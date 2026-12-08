@@ -141,8 +141,11 @@ public data class InformerOptions(
  * - A watch that resumes after a failure counts as synced once the server kept it open for a moment
  *   ([onWatchOpened]); a 2xx alone is not enough, because the server may still send an `ERROR` event at once.
  * - A watch that stays open for a minute ([onWatchLasted]) resets the backoff, even without events. When such a
- *   watch ends by the client's watch idle timeout (a quiet collection on a server without bookmarks), the
- *   informer re-watches from the resume version and stays synced, as after a normal end.
+ *   watch ends by the client's watch idle timeout and the informer has never had a bookmark outside the initial
+ *   events of a WatchList, the server sends none: a quiet collection there is silent for longer than the idle
+ *   timeout, so the informer re-watches from the resume version and stays synced, as after a normal end. Once a
+ *   bookmark arrived, the server sends one about once a minute, so a silent watch is a dead connection and its
+ *   idle end a failure like any other.
  * - 403 and 404 park the informer and retry after [InformerOptions.parkedRetry], with the backoff's jitter.
  *   Unauthenticated stops it.
  * - Backoff grows with consecutive failures and resets only when a watch delivers an event or bookmark, or
@@ -186,6 +189,7 @@ public class InformerMachine<T>(
     private var failures = 0
     private var gones = 0
     private var watchLasted = false
+    private var bookmarksSeen = false
 
     /** Current state. */
     public var state: InformerState = InformerState.Loading
@@ -255,6 +259,7 @@ public class InformerMachine<T>(
             }
             return version != before
         }
+        if (event.event is WatchEvent.Bookmark) bookmarksSeen = true
         if (store.apply(event.event)) version++
         when (val payload = event.event) {
             is WatchEvent.Bookmark -> resourceVersion = payload.resourceVersion
@@ -283,7 +288,8 @@ public class InformerMachine<T>(
     /**
      * The watch has been open for a minute (see [LASTING_WATCH]). Resets the backoff, as an event does: a quiet
      * collection on a server without bookmarks may send nothing for longer than the watch idle timeout, and its
-     * watches must not count as failures for ever. Changes nothing visible.
+     * watches must not count as failures for ever. Changes nothing visible. On a server that has sent a bookmark,
+     * the idle end of the watch still counts as a failure.
      */
     public fun onWatchLasted() {
         failures = 0
@@ -308,7 +314,8 @@ public class InformerMachine<T>(
     public fun onFailure(error: KubeException, phase: Phase): Command {
         val hadEvents = eventsInWatch > 0
         eventsInWatch = 0
-        val quietEnd = watchLasted && phase == Phase.WATCH && error is KubeException.Transport &&
+        // Without bookmarks a quiet collection outlasts the idle timer; with them, silence means a dead connection.
+        val quietEnd = watchLasted && !bookmarksSeen && phase == Phase.WATCH && error is KubeException.Transport &&
             error.failure == TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE)
         watchLasted = false
         val wasInitialEvents = initialEvents != null

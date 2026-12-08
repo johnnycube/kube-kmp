@@ -17,6 +17,7 @@ import io.github.johnnycube.kubekmp.transport.TransportLimits
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -86,6 +87,41 @@ class KtorStreamingTest {
         job.join()
         assertEquals(listOf(0), opened)
         assertEquals(1, events.size)
+    }
+
+    @Test
+    fun theOpenListenerHearsOfAnAcceptedObjectWatchBeforeItsFirstEvent() = runTest {
+        val body = WatchBody()
+        val api = MockApi(this).stream(body.channel)
+        val opened = ArrayList<Int>()
+        val events = ArrayList<WatchEvent<KubeObject>>()
+        val job = launch {
+            api.client().watch(pods.inNamespace("shop")).flowOn(WatchOpenListener { opened.add(events.size) }).collect { events += it }
+        }
+        runCurrent()
+        assertEquals(listOf(0), opened)
+        body.line(event("ADDED", "a"))
+        body.end()
+        job.join()
+        assertEquals(listOf(0), opened)
+        assertEquals(1, events.size)
+    }
+
+    @Test
+    fun aListenerGivenWithFlowOnIsNotHeardByAWatchTheCollectorOpens() = runTest {
+        val outer = WatchBody()
+        val inner = WatchBody()
+        val api = MockApi(this).stream(outer.channel).stream(inner.channel)
+        val client = api.client()
+        var opened = 0
+        outer.line(event("ADDED", "a"))
+        outer.end()
+        inner.end()
+        client.watch(pods.inNamespace("shop")).flowOn(WatchOpenListener { opened++ }).collect {
+            client.watch(pods.inNamespace("shop")).toList()
+        }
+        assertEquals(1, opened)
+        assertEquals(2, api.seen.size)
     }
 
     @Test

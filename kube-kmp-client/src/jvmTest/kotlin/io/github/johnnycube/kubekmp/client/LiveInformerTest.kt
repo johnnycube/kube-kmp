@@ -70,7 +70,8 @@ class LiveInformerTest {
         assumeTrue("${LiveCluster.KUBECONFIG_VARIABLE} is not set", !path.isNullOrBlank())
         cluster = LiveCluster.load(File(path!!))
         runBlocking {
-            admin().create(namespaces.clusterWide(), obj("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$namespace"}}"""))
+            val ns = obj("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$namespace"}}""")
+            admin().use { it.create(namespaces.clusterWide(), ns) }
         }
     }
 
@@ -78,7 +79,7 @@ class LiveInformerTest {
     fun tearDown() {
         if (!::cluster.isInitialized) return
         runBlocking {
-            runCatching { admin().delete(namespaces.obj(namespace)) }
+            runCatching { admin().use { it.delete(namespaces.obj(namespace)) } }
             engines.close()
         }
     }
@@ -105,8 +106,10 @@ class LiveInformerTest {
     /** Whether the server answers a WatchList with its initial-events-end bookmark, rather than refusing it. */
     private suspend fun watchListSupported(): Boolean = try {
         withTimeout(30.seconds) {
-            admin().watch(configMaps.inNamespace(namespace), WatchOptions.initialEvents().copy(timeoutSeconds = 20))
-                .first { it is WatchEvent.Bookmark && it.initialEventsEnd }
+            admin().use { client ->
+                client.watch(configMaps.inNamespace(namespace), WatchOptions.initialEvents().copy(timeoutSeconds = 20))
+                    .first { it is WatchEvent.Bookmark && it.initialEventsEnd }
+            }
         }
         true
     } catch (e: KubeException.Api) {
@@ -114,64 +117,69 @@ class LiveInformerTest {
         false
     }
 
-    private suspend fun consistentThroughKills(useWatchList: Boolean, table: Boolean, seed: Int) = coroutineScope {
-        val writer = admin()
-        val target = configMaps.inNamespace(namespace)
+    private suspend fun consistentThroughKills(useWatchList: Boolean, table: Boolean, seed: Int) {
         val random = Random(seed)
         val names = (0 until 30).map { "cm-$it" }
         val live = HashSet<String>()
-        for (name in names.take(12)) {
-            create(writer, name)
-            live += name
-        }
-        KillingProxy(cluster.endpoint.host, cluster.endpoint.port).use { proxy ->
-            val client = throughProxy(proxy)
-            val options = InformerOptions(
-                pageLimit = 3,
-                useWatchList = useWatchList,
-                backoff = Backoff(initial = 200.milliseconds, max = 2.seconds),
-            )
-            val snapshots: Flow<Pair<Map<String, Pair<String?, String?>>, InformerState>> = if (table) {
-                client.tableInformer(target, options).snapshots.map { it.shown { row -> row.obj } }
-            } else {
-                client.informer(target, options).snapshots.map { it.shown { obj -> obj } }
+        admin().use { writer ->
+            for (name in names.take(12)) {
+                create(writer, name)
+                live += name
             }
-            var latest: Pair<Map<String, Pair<String?, String?>>, InformerState>? = null
-            val collector = launch { snapshots.collect { latest = it } }
-            try {
-                withTimeout(60.seconds) { while (latest?.second != InformerState.Synced) delay(50) }
-                // Thirty seconds of writes, with every connection of the informer reset now and then.
-                val started = TimeSource.Monotonic.markNow()
-                var nextKill = random.nextLong(300, 2_500).milliseconds
-                while (started.elapsedNow() < 30.seconds) {
-                    val name = names.random(random)
-                    when {
-                        name !in live -> create(writer, name).also { live += name }
-                        random.nextInt(3) == 0 -> writer.delete(configMaps.obj(name, namespace)).also { live -= name }
-                        else -> update(writer, name, random.nextInt())
+            KillingProxy(cluster.endpoint.host, cluster.endpoint.port).use { proxy ->
+                throughProxy(proxy).use { client ->
+                    val options = InformerOptions(
+                        pageLimit = 3,
+                        useWatchList = useWatchList,
+                        backoff = Backoff(initial = 200.milliseconds, max = 2.seconds),
+                    )
+                    val target = configMaps.inNamespace(namespace)
+                    val snapshots: Flow<Pair<Map<String, Pair<String?, String?>>, InformerState>> = if (table) {
+                        client.tableInformer(target, options).snapshots.map { it.shown { row -> row.obj } }
+                    } else {
+                        client.informer(target, options).snapshots.map { it.shown { obj -> obj } }
                     }
-                    if (started.elapsedNow() >= nextKill) {
-                        proxy.killAll()
-                        nextKill = started.elapsedNow() + random.nextLong(300, 2_500).milliseconds
+                    coroutineScope {
+                        var latest: Pair<Map<String, Pair<String?, String?>>, InformerState>? = null
+                        val collector = launch { snapshots.collect { latest = it } }
+                        try {
+                            withTimeout(60.seconds) { while (latest?.second != InformerState.Synced) delay(50) }
+                            // Thirty seconds of writes, with every connection of the informer reset now and then.
+                            val started = TimeSource.Monotonic.markNow()
+                            var nextKill = random.nextLong(300, 2_500).milliseconds
+                            while (started.elapsedNow() < 30.seconds) {
+                                val name = names.random(random)
+                                when {
+                                    name !in live -> create(writer, name).also { live += name }
+                                    random.nextInt(3) == 0 -> writer.delete(configMaps.obj(name, namespace)).also { live -= name }
+                                    else -> update(writer, name, random.nextInt())
+                                }
+                                if (started.elapsedNow() >= nextKill) {
+                                    proxy.killAll()
+                                    nextKill = started.elapsedNow() + random.nextLong(300, 2_500).milliseconds
+                                }
+                                delay(random.nextLong(0, 120))
+                            }
+                            assertTrue(proxy.killed > 10, "only ${proxy.killed} connections were reset")
+                            // The informer catches up: it shows exactly what a fresh list shows.
+                            val fresh = writer.listAll(target).items
+                                .associate { it.name.orEmpty() to (it.uid to it.resourceVersion) }
+                            val caughtUp = withTimeout(60.seconds) {
+                                while (true) {
+                                    val shown = latest
+                                    if (shown != null && shown.second == InformerState.Synced && shown.first == fresh) break
+                                    delay(100)
+                                }
+                                latest
+                            }
+                            assertEquals(fresh, caughtUp?.first)
+                            assertEquals(live, fresh.keys)
+                            println("LiveInformerTest: ${proxy.killed} resets, ${fresh.size} objects, useWatchList=$useWatchList")
+                        } finally {
+                            collector.cancel()
+                        }
                     }
-                    delay(random.nextLong(0, 120))
                 }
-                assertTrue(proxy.killed > 10, "only ${proxy.killed} connections were reset")
-                // The informer catches up: it shows exactly what a fresh list shows.
-                val fresh = writer.listAll(target).items.associate { it.name.orEmpty() to (it.uid to it.resourceVersion) }
-                val caughtUp = withTimeout(60.seconds) {
-                    while (true) {
-                        val shown = latest
-                        if (shown != null && shown.second == InformerState.Synced && shown.first == fresh) break
-                        delay(100)
-                    }
-                    latest
-                }
-                assertEquals(fresh, caughtUp?.first)
-                assertEquals(live, fresh.keys)
-                println("LiveInformerTest: ${proxy.killed} connections reset, ${fresh.size} objects, useWatchList=$useWatchList")
-            } finally {
-                collector.cancel()
             }
         }
     }
@@ -194,11 +202,14 @@ class LiveInformerTest {
 }
 
 /**
- * A TCP proxy on the loopback address to [targetHost]:[targetPort] that resets every open connection on [killAll], with an
- * RST rather than a clean close, as a dropped network path or a restarted load balancer would.
+ * A TCP proxy to [targetHost]:[targetPort] that resets every open connection on [killAll], with an RST rather than a
+ * clean close, as a dropped network path or a restarted load balancer would. It listens on the loopback address the
+ * target host resolves to, IPv4 or IPv6, so the informer reaches it under the target's host name and keeps TLS
+ * verification against the server certificate.
  */
-private class KillingProxy(private val targetHost: String, private val targetPort: Int) : AutoCloseable {
-    private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+private class KillingProxy(targetHost: String, private val targetPort: Int) : AutoCloseable {
+    private val target = InetAddress.getByName(targetHost.removePrefix("[").removeSuffix("]"))
+    private val server = ServerSocket(0, 50, target.also { require(it.isLoopbackAddress) { "not a loopback server: $it" } })
     private val open: MutableSet<Socket> = Collections.synchronizedSet(HashSet())
 
     @Volatile
@@ -211,7 +222,7 @@ private class KillingProxy(private val targetHost: String, private val targetPor
         Thread {
             while (!server.isClosed) {
                 val client = runCatching { server.accept() }.getOrNull() ?: break
-                val upstream = runCatching { Socket().apply { connect(InetSocketAddress(targetHost, targetPort), 5_000) } }
+                val upstream = runCatching { Socket().apply { connect(InetSocketAddress(target, targetPort), 5_000) } }
                     .getOrElse {
                         client.close()
                         continue

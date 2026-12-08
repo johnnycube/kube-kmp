@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -33,22 +34,33 @@ private val configMaps = ResourceRef(GroupVersionResource("", "v1", "configmaps"
  * Each scenario runs `KtorKubeClient` and an informer against a [SimulatedApiServer] of its own, on virtual time,
  * with a seeded random mix of writes and faults: connections lost before an answer, in a stream and in the middle
  * of a watch line, streams that end cleanly in the middle of a line, early closes, 410 and 500 in and before a
- * watch, list pages that fail, expire or arrive cut short, compactions, bookmarks or none, WatchList served or
- * refused, and, on some servers, replayed changes, duplicated and out of order across objects. Small pages make
- * every list a paged one, and writes land between its pages.
+ * watch, 403, 404 and 429 (some with a `Retry-After` longer than the backoff), list pages that fail, expire or
+ * arrive cut short, compactions, bookmarks or none, WatchList served or refused, and, on some servers, replayed
+ * changes, duplicated and out of order across objects, or a lagging second server that answers 504 "Too large
+ * resource version". Some scenarios keep the server's watch timeout above the client's watch idle timeout and
+ * wait for minutes, so quiet watches without bookmarks end by the idle timer. Small pages make every list a paged
+ * one, and writes land between its pages.
  *
  * Checked:
  * - every snapshot after the first sync shows the collection exactly as it was at the snapshot's resource version,
- *   on servers that do not replay; a replay passes through states that never existed, so there only the end counts;
+ *   on servers that do not replay; a replay passes through states that never existed, so there each item shown
+ *   must be a version its object had at some time, and the end must match;
  * - after the faults stop and ten quiet minutes pass, the informer is synced and its items are the server's: the
  *   same names, uids and resource versions;
- * - in those ten minutes it lists at most twice and watches a bounded number of times: no request loop;
+ * - in those ten minutes it lists at most twice, watches a bounded number of times and shows reconnecting at most
+ *   twice: no request loop, and quiet watches that end by the idle timer are no failures;
+ * - one more write after them shows within the maximum backoff and a margin: the informer still watches;
  * - with WatchList asked for, it never lists on a server that has WatchList, and asks a server without it once;
- * - in two minutes in which every watch fails it backs off instead of looping, and a 429 gets no relist;
+ * - in two minutes in which every watch fails it backs off instead of looping, a 429 gets no relist, and a long
+ *   `Retry-After` is waited for;
  * - it never sends a request a server would refuse: a watch without a resource version or from the future, a
  *   list with one, a watch without bookmarks or timeout.
  *
  * A failing scenario prints its seed, its last steps and its last requests; a loop over that seed alone replays it.
+ *
+ * Not modelled: a server that ends the watch with a 2xx and an `ERROR` later than a moment after it (the informer
+ * then shows synced for a moment), changes of one object out of order, and a watch cache that serves a list from
+ * a lagging server (lists here always read the newest state).
  */
 class InformerConsistencyTest {
     @Test
@@ -70,6 +82,7 @@ class InformerConsistencyTest {
             watchList = random.nextBoolean(),
             bookmarks = random.nextInt(4) != 0,
             replays = random.nextInt(3) == 0,
+            lagging = random.nextInt(4) == 0,
         )
         val useWatchList = random.nextBoolean()
         val table = random.nextInt(4) == 0
@@ -87,8 +100,12 @@ class InformerConsistencyTest {
             KubeClientConfig(),
             Random(seed),
         )
-        val options = InformerOptions(pageLimit = random.nextInt(1, 5), useWatchList = useWatchList, watchTimeoutSeconds = 60..180)
-        val context = "seed $seed, $behaviour, useWatchList=$useWatchList, table=$table, pageLimit=${options.pageLimit}"
+        // Some watches outlast the client's watch idle timeout of three minutes.
+        val timeouts = if (random.nextInt(3) == 0) 300..600 else 60..180
+        val options = InformerOptions(pageLimit = random.nextInt(1, 5), useWatchList = useWatchList, watchTimeoutSeconds = timeouts)
+        val context = "seed $seed, $behaviour, useWatchList=$useWatchList, table=$table, pageLimit=${options.pageLimit}, " +
+            "watchTimeoutSeconds=$timeouts"
+        var reconnects = 0
         val problems = ArrayList<String>()
         var latest: Shown? = null
         val target = configMaps.inNamespace("shop")
@@ -99,12 +116,18 @@ class InformerConsistencyTest {
                 client.informer(target, options, Random(seed)).snapshots.collectShown { it }
             }
             shown.collect { snapshot ->
-                if (latest?.state != snapshot.state) note("informer ${snapshot.state} at ${snapshot.resourceVersion}")
+                if (latest?.state != snapshot.state) {
+                    note("informer ${snapshot.state} at ${snapshot.resourceVersion}")
+                    if (snapshot.state is InformerState.Reconnecting) reconnects++
+                }
                 latest = snapshot
                 val version = snapshot.resourceVersion?.toLongOrNull()
-                if (snapshot.hasSynced && !behaviour.replays && problems.size < 5) {
+                if (snapshot.hasSynced && problems.size < 5) {
                     if (version == null) {
                         problems += "a synced snapshot without resource version"
+                    } else if (behaviour.replays) {
+                        val never = snapshot.items.filterNot { (name, shownVersion) -> server.hadVersion(name, shownVersion) }
+                        if (never.isNotEmpty()) problems += "snapshot at $version shows versions that never existed: $never"
                     } else if (snapshot.items != server.stateAt(version)) {
                         problems +=
                             "snapshot at $version (${snapshot.state}) shows ${snapshot.items}, the server had ${server.stateAt(version)}"
@@ -120,10 +143,19 @@ class InformerConsistencyTest {
             }
             note("calm")
             server.calm()
+            server.lagging = false
             runCurrent()
             val lists = server.lists
             val watches = server.watches
+            val reconnectsBefore = reconnects
             advanceTimeBy(10.minutes)
+            runCurrent()
+            val quietReconnects = reconnects - reconnectsBefore
+            // One more write: an informer that stopped watching would never show it.
+            val last = names.random(random)
+            if (last in server.names) server.update(last) else server.create(last)
+            note("last write $last")
+            advanceTimeBy(options.backoff.max * 1.5)
             runCurrent()
             val shown = latest
             val failures = buildList {
@@ -140,6 +172,7 @@ class InformerConsistencyTest {
                 if (server.refusedWatchLists > 1) add("WatchList asked again after the server refused it")
                 if (server.lists - lists > 2 * PAGES_PER_LIST) add("${server.lists - lists} list requests in ten quiet minutes")
                 if (server.watches - watches > 20) add("${server.watches - watches} watch requests in ten quiet minutes")
+                if (quietReconnects > 2) add("reconnecting $quietReconnects times in ten quiet minutes")
             }
             if (failures.isNotEmpty()) {
                 fail("Scenario $context failed:\n" + failures.joinToString("\n") + "\nLast steps:\n" + log.joinToString("\n"))
@@ -168,9 +201,13 @@ class InformerConsistencyTest {
                 note("wait $millis ms")
                 advanceTimeBy(millis.milliseconds)
             }
-            roll < 65 -> {
+            roll < 64 -> {
                 note("wait a minute")
                 advanceTimeBy(1.minutes)
+            }
+            roll < 65 -> {
+                note("wait five minutes")
+                advanceTimeBy(5.minutes)
             }
             roll < 70 -> server.compact().also { note("compact") }
             roll < 85 -> {
@@ -200,9 +237,12 @@ class InformerConsistencyTest {
     private fun TestScope.storm(random: Random, server: SimulatedApiServer, problems: MutableList<String>, note: (String) -> Unit) {
         val fault = listOf(RequestFault.GONE, RequestFault.INTERNAL_ERROR, RequestFault.TOO_MANY_REQUESTS, RequestFault.CONNECTION_LOST)
             .random(random)
-        note("storm $fault")
+        // A Retry-After longer than the backoff's maximum is cut to it.
+        val retryAfter = if (fault == RequestFault.TOO_MANY_REQUESTS) listOf(1, 5, 40).random(random) else 1
+        note("storm $fault, Retry-After $retryAfter")
         // Queued list faults would count as lists of the storm.
         server.calm()
+        server.retryAfter = retryAfter
         val lists = server.lists
         val watches = server.watches
         server.storm = fault
@@ -210,9 +250,11 @@ class InformerConsistencyTest {
         advanceTimeBy(2.minutes)
         runCurrent()
         server.storm = null
+        server.retryAfter = 1
         val watched = server.watches - watches
         val listed = server.lists - lists
         if (watched > 15) problems += "$watched watch requests in a two minute storm of $fault"
+        if (retryAfter == 40 && watched > 6) problems += "$watched watch requests in two minutes with Retry-After 40"
         if (fault == RequestFault.TOO_MANY_REQUESTS && listed > PAGES_PER_LIST) {
             problems += "$listed list requests in a storm of 429. The last requests:\n" + server.trace.joinToString("\n")
         }
@@ -239,6 +281,42 @@ class InformerConsistencyTest {
         }
 
     @Test
+    fun aQuietCollectionWithoutBookmarksStaysSynced() = runTest {
+        // No bookmarks and the default watch timeout of five to ten minutes: the client's watch idle timer of three
+        // minutes ends every watch. Each such end is a quiet one, not a failure that counts up for ever.
+        val quiet = SimulatedApiServer.Behaviour(watchList = false, bookmarks = false, replays = false)
+        val server = SimulatedApiServer(this, Random(3), quiet)
+        server.create("a")
+        server.create("b")
+        val client = KtorKubeClient(
+            ClusterConnection(ServerEndpoint.parse("https://kube.example:6443"), TlsConfig(), NoCredentialSource),
+            server.engine,
+            KubeClientConfig(),
+            Random(1),
+        )
+        val states = ArrayList<InformerState>()
+        var items = emptyList<KubeObject>()
+        val job = launch {
+            client.informer(configMaps.inNamespace("shop"), InformerOptions(), Random(1)).snapshots.collect {
+                if (states.lastOrNull() != it.state) states += it.state
+                items = it.items
+            }
+        }
+        advanceTimeBy(40.minutes)
+        runCurrent()
+        assertEquals(listOf(InformerState.Loading, InformerState.Synced), states)
+        assertEquals(1, server.lists)
+        assertTrue(server.watches in 10..16, "${server.watches} watches in 40 minutes")
+        server.create("c")
+        advanceTimeBy(InformerOptions().backoff.max * 1.5)
+        runCurrent()
+        assertEquals(listOf("a", "b", "c"), items.map { it.name })
+        job.cancel()
+        client.close()
+        server.close()
+    }
+
+    @Test
     fun theSimulatedServerAnswersAsTheOracleSays() = runTest {
         val server = SimulatedApiServer(this, Random(1), SimulatedApiServer.Behaviour(watchList = true, bookmarks = true, replays = false))
         server.create("a")
@@ -253,7 +331,7 @@ class InformerConsistencyTest {
     }
 
     private companion object {
-        const val SCENARIOS = 400
+        const val SCENARIOS = 500
         const val STEPS = 80
 
         // A relist of twelve objects with pages of one item: thirteen requests.

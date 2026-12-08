@@ -141,8 +141,50 @@ class InformerTest {
         runCurrent()
         assertEquals(3, api.seen.size)
         assertEquals("10", api.seen.last().url.parameters["resourceVersion"])
+        // A 2xx alone is not enough: the server may still refuse the watch with an ERROR event.
+        assertIs<InformerState.Reconnecting>(snapshots.last().state)
+        testScheduler.advanceTimeBy(InformerMachine.WATCH_SETTLE)
+        runCurrent()
         assertEquals(InformerState.Synced, snapshots.last().state)
         assertFalse(snapshots.last().isStale)
+        job.cancel()
+    }
+
+    @Test
+    fun aResumedWatchThatTheServerRefusesInItsStreamIsNeverShownSynced() = runTest {
+        // The watch cache answers a too old version with 200, then an ERROR event with 410.
+        val first = WatchBody()
+        val second = WatchBody()
+        val third = WatchBody()
+        val api = MockApi(this)
+            .json("""{"kind":"PodList","metadata":{"resourceVersion":"10"},"items":[]}""")
+            .stream(first.channel)
+            .stream(second.channel)
+            .json("""{"kind":"PodList","metadata":{"resourceVersion":"50"},"items":[]}""")
+            .stream(third.channel)
+        val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
+        val states = mutableListOf<Pair<InformerState, String?>>()
+        val job = launch {
+            api.client().informer(pods.inNamespace("shop"), options, Random(1)).snapshots.collect {
+                states += it.state to it.resourceVersion
+            }
+        }
+        runCurrent()
+        first.channel.cancel(KubeException.Transport(TransportFailure.ConnectionLost))
+        runCurrent()
+        testScheduler.advanceTimeBy(1.seconds + 1.milliseconds)
+        runCurrent()
+        val expired = """{"kind":"Status","status":"Failure","reason":"Expired","message":"too old resource version","code":410}"""
+        testScheduler.advanceTimeBy(InformerMachine.WATCH_SETTLE / 2)
+        second.line("""{"type":"ERROR","object":$expired}""")
+        second.end()
+        runCurrent()
+        testScheduler.advanceTimeBy(InformerMachine.WATCH_SETTLE)
+        runCurrent()
+        val afterTheFailure = states.drop(states.indexOfFirst { it.first is InformerState.Reconnecting })
+        assertEquals(listOf(InformerState.Synced to "50"), afterTheFailure.filter { it.first == InformerState.Synced }, "$states")
+        // The first 410 relisted at once, without a backoff.
+        assertEquals(5, api.seen.size)
         job.cancel()
     }
 

@@ -10,16 +10,18 @@ import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.TableRow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 /**
@@ -59,18 +61,25 @@ public class Informer<T>(
                     } catch (e: KubeException) {
                         lock.withLock { machine.onFailure(e, InformerMachine.Phase.LIST) }
                     }
-                    is InformerMachine.Command.Watch -> try {
+                    is InformerMachine.Command.Watch -> {
+                        // Started when the server accepts the watch; stopped before the machine hears how it ended.
+                        var timer: Job? = null
                         val opened = WatchOpenListener {
-                            if (lock.withLock { machine.onWatchOpened() }) changed.trySend(Unit)
+                            if (timer == null) timer = launch { watchTimer(machine, lock, changed) }
                         }
-                        withContext(opened) {
-                            source.watch(current.options).collect { event ->
+                        try {
+                            // flowOn, not withContext: only the source sees the listener, not this collector.
+                            source.watch(current.options).flowOn(opened).collect { event ->
                                 if (lock.withLock { machine.onWatchEvent(event) }) changed.trySend(Unit)
                             }
+                            timer?.cancelAndJoin()
+                            lock.withLock { machine.onWatchClosed() }
+                        } catch (e: KubeException) {
+                            timer?.cancelAndJoin()
+                            lock.withLock { machine.onFailure(e, InformerMachine.Phase.WATCH) }
+                        } finally {
+                            timer?.cancel()
                         }
-                        lock.withLock { machine.onWatchClosed() }
-                    } catch (e: KubeException) {
-                        lock.withLock { machine.onFailure(e, InformerMachine.Phase.WATCH) }
                     }
                     is InformerMachine.Command.Wait -> {
                         delay(current.delay)
@@ -89,6 +98,14 @@ public class Informer<T>(
             if (snapshot != null) send(snapshot)
         }
     }.buffer(Channel.RENDEZVOUS)
+
+    /** Tells [machine] that the open watch settled, then that it lasted; cancelled when the watch ends. */
+    private suspend fun watchTimer(machine: InformerMachine<T>, lock: Mutex, changed: Channel<Unit>) {
+        delay(InformerMachine.WATCH_SETTLE)
+        if (lock.withLock { machine.onWatchOpened() }) changed.trySend(Unit)
+        delay(InformerMachine.LASTING_WATCH - InformerMachine.WATCH_SETTLE)
+        lock.withLock { machine.onWatchLasted() }
+    }
 }
 
 /** An informer over objects of [target]. */

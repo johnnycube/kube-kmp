@@ -412,8 +412,9 @@ public object FakeWriteErrors {
  * - [list] honours scope, `limit`, `continue` and equality label selectors (`a=b,c!=d`).
  * - [listTable] returns a table set with [setTable], else a synthesized table of the stored objects.
  * - Watches are flows the test controls: [awaitWatch] / [awaitTableWatch] return the next opened watch,
- *   whose [FakeWatch.send] delivers events. A watch is open, and a [WatchOpenListener] in the collector's context
- *   is called, as soon as it is collected, unless [failNext] fails it.
+ *   whose [FakeWatch.send] delivers events. A watch is open, and a [WatchOpenListener] in the watch's context is
+ *   called, as soon as it is collected, unless [failNext] fails it. The informer heeds it a moment later
+ *   (`InformerMachine.WATCH_SETTLE`), so advance virtual time by that much before checking for synced.
  * - Logs: every [logs] call opens a [FakeLogStream]; [awaitLogStream] returns it, with the options the call sent.
  *   [setLogs] scripts canned lines, [failLogs] an error (see [FakeLogErrors]), per pod, container and `previous`.
  *   Canned lines honour `tailLines`, `sinceTime` and `timestamps`. Without follow, a scripted stream ends after its

@@ -251,6 +251,31 @@ class InformerMachineTest {
     }
 
     @Test
+    fun theIdleEndOfAWatchOnAServerWithBookmarksIsAFailure() {
+        // A server that sent a bookmark sends one about once a minute: a silent watch is a dead connection.
+        val idle = KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE))
+        val m = machine()
+        m.start()
+        m.onListPage(page(pod("a", "5"), version = "10"))
+        m.onWatchEvent(event(WatchEvent.Bookmark("11")))
+        m.onWatchLasted()
+        val next = assertIs<InformerMachine.Command.Wait>(m.onFailure(idle, InformerMachine.Phase.WATCH))
+        assertEquals("11", assertIs<InformerMachine.Command.Watch>(next.then).options.resourceVersion)
+        assertEquals(InformerState.Reconnecting(1, idle), m.state)
+    }
+
+    @Test
+    fun theInitialEventsEndIsNoSignOfBookmarks() {
+        val idle = KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE))
+        val m = machine(options.copy(useWatchList = true))
+        m.start()
+        m.onWatchEvent(event(WatchEvent.Bookmark("3", initialEventsEnd = true)))
+        m.onWatchLasted()
+        m.onFailure(idle, InformerMachine.Phase.WATCH)
+        assertEquals(InformerState.Synced, m.state)
+    }
+
+    @Test
     fun goneAfterALastingWatchRelistsAtOnce() {
         val m = machine()
         m.start()

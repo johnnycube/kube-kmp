@@ -27,11 +27,12 @@ loopback receiver, ends a login only on a callback that carries its state, and a
 local port on loopback, JVM and Android), and stops the OkHttp engines from sending a write a second time when its
 connection breaks (`docs/releases/unreleased.md`), not released yet. On `main` since 0.2.0 the informer backs off on
 repeated failures even when its lists succeed (a server that answered every watch with 410 got relists in a loop),
-watches again after a 429 instead of relisting, jitters the retry of a forbidden collection, and shows a resumed
-watch as synced as soon as the server accepted it (`WatchOpenListener`); an acceptance test holds its store equal to
-the server's through forced disconnects. The API is not stable yet: it may change in any 0.x release, and `api/` in
-each module records it. Any 0.x release may add entries to an enum such as `LogUnavailableReason`, so a `when` over
-one keeps an `else` branch. Not published to a Maven repository; consume it as an included build.
+watches again after a 429 instead of relisting, jitters the retry of a forbidden collection, shows a resumed watch as
+synced a second after the server accepted it (`WatchOpenListener`), and treats a quiet watch that lasted as healthy;
+an acceptance test holds its store equal to the server's through forced disconnects. The API is not stable yet: it
+may change in any 0.x release, and `api/` in each module records it. Any 0.x release may add entries to an enum such
+as `LogUnavailableReason`, so a `when` over one keeps an `else` branch. Not published to a Maven repository; consume
+it as an included build.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
 `KtorKubeClient` with discovery, informers, pod log streaming, exec over WebSocket (terminal, resize, exit code),
@@ -48,8 +49,8 @@ What is tested, and where:
   simulator yet, so the iOS crypto actuals are untested.
 - Not run anywhere yet: the Darwin HTTP engine (compiled, never exercised against a server).
 - The informer: `InformerConsistencyTest` runs 500 seeded scenarios of writes, lost connections, cut watch lines,
-  410, 429, 500, compactions and replays against a simulated API server, and checks every snapshot against the
-  server's history.
+  410, 429, 500, 504, 403, 404, compactions, quiet watches and replays against a simulated API server, and checks
+  every snapshot against the server's history.
 - Live tests: `LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest`, `LiveInformerTest` (the
   informer while a proxy resets its connections) and `LiveWriteContractTest`, the write contract of the fake client
   run against a real API server, need a real cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`) and

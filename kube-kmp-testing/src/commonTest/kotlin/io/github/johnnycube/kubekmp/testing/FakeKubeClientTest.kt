@@ -10,6 +10,7 @@ import io.github.johnnycube.kubekmp.client.Preconditions
 import io.github.johnnycube.kubekmp.client.RawGet
 import io.github.johnnycube.kubekmp.client.RawResponse
 import io.github.johnnycube.kubekmp.client.WatchOpenListener
+import io.github.johnnycube.kubekmp.client.informer.InformerMachine
 import io.github.johnnycube.kubekmp.client.informer.InformerOptions
 import io.github.johnnycube.kubekmp.client.informer.InformerSnapshot
 import io.github.johnnycube.kubekmp.client.informer.InformerState
@@ -298,7 +299,8 @@ class InformerOverFakeClientTest {
         val second = client.awaitWatch()
         assertEquals("50", second.options.resourceVersion)
         assertEquals(1, client.calls.count { it.verb == Verb.LIST })
-        // The resumed watch is open: the data is current again before any event.
+        // The resumed watch stayed open a moment: the data is current again before any event.
+        testScheduler.advanceTimeBy(InformerMachine.WATCH_SETTLE)
         runCurrent()
         assertEquals(InformerState.Synced, snapshots.last().state)
         job.cancel()
