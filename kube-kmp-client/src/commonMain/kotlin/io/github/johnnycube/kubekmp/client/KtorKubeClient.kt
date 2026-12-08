@@ -83,7 +83,9 @@ import kotlin.time.TimeSource
  *    into `Authorization` only inside the attempt, never over `http`, and a 401 leads to one `onUnauthorized`
  *    call and at most one retry.
  * 3. Around that, `RetryPolicy` retries transient failures (connect failures and 429 for every method, other
- *    transient failures for idempotent methods only, `Retry-After` honoured). Watches are never retried.
+ *    transient failures for idempotent methods only, `Retry-After` honoured). Watches and logs are retried only when
+ *    the connection broke before any answer arrived (a pooled connection the server had closed), never after their
+ *    answer started.
  * 4. Redirects are refused (`TransportFailure.RedirectRefused`); an error answer becomes
  *    `KubeException.Api.fromResponse` with the code from the status line; engine failures become
  *    `KubeException.Transport` without the engine exception as cause.
@@ -265,11 +267,24 @@ public class KtorKubeClient(
     ): R = guarded {
         var attempt = 1
         var result: Result<R>? = null
+        val answer = AnswerMark()
         while (result == null) {
             try {
-                result = Result.success(executor.execute { credentials -> attempt(spec, credentials, headers, allowNotModified, handle) })
+                result = Result.success(
+                    executor.execute { credentials ->
+                        answer.arrived = false
+                        attempt(spec, credentials, headers, allowNotModified, answer, handle)
+                    },
+                )
             } catch (e: KubeException) {
-                val decision = if (spec.streaming) RetryDecision.GiveUp else transport.retry.decide(attempt, spec.method, e, random)
+                val decision = when {
+                    !spec.streaming -> transport.retry.decide(attempt, spec.method, e, random)
+                    // A stream is retried only when its connection broke before any answer, as on a pooled connection
+                    // the server had closed: nothing reached the collector yet. Once the answer started, never.
+                    !answer.arrived && e is KubeException.Transport && e.failure == TransportFailure.ConnectionLost ->
+                        transport.retry.decide(attempt, spec.method, e, random)
+                    else -> RetryDecision.GiveUp
+                }
                 when (decision) {
                     is RetryDecision.Retry -> {
                         delay(decision.delay)
@@ -287,6 +302,7 @@ public class KtorKubeClient(
         credentials: Credentials,
         headers: List<Pair<String, String>>,
         allowNotModified: Boolean,
+        answer: AnswerMark,
         handle: suspend (HttpResponse) -> R,
     ): AttemptOutcome<R> {
         val url = endpoint.url(spec.pathAndQuery)
@@ -299,6 +315,7 @@ public class KtorKubeClient(
                 sentHeaders = this.headers.entries().flatMap { (name, values) -> values.map { name to it } }
             }
             return statement.execute { response ->
+                answer.arrived = true
                 report(spec, response.status.value, null, started, sentHeaders, response)
                 val status = response.status.value
                 when {
@@ -576,6 +593,11 @@ public class KtorKubeClient(
             if (closed && currentCoroutineContext().isActive) throw IllegalStateException("The client was closed during the call")
             throw e
         }
+    }
+
+    /** Whether the server's answer to the current attempt arrived; a stream is retried only before it did. */
+    private class AnswerMark {
+        var arrived = false
     }
 
     /** Wraps an exception of the flow collector so it is not mistaken for an engine failure. */

@@ -315,7 +315,8 @@ public data class KubeClientConfig(
  *   watches, which use the watch idle timeout instead, and [logs], which have no request timeout: a log without
  *   follow keeps the read timeout between bytes, a followed log only the connect timeout.
  * - Retries: single requests are retried by `RetryPolicy` (connect failures and 429 for every method,
- *   other transient failures for GET only). Watches and logs are never retried by the client.
+ *   other transient failures for GET only). Watches and logs are retried only when the connection broke before
+ *   any answer arrived, never after their answer started.
  * - Cancellation: cancelling the calling coroutine aborts the HTTP request and releases the connection.
  * - Flows: [watch] and [watchTable] are cold. Each collection opens one HTTP watch, which is closed when the
  *   collector stops or is cancelled. The flow completes when the server ends the watch normally (timeout);
