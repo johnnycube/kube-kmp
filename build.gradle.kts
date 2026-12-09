@@ -38,12 +38,17 @@ subprojects {
             // Kotlin's built-in ABI validation: the public API of every module is recorded in api/ (a JVM dump and
             // a klib dump for the iOS targets) and `check` fails when it changes. After a deliberate API change, run
             // `./gradlew updateKotlinAbi` and commit the dumps. Plumbing marked InternalKubeKmpApi is not public API
-            // for consumers, so it stays out of the dumps.
+            // for consumers, so it stays out of the dumps, except in kube-kmp-writes: its tests read its dumps to
+            // prove that nothing there leads to a writer but a client, and a filtered declaration would be invisible
+            // to them while any consumer that opts in could still call it.
+            val dumpsPlumbing = project.name == "kube-kmp-writes"
             @OptIn(ExperimentalAbiValidation::class)
             abiValidation {
-                filters {
-                    exclude {
-                        annotatedWith.add("io.github.johnnycube.kubekmp.core.InternalKubeKmpApi")
+                if (!dumpsPlumbing) {
+                    filters {
+                        exclude {
+                            annotatedWith.add("io.github.johnnycube.kubekmp.core.InternalKubeKmpApi")
+                        }
                     }
                 }
             }

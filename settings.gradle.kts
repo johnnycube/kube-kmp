@@ -18,6 +18,7 @@ include(
     ":kube-kmp-transport",
     ":kube-kmp-client",
     ":kube-kmp-stream",
+    ":kube-kmp-writes",
     ":kube-kmp-auth",
     ":kube-kmp-auth-ktor",
     ":kube-kmp-config",

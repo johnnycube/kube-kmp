@@ -1,0 +1,127 @@
+# The declarations of kube-kmp-writes, member by member, as its ABI dumps show them (klib without signature
+# comments). WritesArtifactTest requires the dumps to say exactly this, so a change of the writer, the check or
+# OutgoingWrite is a change of this file too, and gets reviewed as one. Sections: '== jvm <header>' and
+# '== klib <header>', then one member per line.
+
+== jvm public abstract interface annotation class io/github/johnnycube/kubekmp/writes/KubeWriteApi : java/lang/annotation/Annotation {
+
+== jvm public abstract interface class io/github/johnnycube/kubekmp/writes/KubeWriter {
+public abstract fun create (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+public static synthetic fun create$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+public abstract fun delete (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+public static synthetic fun delete$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+public abstract fun deleteCollection (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+public static synthetic fun deleteCollection$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+public abstract fun exec (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/ExecOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+public abstract fun patch (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+public static synthetic fun patch$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+public abstract fun portForward (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/PortForwardOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+public abstract fun update (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+public static synthetic fun update$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+
+== jvm public final class io/github/johnnycube/kubekmp/writes/KubeWriter$DefaultImpls {
+public static synthetic fun create$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+public static synthetic fun delete$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+public static synthetic fun deleteCollection$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+public static synthetic fun patch$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+public static synthetic fun update$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+
+== jvm public final class io/github/johnnycube/kubekmp/writes/OutgoingWrite {
+public fun <init> (Lio/github/johnnycube/kubekmp/writes/WriteKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;[BI)V
+public final fun body ()[B
+public final fun getAttempt ()I
+public final fun getContentType ()Ljava/lang/String;
+public final fun getGroup ()Ljava/lang/String;
+public final fun getKind ()Lio/github/johnnycube/kubekmp/writes/WriteKind;
+public final fun getMethod ()Ljava/lang/String;
+public final fun getName ()Ljava/lang/String;
+public final fun getNamespace ()Ljava/lang/String;
+public final fun getQuery ()Ljava/util/List;
+public final fun getResource ()Ljava/lang/String;
+public final fun getServer ()Ljava/lang/String;
+public final fun getSubresource ()Ljava/lang/String;
+public final fun getTlsServerName ()Ljava/lang/String;
+public final fun getVersion ()Ljava/lang/String;
+public fun toString ()Ljava/lang/String;
+
+== jvm public abstract interface class io/github/johnnycube/kubekmp/writes/SendCheck {
+public static final field Companion Lio/github/johnnycube/kubekmp/writes/SendCheck$Companion;
+public abstract fun allows (Lio/github/johnnycube/kubekmp/writes/OutgoingWrite;)Z
+
+== jvm public final class io/github/johnnycube/kubekmp/writes/SendCheck$Companion {
+public final fun getAlways ()Lio/github/johnnycube/kubekmp/writes/SendCheck;
+
+== jvm public final class io/github/johnnycube/kubekmp/writes/WriteKind : java/lang/Enum {
+public static final field CREATE Lio/github/johnnycube/kubekmp/writes/WriteKind;
+public static final field DELETE Lio/github/johnnycube/kubekmp/writes/WriteKind;
+public static final field DELETE_COLLECTION Lio/github/johnnycube/kubekmp/writes/WriteKind;
+public static final field EXEC Lio/github/johnnycube/kubekmp/writes/WriteKind;
+public static final field PATCH Lio/github/johnnycube/kubekmp/writes/WriteKind;
+public static final field PORT_FORWARD Lio/github/johnnycube/kubekmp/writes/WriteKind;
+public static final field UPDATE Lio/github/johnnycube/kubekmp/writes/WriteKind;
+public static fun getEntries ()Lkotlin/enums/EnumEntries;
+public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/writes/WriteKind;
+public static fun values ()[Lio/github/johnnycube/kubekmp/writes/WriteKind;
+
+== klib open annotation class io.github.johnnycube.kubekmp.writes/KubeWriteApi : kotlin/Annotation {
+constructor <init>()
+
+== klib final enum class io.github.johnnycube.kubekmp.writes/WriteKind : kotlin/Enum<io.github.johnnycube.kubekmp.writes/WriteKind> {
+enum entry CREATE
+enum entry DELETE
+enum entry DELETE_COLLECTION
+enum entry EXEC
+enum entry PATCH
+enum entry PORT_FORWARD
+enum entry UPDATE
+final val entries
+final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.writes/WriteKind>
+final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.writes/WriteKind
+final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.writes/WriteKind>
+
+== klib abstract fun interface io.github.johnnycube.kubekmp.writes/SendCheck {
+abstract fun allows(io.github.johnnycube.kubekmp.writes/OutgoingWrite): kotlin/Boolean
+final object Companion {
+final val Always
+final fun <get-Always>(): io.github.johnnycube.kubekmp.writes/SendCheck
+}
+
+== klib abstract interface io.github.johnnycube.kubekmp.writes/KubeWriter {
+abstract suspend fun <#A1: kotlin/Any?> exec(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/ExecOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.stream/ExecSession, #A1>): #A1
+abstract suspend fun <#A1: kotlin/Any?> portForward(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/PortForwardOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.stream/PortForwardConnection, #A1>): #A1
+abstract suspend fun create(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/CreateOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject
+abstract suspend fun delete(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/DeleteOptions = ...): io.github.johnnycube.kubekmp.client/DeleteResult
+abstract suspend fun deleteCollection(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions = ..., io.github.johnnycube.kubekmp.client/DeleteOptions = ...): io.github.johnnycube.kubekmp.client/DeleteCollectionResult
+abstract suspend fun patch(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/Patch, io.github.johnnycube.kubekmp.client/PatchOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject
+abstract suspend fun update(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/UpdateOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject
+
+== klib final class io.github.johnnycube.kubekmp.writes/OutgoingWrite {
+constructor <init>(io.github.johnnycube.kubekmp.writes/WriteKind, kotlin/String, kotlin/String, kotlin/String?, kotlin/String, kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, kotlin/String?, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>, kotlin/String?, kotlin/ByteArray?, kotlin/Int)
+final val attempt
+final fun <get-attempt>(): kotlin/Int
+final val contentType
+final fun <get-contentType>(): kotlin/String?
+final val group
+final fun <get-group>(): kotlin/String
+final val kind
+final fun <get-kind>(): io.github.johnnycube.kubekmp.writes/WriteKind
+final val method
+final fun <get-method>(): kotlin/String
+final val name
+final fun <get-name>(): kotlin/String?
+final val namespace
+final fun <get-namespace>(): kotlin/String?
+final val query
+final fun <get-query>(): kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>
+final val resource
+final fun <get-resource>(): kotlin/String
+final val server
+final fun <get-server>(): kotlin/String
+final val subresource
+final fun <get-subresource>(): kotlin/String?
+final val tlsServerName
+final fun <get-tlsServerName>(): kotlin/String?
+final val version
+final fun <get-version>(): kotlin/String
+final fun body(): kotlin/ByteArray?
+final fun toString(): kotlin/String

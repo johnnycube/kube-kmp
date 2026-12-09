@@ -216,9 +216,10 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
 
     /**
      * A write was not sent: the caller's last-moment check (`SendCheck` of kube-kmp-writes) refused the attempt, or
-     * threw, right before it would have left. Nothing of that attempt left the device, and no earlier attempt of the
-     * same call had reached the server either, since a write is tried again only after an attempt that certainly
-     * sent nothing. So the call as a whole changed nothing, and the outcome is certain: no read is needed to learn it.
+     * threw, right before it would have left. Nothing of that attempt left the device. An earlier attempt of the same
+     * call may have reached the server, but only one that failed to connect or that the server refused with a 401 or
+     * a 429, each before the server applied anything: a write is tried again only after such an attempt. So the call
+     * as a whole changed nothing, and the outcome is certain: no read is needed to learn it.
      *
      * Strict and final: the check is asked before every attempt, also after the client waited on a `Retry-After`, on
      * a credential refresh after a 401 or on a slow credential source, and a refusal at any of those moments ends the

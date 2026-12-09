@@ -128,7 +128,8 @@ public sealed interface RetryDecision {
  *   only.
  * - The server's `Retry-After` is honoured as a lower bound; if it exceeds [maxRetryAfter], the client gives up.
  * - TLS failures, CA changes, refused redirects, insecure transport, size limits, authentication and decoding
- *   failures are never retried.
+ *   failures are never retried, nor a write that the caller's last-moment check stopped
+ *   ([KubeException.NotSent]).
  */
 public data class RetryPolicy(
     /** Attempts in total, including the first. 1 disables retries. */

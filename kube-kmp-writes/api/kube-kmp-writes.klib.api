@@ -1,0 +1,80 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.johnnycube:kube-kmp-writes>
+open annotation class io.github.johnnycube.kubekmp.writes/KubeWriteApi : kotlin/Annotation { // io.github.johnnycube.kubekmp.writes/KubeWriteApi|null[0]
+    constructor <init>() // io.github.johnnycube.kubekmp.writes/KubeWriteApi.<init>|<init>(){}[0]
+}
+
+final enum class io.github.johnnycube.kubekmp.writes/WriteKind : kotlin/Enum<io.github.johnnycube.kubekmp.writes/WriteKind> { // io.github.johnnycube.kubekmp.writes/WriteKind|null[0]
+    enum entry CREATE // io.github.johnnycube.kubekmp.writes/WriteKind.CREATE|null[0]
+    enum entry DELETE // io.github.johnnycube.kubekmp.writes/WriteKind.DELETE|null[0]
+    enum entry DELETE_COLLECTION // io.github.johnnycube.kubekmp.writes/WriteKind.DELETE_COLLECTION|null[0]
+    enum entry EXEC // io.github.johnnycube.kubekmp.writes/WriteKind.EXEC|null[0]
+    enum entry PATCH // io.github.johnnycube.kubekmp.writes/WriteKind.PATCH|null[0]
+    enum entry PORT_FORWARD // io.github.johnnycube.kubekmp.writes/WriteKind.PORT_FORWARD|null[0]
+    enum entry UPDATE // io.github.johnnycube.kubekmp.writes/WriteKind.UPDATE|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.writes/WriteKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.writes/WriteKind> // io.github.johnnycube.kubekmp.writes/WriteKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.writes/WriteKind // io.github.johnnycube.kubekmp.writes/WriteKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.writes/WriteKind> // io.github.johnnycube.kubekmp.writes/WriteKind.values|values#static(){}[0]
+}
+
+abstract fun interface io.github.johnnycube.kubekmp.writes/SendCheck { // io.github.johnnycube.kubekmp.writes/SendCheck|null[0]
+    abstract fun allows(io.github.johnnycube.kubekmp.writes/OutgoingWrite): kotlin/Boolean // io.github.johnnycube.kubekmp.writes/SendCheck.allows|allows(io.github.johnnycube.kubekmp.writes.OutgoingWrite){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.writes/SendCheck.Companion|null[0]
+        final val Always // io.github.johnnycube.kubekmp.writes/SendCheck.Companion.Always|{}Always[0]
+            final fun <get-Always>(): io.github.johnnycube.kubekmp.writes/SendCheck // io.github.johnnycube.kubekmp.writes/SendCheck.Companion.Always.<get-Always>|<get-Always>(){}[0]
+    }
+}
+
+abstract interface io.github.johnnycube.kubekmp.writes/KubeWriter { // io.github.johnnycube.kubekmp.writes/KubeWriter|null[0]
+    abstract suspend fun <#A1: kotlin/Any?> exec(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/ExecOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.stream/ExecSession, #A1>): #A1 // io.github.johnnycube.kubekmp.writes/KubeWriter.exec|exec(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.ExecOptions;kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.stream.ExecSession,0:0>){0§<kotlin.Any?>}[0]
+    abstract suspend fun <#A1: kotlin/Any?> portForward(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/PortForwardOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.stream/PortForwardConnection, #A1>): #A1 // io.github.johnnycube.kubekmp.writes/KubeWriter.portForward|portForward(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.PortForwardOptions;kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.stream.PortForwardConnection,0:0>){0§<kotlin.Any?>}[0]
+    abstract suspend fun create(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/CreateOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.writes/KubeWriter.create|create(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.CreateOptions){}[0]
+    abstract suspend fun delete(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/DeleteOptions = ...): io.github.johnnycube.kubekmp.client/DeleteResult // io.github.johnnycube.kubekmp.writes/KubeWriter.delete|delete(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
+    abstract suspend fun deleteCollection(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions = ..., io.github.johnnycube.kubekmp.client/DeleteOptions = ...): io.github.johnnycube.kubekmp.client/DeleteCollectionResult // io.github.johnnycube.kubekmp.writes/KubeWriter.deleteCollection|deleteCollection(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
+    abstract suspend fun patch(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/Patch, io.github.johnnycube.kubekmp.client/PatchOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.writes/KubeWriter.patch|patch(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.Patch;io.github.johnnycube.kubekmp.client.PatchOptions){}[0]
+    abstract suspend fun update(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/UpdateOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.writes/KubeWriter.update|update(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.UpdateOptions){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.writes/OutgoingWrite { // io.github.johnnycube.kubekmp.writes/OutgoingWrite|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.writes/WriteKind, kotlin/String, kotlin/String, kotlin/String?, kotlin/String, kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, kotlin/String?, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>, kotlin/String?, kotlin/ByteArray?, kotlin/Int) // io.github.johnnycube.kubekmp.writes/OutgoingWrite.<init>|<init>(io.github.johnnycube.kubekmp.writes.WriteKind;kotlin.String;kotlin.String;kotlin.String?;kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>;kotlin.String?;kotlin.ByteArray?;kotlin.Int){}[0]
+
+    final val attempt // io.github.johnnycube.kubekmp.writes/OutgoingWrite.attempt|{}attempt[0]
+        final fun <get-attempt>(): kotlin/Int // io.github.johnnycube.kubekmp.writes/OutgoingWrite.attempt.<get-attempt>|<get-attempt>(){}[0]
+    final val contentType // io.github.johnnycube.kubekmp.writes/OutgoingWrite.contentType|{}contentType[0]
+        final fun <get-contentType>(): kotlin/String? // io.github.johnnycube.kubekmp.writes/OutgoingWrite.contentType.<get-contentType>|<get-contentType>(){}[0]
+    final val group // io.github.johnnycube.kubekmp.writes/OutgoingWrite.group|{}group[0]
+        final fun <get-group>(): kotlin/String // io.github.johnnycube.kubekmp.writes/OutgoingWrite.group.<get-group>|<get-group>(){}[0]
+    final val kind // io.github.johnnycube.kubekmp.writes/OutgoingWrite.kind|{}kind[0]
+        final fun <get-kind>(): io.github.johnnycube.kubekmp.writes/WriteKind // io.github.johnnycube.kubekmp.writes/OutgoingWrite.kind.<get-kind>|<get-kind>(){}[0]
+    final val method // io.github.johnnycube.kubekmp.writes/OutgoingWrite.method|{}method[0]
+        final fun <get-method>(): kotlin/String // io.github.johnnycube.kubekmp.writes/OutgoingWrite.method.<get-method>|<get-method>(){}[0]
+    final val name // io.github.johnnycube.kubekmp.writes/OutgoingWrite.name|{}name[0]
+        final fun <get-name>(): kotlin/String? // io.github.johnnycube.kubekmp.writes/OutgoingWrite.name.<get-name>|<get-name>(){}[0]
+    final val namespace // io.github.johnnycube.kubekmp.writes/OutgoingWrite.namespace|{}namespace[0]
+        final fun <get-namespace>(): kotlin/String? // io.github.johnnycube.kubekmp.writes/OutgoingWrite.namespace.<get-namespace>|<get-namespace>(){}[0]
+    final val query // io.github.johnnycube.kubekmp.writes/OutgoingWrite.query|{}query[0]
+        final fun <get-query>(): kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> // io.github.johnnycube.kubekmp.writes/OutgoingWrite.query.<get-query>|<get-query>(){}[0]
+    final val resource // io.github.johnnycube.kubekmp.writes/OutgoingWrite.resource|{}resource[0]
+        final fun <get-resource>(): kotlin/String // io.github.johnnycube.kubekmp.writes/OutgoingWrite.resource.<get-resource>|<get-resource>(){}[0]
+    final val server // io.github.johnnycube.kubekmp.writes/OutgoingWrite.server|{}server[0]
+        final fun <get-server>(): kotlin/String // io.github.johnnycube.kubekmp.writes/OutgoingWrite.server.<get-server>|<get-server>(){}[0]
+    final val subresource // io.github.johnnycube.kubekmp.writes/OutgoingWrite.subresource|{}subresource[0]
+        final fun <get-subresource>(): kotlin/String? // io.github.johnnycube.kubekmp.writes/OutgoingWrite.subresource.<get-subresource>|<get-subresource>(){}[0]
+    final val tlsServerName // io.github.johnnycube.kubekmp.writes/OutgoingWrite.tlsServerName|{}tlsServerName[0]
+        final fun <get-tlsServerName>(): kotlin/String? // io.github.johnnycube.kubekmp.writes/OutgoingWrite.tlsServerName.<get-tlsServerName>|<get-tlsServerName>(){}[0]
+    final val version // io.github.johnnycube.kubekmp.writes/OutgoingWrite.version|{}version[0]
+        final fun <get-version>(): kotlin/String // io.github.johnnycube.kubekmp.writes/OutgoingWrite.version.<get-version>|<get-version>(){}[0]
+
+    final fun body(): kotlin/ByteArray? // io.github.johnnycube.kubekmp.writes/OutgoingWrite.body|body(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.writes/OutgoingWrite.toString|toString(){}[0]
+}

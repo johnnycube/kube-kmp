@@ -2,8 +2,26 @@
   Draft for the next release. Rename to v<version>.md when the release is cut.
 -->
 
+## Added
+
+- **`kube-kmp-writes`, the write API of 0.3.0, ahead of its use.** A new artifact with `KubeWriter` (the seven
+  writes of `KubeClient`, with the same signatures), `SendCheck`, `OutgoingWrite`, `WriteKind` and the opt-in marker
+  `KubeWriteApi`. In 0.3.0 the client hands out a writer with `client.writer(check)`, over the same session, the same
+  credentials and their refresh and the same TLS settings as its reads; no second login and no second client. The
+  check is asked right before each attempt of a write leaves, also after the client's own waits, and a refusal ends
+  the call with nothing sent. Nothing uses the artifact yet; the writes are still members of `KubeClient`.
+- **`KubeException.NotSent`** with `NotSentReason`: the caller's check stopped a write, and nothing was sent. Nothing
+  throws it yet. A fifth case of the sealed class: an exhaustive `when` over `KubeException` needs a branch for it.
+  `RetryPolicy` never retries it.
+
 ## Changed
 
+- **The option and result types of the writes are in `kube-kmp-core` now**, with their package and names:
+  `Patch`, `DeleteResult`, `DeleteCollectionResult`, `ListOptions`, `WriteOptions`, `CreateOptions`, `UpdateOptions`,
+  `PatchOptions`, `DeleteOptions`, `Preconditions`, `FieldValidation`, `PropagationPolicy`, `ResourceVersionMatch`.
+  kube-kmp-client exports kube-kmp-core with `api`, so imports and JVM and klib signatures are unchanged. The package
+  `io.github.johnnycube.kubekmp.client` is now split across the two artifacts, which matters only to a consumer on the
+  Java module path.
 - **A close by the owner while the loopback receiver waits now fails the wait with `IllegalStateException`.** As
   `AppLinkRedirects` does, `LoopbackRedirectReceiver.awaitCallback` ends with `IllegalStateException("The redirect
   receiver was closed")`, no longer with an internal `IOException`. The `RedirectReceiver` contract now says so.

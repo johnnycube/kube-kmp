@@ -23,11 +23,12 @@ Status:
 
 | Module | Depends on | Contents |
 | --- | --- | --- |
-| `kube-kmp-core` | serialization | `KubeObject`, `ResourcePaths` and its scope types, `KubeException`, `KubeStatus`, watch and Table parsing, `KubeLimits` / `JsonLimits`, `ServerOrigin` / `WebUrl` (from the auth/config branch), `@InternalKubeKmpApi` |
+| `kube-kmp-core` | serialization | `KubeObject`, `ResourcePaths` and its scope types, `KubeException` (with `NotSent`), the write options and results (package `io.github.johnnycube.kubekmp.client`), `KubeStatus`, watch and Table parsing, `KubeLimits` / `JsonLimits`, `ServerOrigin` / `WebUrl` (from the auth/config branch), `@InternalKubeKmpApi` |
 | `kube-kmp-transport` | core, coroutines; engines: Ktor, OkHttp, CIO, Darwin, crypto | `CredentialSource` and the 401 contract, `ServerEndpoint`, `TlsTrust` / `ClientIdentity` / `TlsConfig`, `CaPinning`, timeouts, retry, limits, `EngineFactory` / `EnginePool`, header redaction, `EngineErrors`. `commonMain` has no crypto and no Ktor; the engine factories in `jvmMain` / `iosMain` do |
 | `kube-kmp-client` | core, transport (api), stream (api), Ktor core | `KubeClient`, `KtorKubeClient`, `KubeClients`, `KubeEngines`, per-verb options, request building and response decoding, discovery and its cache, informer |
 | `kube-kmp-stream` | core, transport (api) | Channel protocol negotiation and codec for exec and attach; the exec session and the port-forward connection over the `FrameSocket` port |
 | `kube-kmp-testing` | client | `FakeKubeClient` for consumers' tests |
+| `kube-kmp-writes` | core, stream (api) | The write API for 0.3.0: `KubeWriter`, `SendCheck`, `OutgoingWrite`, `WriteKind`, the `KubeWriteApi` marker. Not used by the client yet; the writes are still members of `KubeClient` |
 
 Plumbing marked `@InternalKubeKmpApi` includes the JSON helpers, `KubeRequests` / `KubeResponses`,
 `WatchLineFramer`, `KubeJson` and `KubeMediaTypes`.
