@@ -47,6 +47,11 @@ import io.github.johnnycube.kubekmp.stream.PortForwardOptions
  * with `TransportFailure.ConnectionLost` and the write is not sent again: the server may or may not have applied it,
  * so read the object before you repeat it. The writes return what the server answered, so a dry run
  * (`WriteOptions.dryRun`, `DeleteOptions.dryRun`, sent as `dryRun=All`) gives the object to compare with the live one.
+ *
+ * **A fault of kube-kmp.** On the OkHttp engines a request leaves only through kube-kmp's fence (a read, or a write
+ * with its gate). A call whose request the fence refuses fails with [IllegalStateException], never with a
+ * [KubeException]: nothing of it was sent, and the cause is a bug in kube-kmp, not the network or the server. It is
+ * not tried again.
  */
 @KubeWriteApi
 public interface KubeWriter {

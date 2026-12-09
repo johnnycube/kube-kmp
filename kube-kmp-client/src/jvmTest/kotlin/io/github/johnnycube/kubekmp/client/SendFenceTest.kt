@@ -13,9 +13,15 @@ import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.okhttp.OkHttpConfig
+import io.ktor.client.request.HttpSendPipeline
 import io.ktor.client.request.header
+import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -30,6 +36,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -95,6 +102,61 @@ class SendFenceTest {
         client.close()
     }
 
+    /**
+     * The review's P1: a second HttpClient on the client's own engine (`::HttpClient` called through a value), with
+     * the bearer token, has no mark; the fence refuses it, as it refuses a request whose mark a pipeline step removes,
+     * and OkHttp called directly with the engine's client.
+     */
+    @Test
+    fun aRequestAroundTheClientsHttpClientIsRefusedToo() = fenced {
+        val client = client()
+        val url = "https://localhost:${server.port}/api/v1/namespaces/shop/configmaps/web"
+        val make: (HttpClientEngine, HttpClientConfig<*>.() -> Unit) -> HttpClient = ::HttpClient
+        val plain = make(client.http().engine) { expectSuccess = false }
+        val second = runCatching {
+            plain.prepareRequest(url) {
+                method = HttpMethod.Delete
+                header(HttpHeaders.Authorization, "Bearer token-1")
+            }.execute { }
+        }
+        assertTrue(second.isFailure, "a second HttpClient's DELETE failed")
+        assertTrue(runCatching { plain.request(url) }.isFailure, "and its GET too: it carries no mark")
+
+        val stripped = client()
+        stripped.http().sendPipeline.intercept(HttpSendPipeline.State) { context.headers.remove(SendGates.MARK_HEADER) }
+        assertTrue(runCatching { stripped.http().request(url) { method = HttpMethod.Delete } }.isFailure, "mark removed")
+
+        val okHttp = ((client.http().engine.config as OkHttpConfig).preconfigured)!!
+        val raw = runCatching {
+            okHttp.newCall(okhttp3.Request.Builder().url(url).delete().header("Authorization", "Bearer token-1").build()).execute().close()
+        }
+        assertTrue(raw.exceptionOrNull() is java.io.IOException, "OkHttp directly")
+        assertEquals(emptyList(), received.map { "${it.method} ${it.target}" }, "nothing left the engine")
+
+        // A refusal is a fault of kube-kmp, not a lost connection: the client reports IllegalStateException.
+        val engineFailure = KtorKubeClient::class.java.getDeclaredMethod("engineFailure", Throwable::class.java).apply {
+            isAccessible = true
+        }
+        val mapped = engineFailure.invoke(client, second.exceptionOrNull()) as Throwable
+        assertTrue(mapped is IllegalStateException && "nothing was sent" in mapped.message.orEmpty(), mapped.toString())
+        plain.close()
+        stripped.close()
+        client.close()
+    }
+
+    @Test
+    fun aGetIntoAPodOrNodeIsRefusedByTheClientAndByTheFence() = fenced {
+        val client = client()
+        val service = ResourceRef(GroupVersionResource("", "v1", "services"), namespaced = true).obj("web", "shop")
+        // The review's P2: GET .../services/web/proxy/shutdown went out.
+        assertFailsWith<IllegalArgumentException> { client.get(service.subresource("proxy")) }
+        val viaHttp =
+            runCatching { client.http().request("https://localhost:${server.port}/api/v1/namespaces/shop/services/web/proxy/shutdown") }
+        assertTrue(viaHttp.isFailure)
+        assertEquals(emptyList(), received.map { "${it.method} ${it.target}" })
+        client.close()
+    }
+
     @Test
     fun readsReviewsAndTheWriterPass() = fenced {
         val client = client()
@@ -115,12 +177,12 @@ class SendFenceTest {
             listOf("GET", "POST", "POST", "POST", "DELETE", "POST"),
             received.map { it.method },
         )
-        assertTrue(received.all { it.headers[SendGates.API_HEADER] == null && it.headers[SendGates.HEADER] == null }, "no mark leaves")
+        assertTrue(received.all { it.headers[SendGates.MARK_HEADER] == null && it.headers[SendGates.HEADER] == null }, "no mark leaves")
         // A request through the client's own HttpClient that reads passes as well.
         received.clear()
         client.http().request("https://localhost:${server.port}/version") { setBody("") }
         assertEquals(listOf("GET /version"), received.map { "${it.method} ${it.target}" })
-        assertNull(received.single().headers[SendGates.API_HEADER])
+        assertNull(received.single().headers[SendGates.MARK_HEADER])
         client.close()
     }
 }

@@ -59,10 +59,10 @@ val jvmTest = tasks.named<Test>("jvmTest") {
     // sources and the build files, for the rules that a dump cannot show.
     val api = layout.projectDirectory.dir("api")
     val sources = layout.projectDirectory.dir("src")
-    inputs.dir(api).withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.dir(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(api).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("apiDumps")
+    inputs.dir(sources).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("sourceRules")
     inputs.files(layout.projectDirectory.file("build.gradle.kts"), rootProject.layout.projectDirectory.file("build.gradle.kts"))
-        .withPathSensitivity(PathSensitivity.RELATIVE)
+        .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("buildFiles")
     systemProperty("kubekmp.client.apiDir", api.asFile.absolutePath)
     systemProperty("kubekmp.client.srcDir", sources.asFile.absolutePath)
     systemProperty("kubekmp.client.buildFile", layout.projectDirectory.file("build.gradle.kts").asFile.absolutePath)

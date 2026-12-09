@@ -18,6 +18,7 @@ import io.github.johnnycube.kubekmp.transport.JvmClientIdentity
 import io.github.johnnycube.kubekmp.transport.NoCredentialSource
 import io.github.johnnycube.kubekmp.transport.OkHttpEngineFactory
 import io.github.johnnycube.kubekmp.transport.PlainHttpEngineFactory
+import io.github.johnnycube.kubekmp.transport.SendGates
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.Timeouts
@@ -28,6 +29,7 @@ import io.github.johnnycube.kubekmp.transport.TransportLimits
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.client.request.header
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -208,7 +210,12 @@ class OkHttpTlsTest {
         val pinned = TlsConfig(TlsTrust.Pinned(setOf(pinOf(otherRoot)), base = customCa(root)))
         val engine = engines.tls.engineFor(EngineSpec(pinned, Timeouts(), TransportLimits()))
         val http = HttpClient(engine) { install(WebSockets) }
-        val error = assertFailsWith<Exception> { http.webSocket("wss://localhost:${server.port}/api/v1/namespaces/a/pods/b/exec") { } }
+        // With a gate, as the writer sends an upgrade, so that the fence lets it reach the handshake.
+        val error = SendGates.open { true }.use { gate ->
+            assertFailsWith<Exception> {
+                http.webSocket("wss://localhost:${server.port}/api/v1/namespaces/a/pods/b/exec", { header(SendGates.HEADER, gate.id) }) { }
+            }
+        }
         assertIs<TransportFailure.CaChanged>(assertIs<KubeException.Transport>(EngineErrors.classify(error)).failure)
         http.close()
     }

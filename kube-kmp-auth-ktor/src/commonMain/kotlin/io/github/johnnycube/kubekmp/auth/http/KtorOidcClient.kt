@@ -18,6 +18,7 @@ import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.transport.EngineErrors
 import io.github.johnnycube.kubekmp.transport.EnginePool
 import io.github.johnnycube.kubekmp.transport.EngineSpec
+import io.github.johnnycube.kubekmp.transport.SendGates
 import io.github.johnnycube.kubekmp.transport.SensitiveHeaders
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TransportLimits
@@ -67,6 +68,10 @@ import kotlin.time.TimeSource
  * - Nothing it throws or returns carries a token, a body or a header ([OidcHttpException]); the optional
  *   [listener] sees redacted headers only.
  * - [CancellationException] is always rethrown.
+ * - On the OkHttp engines of kube-kmp every request carries the OIDC client's mark (`SendGates`): a GET, or a form
+ *   POST, without bearer token, cookie or method override. A request the fence refuses would be a fault of kube-kmp;
+ *   it is reported as [OidcHttpProblem.TRANSPORT], nothing sent, so that the session logic sees the one failure type
+ *   it handles (a refresh is then a transient failure, the session stays).
  *
  * Discovery documents are cached per identity for [OidcHttpConfig.metadataMaxAge]. Create one instance per
  * process and pass it to `OidcSessionRegistry` as both endpoint and revocation.
@@ -239,6 +244,7 @@ public class KtorOidcClient(
         var problem: OidcHttpProblem? = null
         try {
             val engine = engines.engineFor(EngineSpec(TlsConfig(clientSettings.trust), config.engineTimeouts, TransportLimits()))
+            val marked = SendGates.covers(engine)
             val client = HttpClient(engine) {
                 expectSuccess = false
                 followRedirects = false
@@ -249,6 +255,8 @@ public class KtorOidcClient(
                         this.method = method
                         url(url)
                         for ((name, value) in headers) header(name, value)
+                        // The fence of kube-kmp's OkHttp engines lets out only marked requests (SendGates).
+                        if (marked) header(SendGates.MARK_HEADER, SendGates.oidcMark())
                         if (body != null) setBody(TextContent(body, ContentType.Application.FormUrlEncoded))
                     }.execute { response ->
                         status = response.status.value

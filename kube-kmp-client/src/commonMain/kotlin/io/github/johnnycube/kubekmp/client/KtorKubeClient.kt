@@ -171,7 +171,7 @@ public class KtorKubeClient(
             val mark = SendGates.apiMark(endpoint.basePath)
             install(
                 createClientPlugin("KubeKmpApiMark") {
-                    onRequest { request, _ -> request.headers[SendGates.API_HEADER] = mark }
+                    onRequest { request, _ -> request.headers[SendGates.MARK_HEADER] = mark }
                 },
             )
         }
@@ -259,8 +259,9 @@ public class KtorKubeClient(
      * The writes, over this client's own [exchange] and [webSocket]: the same server, TLS settings, engine, credential
      * executor, retry policy, timeouts and limits as every read. Each request is built before any I/O, as before, and
      * each attempt asks [check] (see [askCheck]). Private: no public class of the client has a writes supertype.
+     * Marked, not opted in: code of this client that builds one needs an opt-in, and only [newWriter] has it.
      */
-    @OptIn(KubeWriteApi::class)
+    @KubeWriteApi
     private inner class Writer(private val check: SendCheck) : KubeWriter {
         override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject {
             val spec = KubeRequests.create(target, obj, options, config.defaultFieldManager)
@@ -435,7 +436,7 @@ public class KtorKubeClient(
     /** The headers of a request as sent, for the listener: without the gate's and the mark, which never leave the engine. */
     private fun sent(entries: Set<Map.Entry<String, List<String>>>): List<Pair<String, String>> =
         entries.filterNot {
-            it.key.equals(SendGates.HEADER, ignoreCase = true) || it.key.equals(SendGates.API_HEADER, ignoreCase = true)
+            it.key.equals(SendGates.HEADER, ignoreCase = true) || it.key.equals(SendGates.MARK_HEADER, ignoreCase = true)
         }.flatMap { (name, values) ->
             values.map {
                 name to
@@ -821,10 +822,12 @@ public class KtorKubeClient(
     private suspend fun errorBody(response: HttpResponse): String? =
         BoundedBody.readOrNull(response.bodyAsChannel(), limits.maxBodyBytes, response.contentLength())?.decodeToString()
 
-    private fun engineFailure(error: Throwable): Throwable = when (error) {
-        is HttpRequestTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.REQUEST))
-        is ConnectTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.CONNECT))
-        is SocketTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.READ))
+    private fun engineFailure(error: Throwable): Throwable = when {
+        // The fence refused a request of this client: a fault of kube-kmp, not of the network (SendGates).
+        EngineErrors.refusedByFence(error) -> IllegalStateException(FENCE_REFUSED)
+        error is HttpRequestTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.REQUEST))
+        error is ConnectTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.CONNECT))
+        error is SocketTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.READ))
         else -> EngineErrors.classify(error) ?: error
     }
 
@@ -899,6 +902,7 @@ public class KtorKubeClient(
 
     private companion object {
         const val EXEC = "exec"
+        const val FENCE_REFUSED = "kube-kmp's fence refused a request of the client: a fault of kube-kmp; nothing was sent"
         const val PORT_FORWARD = "portforward"
         const val SWITCHING_PROTOCOLS = 101
         const val UNAUTHORIZED = 401

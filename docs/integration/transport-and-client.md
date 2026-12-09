@@ -956,17 +956,28 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   dumps, InternalKubeKmpApi included: GATED (the writer's entries), INERT (decided from the dump: not suspend, no
   Flow, no client or channel type) or READ; `ClientWritesApiTest` fails when the file and the dumps differ, and
   holds the main sources to rules a dump cannot show (where `KubeWriteApi` is opted in, no suppressed opt-in error,
-  no `runBlocking`, a reviewed list of every line that can send a write or an upgrade). `ReadEntriesTest` calls every
+  no `runBlocking`, no new thread, scope or coroutine start outside the files that have one today, a reviewed list of
+  every line that can send a write or an upgrade or reach the engine). `ReadEntriesTest` calls every
   READ entry, keyed by name and parameters, against a local server and allows only GETs without `Upgrade` that reach
   no exec, attach, port-forward or proxy, and the three review POSTs.
-- The same interceptor is a fence at run time. `KtorKubeClient` marks every request it sends on an OkHttp engine, and a
-  marked request leaves only as a read (a GET without `Upgrade`, or a POST of one of the three self-subject reviews)
-  or with a gate of the writer that says yes; anything else fails before it leaves, whatever code built it. So a
-  write that dodges the client's source rules (an alias of a request type, a method or path built at run time, a
-  branch no test takes) still cannot leave without the writer and its check. Requests without the mark, such as the
-  OIDC client's on the same engines, pass untouched. Darwin, the CIO engine of plain http clusters and engines built
-  elsewhere have no fence: there the check before the engine, the client's source rules (`ClientWritesApiTest`) and
-  its tests are all there is.
+- The same interceptor is a fence at run time, and it fails closed. A request leaves an OkHttp engine of
+  `OkHttpEngineFactory` only
+  - with a gate of the writer that says yes;
+  - with the mark of `KtorKubeClient`, which its own HttpClient puts on every request, as a read: a GET without
+    `Upgrade` or a method override that reaches no `exec`, `attach`, `portforward` or `proxy` (an encoded slash counts
+    as a slash), or a POST without query to exactly one of the three self-subject review paths;
+  - with the mark of the OIDC client, as a GET or POST without `Upgrade` and without a bearer token, on an engine
+    without a client certificate.
+
+  Anything else fails before it leaves, unmarked requests included: another HttpClient on the client's engine, a
+  pipeline step that drops the mark, or OkHttp called directly cannot write. The marks and the gate ids are random
+  values of the process, not forged by writing a header. What the fence does not stop is code that marks a request
+  or opens a gate itself through `SendGates` (`@InternalKubeKmpApi`); in the client those are reviewed lines of
+  `ClientWritesApiTest`, and its main code never names the OIDC mark. A request the fence refuses is a fault of
+  kube-kmp: the call fails with `IllegalStateException`, nothing was sent, and it is not retried. These engines serve
+  only kube-kmp's own clients; a consumer that sends its own requests through them is refused. Darwin, the CIO engine
+  of plain http clusters and engines built elsewhere have no fence: there the check before the engine, the client's
+  source rules (`ClientWritesApiTest`) and its tests are all there is.
 - False, or a check that throws an `Exception`, ends the call with `KubeException.NotSent` (`REFUSED`, `CHECK_FAILED`, the attempt):
   nothing of that attempt was sent, it is not tried again, and the failures of the attempts before (a 429, a 401, a
   failed connect, none of which applied anything) are its suppressed exceptions. A cancellation thrown by the check

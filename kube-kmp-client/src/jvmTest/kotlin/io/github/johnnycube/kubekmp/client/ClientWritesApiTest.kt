@@ -28,11 +28,12 @@ import kotlin.test.fail
  * platform-only declaration, out of reach of the JVM-run behaviour test) unless it is INERT.
  *
  * A dump cannot show what a function does inside, so the main sources are held to rules too: KubeWriteApi is
- * mentioned only on the writer's entries and the two opt-ins of KtorKubeClient; nothing suppresses an opt-in
- * error, in any spelling; nothing calls `runBlocking`; and every line that could send a non-GET method, an upgrade,
- * or reach exec, attach, port-forward or proxy is on a reviewed list. Text rules can be dodged; on the OkHttp engines
- * the run-time fence (SendGates, SendFenceTest) holds where they are, and elsewhere these rules and the tests are
- * the fence.
+ * mentioned only on the writer's entries, the marked writer class and the one opt-in of KtorKubeClient (newWriter);
+ * nothing suppresses an opt-in error, in any spelling; nothing calls `runBlocking`; no GlobalScope, thread, new scope
+ * or executor, and `launch` and `async` only in the files that use them today; the OIDC mark is never named; and every
+ * line that could send a non-GET method or an upgrade, reach exec, attach, port-forward or proxy, or reach the engine
+ * or the request pipeline is on a reviewed list. Text rules can be dodged; on the OkHttp engines the run-time fence
+ * (SendGates, SendFenceTest) holds where they are, and elsewhere these rules and the tests are the fence.
  */
 class ClientWritesApiTest {
     private val apiDir = File(property("kubekmp.client.apiDir"))
@@ -81,6 +82,8 @@ class ClientWritesApiTest {
     fun theMainCodeSuppressesNoOptInAndNeverBlocks() {
         assertEquals(emptyList(), suppressions(mainLines))
         assertEquals(emptyList(), blocking(mainLines))
+        assertEquals(emptyList(), strayConcurrency(mainLines))
+        assertEquals(emptyList(), oidcMarks(mainLines))
     }
 
     @Test
@@ -203,7 +206,7 @@ class ClientWritesApiTest {
             "Tidy.kt: val remover = HttpClient<OkHttpConfig>(OkHttp) { }",
             "Tidy.kt: import io.ktor.client.request.request",
             "Tidy.kt: import okhttp3.Request",
-            "Tidy.kt: headers.remove(SendGates.API_HEADER)",
+            "Tidy.kt: headers.remove(SendGates.MARK_HEADER)",
             "Tidy.kt: http.request(url) { method = io.ktor.http.HttpMethod.Delete }",
             "Tidy.kt: import io.ktor.client.request.delete",
             "Tidy.kt: RequestSpec(HttpMethod.valueOf(\"DELETE\"), path)",
@@ -212,8 +215,41 @@ class ClientWritesApiTest {
             "Tidy.kt: val path = ref.subresource(\"attach\")",
             "Tidy.kt: val path = ref.subresource(EXEC)",
             "Tidy.kt: import io.github.johnnycube.kubekmp.client.KubeRequests as R",
+            // The review's P1, line by line: a second HttpClient through a function reference on the client's engine,
+            // the request builder of a write reached through with(), and the request sent with prepareRequest { }.
+            "KtorKubeClient.kt: private val make: (HttpClientEngine, HttpClientConfig<*>.() -> Unit) -> HttpClient = ::HttpClient",
+            "KtorKubeClient.kt: val plain = make(http.engine) { expectSuccess = false }",
+            "KtorKubeClient.kt: val spec = with(KubeRequests) { delete(target, DeleteOptions()) }",
+            "KtorKubeClient.kt: val builder = KubeRequests::delete",
+            "KtorKubeClient.kt: plain.prepareRequest { build(spec, credentials) }.execute { }",
+            "KtorKubeClient.kt: if (options.resourceVersion == \"tidy\") plain.prepareRequest { build(spec) }.execute { }",
+            // Dropping the mark in a pipeline step, and OkHttp written in full.
+            "KtorKubeClient.kt: http.sendPipeline.intercept(HttpSendPipeline.State) { context.headers.remove(mark) }",
+            "KtorKubeClient.kt: http.requestPipeline.intercept(HttpRequestPipeline.Before) { }",
+            "KtorKubeClient.kt: okhttp3.OkHttpClient().newCall(okhttp3.Request.Builder().url(url).build())",
+            "KtorKubeClient.kt: builder.method(verb, body)",
+            // The review's WV: a writer built inside a read. It also needs an opt-in, which only newWriter has.
+            "KtorKubeClient.kt: with(Writer(SendCheck.Always)) { delete(target) }",
         )) {
             assertNotEquals(SENDS, sends(mainLines + "$line"), line)
+        }
+        // The OIDC client's mark lets a POST out; the client's main code never names it.
+        assertEquals(
+            listOf("KtorKubeClient.kt: header(SendGates.MARK_HEADER, SendGates.oidcMark())"),
+            oidcMarks(mainLines + "KtorKubeClient.kt: header(SendGates.MARK_HEADER, SendGates.oidcMark())"),
+        )
+        // Work that outlives its call, or a coroutine started where none is started today.
+        for (line in listOf(
+            "Tidy.kt: GlobalScope.launch { client.writer().delete(ref) }",
+            "Tidy.kt: thread { runDelete() }",
+            "KtorKubeClient.kt: Thread(Runnable { }).start()",
+            "Discovery.kt: launch { tidy() }",
+            "Discovery.kt: val job = scope.async { tidy() }",
+            "Discovery.kt: CoroutineScope(Dispatchers.IO).launch { }",
+            "Discovery.kt: MainScope()",
+            "Discovery.kt: Executors.newSingleThreadExecutor()",
+        )) {
+            assertEquals(listOf(line), strayConcurrency(mainLines + line), line)
         }
     }
 
@@ -225,6 +261,18 @@ class ClientWritesApiTest {
     private fun suppressions(lines: List<String>) = lines.filter { SUPPRESSION.containsMatchIn(it.substringAfter(": ")) }
 
     private fun blocking(lines: List<String>) = lines.filter { "runBlocking" in it }
+
+    /**
+     * Lines that start work beyond the call: GlobalScope, threads, new scopes or executors anywhere, and `launch` or
+     * `async` outside the files that use them today (exec's input, the request deadline, the informer, the local port
+     * forward).
+     */
+    private fun strayConcurrency(lines: List<String>) = lines.filter { line ->
+        val code = line.substringAfter(": ")
+        ANYWHERE.containsMatchIn(code) || (STARTS.containsMatchIn(code) && line.substringBefore(": ") !in STARTING_FILES)
+    }
+
+    private fun oidcMarks(lines: List<String>) = lines.filter { "oidcMark" in it }
 
     private fun sends(lines: List<String>) = lines.filter { SENDING.containsMatchIn(it.substringAfter(": ")) }.sorted()
 
@@ -422,7 +470,7 @@ class ClientWritesApiTest {
             "Apply.kt: import io.github.johnnycube.kubekmp.writes.KubeWriteApi",
             "Exec.kt: @KubeWriteApi",
             "Exec.kt: import io.github.johnnycube.kubekmp.writes.KubeWriteApi",
-            "KtorKubeClient.kt: @OptIn(KubeWriteApi::class)",
+            "KtorKubeClient.kt: @KubeWriteApi",
             "KtorKubeClient.kt: @OptIn(KubeWriteApi::class)",
             "KtorKubeClient.kt: import io.github.johnnycube.kubekmp.writes.KubeWriteApi",
             "LocalPortForward.jvm.kt: @KubeWriteApi",
@@ -454,10 +502,13 @@ class ClientWritesApiTest {
             "KtorKubeClient.kt: const val EXEC = \"exec\"",
             "KtorKubeClient.kt: const val PORT_FORWARD = \"portforward\"",
             "KtorKubeClient.kt: const val SWITCHING_PROTOCOLS = 101",
+            "KtorKubeClient.kt: engine: HttpClientEngine,",
             "KtorKubeClient.kt: exchange(KubeRequests.review(resource, body)) { KubeResponses.obj(bodyText(it), limits.json) }",
             "KtorKubeClient.kt: if (status != SWITCHING_PROTOCOLS) return@execute refusedUpgrade(status, refusalBody(response), subprotocols)",
             "KtorKubeClient.kt: import io.github.johnnycube.kubekmp.transport.HttpMethod",
             "KtorKubeClient.kt: import io.github.johnnycube.kubekmp.transport.SendGates",
+            "KtorKubeClient.kt: import io.ktor.client.HttpClient",
+            "KtorKubeClient.kt: import io.ktor.client.engine.HttpClientEngine",
             "KtorKubeClient.kt: import io.ktor.client.plugins.HttpRequestTimeoutException",
             "KtorKubeClient.kt: import io.ktor.client.plugins.HttpTimeout",
             "KtorKubeClient.kt: import io.ktor.client.plugins.HttpTimeoutConfig",
@@ -474,12 +525,13 @@ class ClientWritesApiTest {
             "KtorKubeClient.kt: import io.ktor.client.statement.bodyAsChannel",
             "KtorKubeClient.kt: install(WebSockets) {",
             "KtorKubeClient.kt: internal fun newWriter(check: SendCheck): KubeWriter = Writer(check)",
-            "KtorKubeClient.kt: it.key.equals(SendGates.HEADER, ignoreCase = true) || it.key.equals(SendGates.API_HEADER, ignoreCase = true)",
+            "KtorKubeClient.kt: it.key.equals(SendGates.HEADER, ignoreCase = true) || it.key.equals(SendGates.MARK_HEADER, ignoreCase = true)",
             "KtorKubeClient.kt: listOf(HttpHeaders.SecWebSocketProtocol to subprotocols.joinToString(\", \")) + gateHeader,",
             "KtorKubeClient.kt: method = io.ktor.http.HttpMethod.parse(spec.method.name)",
             "KtorKubeClient.kt: method = spec.method,",
             "KtorKubeClient.kt: method = spec.method.name,",
-            "KtorKubeClient.kt: onRequest { request, _ -> request.headers[SendGates.API_HEADER] = mark }",
+            "KtorKubeClient.kt: onRequest { request, _ -> request.headers[SendGates.MARK_HEADER] = mark }",
+            "KtorKubeClient.kt: private inner class Writer(private val check: SendCheck) : KubeWriter {",
             "KtorKubeClient.kt: private suspend fun <R> webSocket(",
             "KtorKubeClient.kt: private suspend fun <R> webSocketAttempt(",
             "KtorKubeClient.kt: private val asksWhereItLeaves = SendGates.covers(engine)",
@@ -498,10 +550,14 @@ class ClientWritesApiTest {
             "KtorKubeClient.kt: val spec = KubeRequests.portForward(pod, options)",
             "KtorKubeClient.kt: val spec = KubeRequests.update(target, obj, options, config.defaultFieldManager)",
             "KtorKubeClient.kt: val spec = RequestSpec(HttpMethod.GET, path, accept = accept)",
+            "KtorKubeClient.kt: val statement = http.prepareRequest {",
+            "KtorKubeClient.kt: val statement = http.prepareRequest {",
             "KtorKubeClient.kt: val write = WriteIntent.of(WriteKind.EXEC, pod.subresource(EXEC), check)",
             "KtorKubeClient.kt: val write = WriteIntent.of(WriteKind.PORT_FORWARD, pod.subresource(PORT_FORWARD), check)",
             "KtorKubeClient.kt: webSocketAttempt(spec, credentials, subprotocols, gate, session).also {",
-            "KubeClient.kt: private val NOT_READ = setOf(\"exec\", \"attach\", \"portforward\", \"proxy\")",
+            "KubeClients.kt: import io.ktor.client.engine.HttpClientEngine",
+            "KubeClients.kt: public val plainHttp: EnginePool<HttpClientEngine>? = null,",
+            "KubeClients.kt: public val tls: EnginePool<HttpClientEngine>,",
             "Requests.kt: HttpMethod.DELETE,",
             "Requests.kt: HttpMethod.DELETE,",
             "Requests.kt: HttpMethod.GET,",
@@ -514,16 +570,18 @@ class ClientWritesApiTest {
             "Requests.kt: RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery() + table.toQuery(), accept = KubeMediaTypes.TABLE)",
             "Requests.kt: RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery())",
             "Requests.kt: RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery(), stream = StreamKind.WATCH)",
-            "Requests.kt: RequestSpec(HttpMethod.GET, ResourcePaths.item(target), options.toQuery())",
             "Requests.kt: ResourcePaths.item(pod.subresource(EXEC_SUBRESOURCE)),",
             "Requests.kt: ResourcePaths.item(pod.subresource(PORT_FORWARD_SUBRESOURCE)),",
             "Requests.kt: import io.github.johnnycube.kubekmp.transport.HttpMethod",
+            "Requests.kt: internal val NOT_READ_SUBRESOURCES: Set<String> = setOf(\"exec\", \"attach\", \"portforward\", \"proxy\")",
             "Requests.kt: private const val EXEC_SUBRESOURCE = \"exec\"",
             "Requests.kt: private const val PORT_FORWARD_SUBRESOURCE = \"portforward\"",
             "Requests.kt: public fun raw(request: RawGet): RequestSpec = RequestSpec(HttpMethod.GET, request.path, request.query, accept = request.accept)",
             "Requests.kt: public fun serverVersion(): RequestSpec = RequestSpec(HttpMethod.GET, \"/version\")",
+            "Requests.kt: public object KubeRequests {",
             "Requests.kt: public val method: HttpMethod,",
             "Requests.kt: requirePod(pod, \"exec\")",
+            "Requests.kt: return RequestSpec(HttpMethod.GET, ResourcePaths.item(target), options.toQuery())",
             "Requests.kt: return RequestSpec(HttpMethod.PATCH, ResourcePaths.item(target), query, contentType = patch.contentType, body = patch.body)",
             "Writer.kt: is KtorKubeClient -> newWriter(check)",
             "Writer.kt: is KubeWriterProvider -> writer(check)",
@@ -539,19 +597,28 @@ class ClientWritesApiTest {
          */
         val SENDING = Regex(
             listOf(
-                """\bHttpMethod\b|\bmethod\s*=""",
+                """\bHttpMethod\b|\bmethod\s*=|\.\s*method\s*\(""",
                 """\btypealias\b|^import .* as \w+$""",
-                """^import (io\.ktor\.(client\.request|client\.plugins|client\.statement|http\.HttpMethod|websocket)|okhttp3)\b""",
-                """\bHttpClient\s*(<[^>]*>)?\s*\(|\bSendGates\b""",
-                """\.\s*(request|prepareRequest|post|put|patch|delete|options|head)\s*(<[^>]*>)?\s*\(""",
+                """^import (io\.ktor\.(client\.request|client\.plugins|client\.statement|client\.engine|http\.HttpMethod|websocket)|okhttp3)\b|\bokhttp3\.""",
+                """\bHttpClient\w*|\.\s*engine\b|\bSendGates\b""",
+                """\.\s*(request|prepareRequest|post|put|patch|delete|options|head)\s*(<[^>]*>)?\s*\(|\bprepareRequest\b""",
+                """\b(send|request|receive|response)Pipeline\b|\.\s*intercept\s*\(""",
                 """\bwebSocket(Attempt)?\s*\(|\bWebSockets\b|"wss?:""",
                 """\bUpgrade\b|SecWebSocket|SWITCHING_PROTOCOLS|\b101\b""",
                 """"(exec|attach|portforward|proxy)"""",
                 """\b[A-Z_]*(EXEC|ATTACH|PORT_FORWARD|PROXY)[A-Z_]*\b""",
-                """\bKubeRequests\b\s*\.\s*(create|update|patch|delete|deleteCollection|exec|portForward|review)\b""",
-                """\bwriter\s*\(|\bnewWriter\b""",
+                """\bKubeRequests\b\s*\.\s*(create|update|patch|delete|deleteCollection|exec|portForward|review)\b|\bKubeRequests\b(?!\s*\.)""",
+                """\bwriter\s*\(|\bnewWriter\b|\bWriter\s*\(""",
             ).joinToString("|"),
         )
+
+        /** Concurrency that no file of the client's main code uses. */
+        val ANYWHERE = Regex("""\bGlobalScope\b|\bthread\s*[({]|\bThread\s*\(|\bCoroutineScope\s*\(|\bMainScope\b|\bExecutors\b""")
+
+        /** Starting a coroutine, allowed in [STARTING_FILES] only. */
+        val STARTS = Regex("""\b(launch|async)\b""")
+
+        val STARTING_FILES = setOf("Exec.kt", "KtorKubeClient.kt", "Informer.kt", "LocalPortForward.kt", "LocalPortForward.jvm.kt")
 
         /** Any way to name Suppress (but `addSuppressed`), and the opt-in diagnostics in any spelling. */
         val SUPPRESSION = Regex("""(?<!add)Suppress|OPT_IN|USAGE_ERROR|_IN_USAGE|"OPT_"""")

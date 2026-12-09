@@ -77,12 +77,17 @@ public enum class StreamKind {
     WEBSOCKET,
 }
 
+/** Subresources and path segments that reach into a pod or a node, where even a GET can change things. */
+internal val NOT_READ_SUBRESOURCES: Set<String> = setOf("exec", "attach", "portforward", "proxy")
+
 /** Builds the [RequestSpec] of every [KubeClient] call. Pure, so the HTTP mapping is tested without a server. */
 @InternalKubeKmpApi
 public object KubeRequests {
-    /** GET of one object. */
-    public fun get(target: ObjectRef, options: GetOptions): RequestSpec =
-        RequestSpec(HttpMethod.GET, ResourcePaths.item(target), options.toQuery())
+    /** GET of one object or subresource; never of one that reaches into a pod or a node ([NOT_READ_SUBRESOURCES]). */
+    public fun get(target: ObjectRef, options: GetOptions): RequestSpec {
+        require(target.subresource !in NOT_READ_SUBRESOURCES) { "A read does not reach ${target.subresource}" }
+        return RequestSpec(HttpMethod.GET, ResourcePaths.item(target), options.toQuery())
+    }
 
     /** GET of one page. */
     public fun list(target: CollectionRef, options: ListOptions): RequestSpec =

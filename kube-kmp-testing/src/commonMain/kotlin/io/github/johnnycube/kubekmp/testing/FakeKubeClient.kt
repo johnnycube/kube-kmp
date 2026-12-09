@@ -998,8 +998,11 @@ public class FakeKubeClient(
     @KubeWriteApi
     override fun writer(check: SendCheck): KubeWriter = Writer(check)
 
-    /** The writer of this fake: its writes, each asking [check] first. */
-    @OptIn(KubeWriteApi::class)
+    /**
+     * The writer of this fake: its writes, each asking [check] first. Marked, not opted in: only [writer], which
+     * carries the marker itself, may build one.
+     */
+    @KubeWriteApi
     private inner class Writer(private val check: SendCheck) : KubeWriter {
         override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
             this@FakeKubeClient.create(target, obj, options, check)

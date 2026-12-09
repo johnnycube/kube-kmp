@@ -52,6 +52,10 @@ import java.util.concurrent.TimeUnit
  *     before the call is queued, so [SendGateInterceptor] asks the write's gate ([SendGates]) again once the call
  *     leaves the queue, for REST calls and upgrades alike, and fails it unsent when the gate is closed. What is left
  *     after it is the connect of the call.
+ * 13. The same interceptor is the fence of [SendGates] and fails closed: a request leaves only with a gate that says
+ *     yes, or with the mark of a Kubernetes client as a read, or with the mark of the OIDC client (on an engine without
+ *     a client certificate). Every other request, unmarked ones included, fails unsent. Only kube-kmp's own clients
+ *     can use these engines.
  *
  * A WebSocket upgrade that the server refuses (403 without `create` on `pods/exec`, 404 for a missing pod) fails
  * inside OkHttp, which drops the server's answer. [UpgradeRefusalInterceptor] keeps its start for the client, so the
@@ -80,7 +84,7 @@ public class OkHttpEngineFactory : EngineFactory<HttpClientEngine> {
             .writeTimeout(timeouts.read.inWholeMilliseconds, TimeUnit.MILLISECONDS)
             .sslSocketFactory(tls.socketFactory, tls.trustManager)
             // First: a request whose gate is closed goes no further (point 12).
-            .addInterceptor(SendGateInterceptor())
+            .addInterceptor(SendGateInterceptor(withClientCertificate = spec.tls.clientIdentity != null))
             .addInterceptor(UpgradeRefusalInterceptor())
         tls.hostnameVerifier?.let { base.hostnameVerifier(it) }
         val client = base.build()

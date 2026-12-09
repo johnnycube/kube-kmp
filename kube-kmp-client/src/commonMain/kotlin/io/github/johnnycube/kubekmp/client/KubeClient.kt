@@ -73,10 +73,8 @@ public class RawGet private constructor(
             RawGet(ResourcePaths.item(ref).also { checkRead(it.split('/')) }, query, checkAccept(accept))
 
         /** The segments of a path that are never read with a GET of this client. */
-        private val NOT_READ = setOf("exec", "attach", "portforward", "proxy")
-
         private fun checkRead(segments: List<String>): List<String> {
-            val refused = segments.firstOrNull { it in NOT_READ }
+            val refused = segments.firstOrNull { it in NOT_READ_SUBRESOURCES }
             require(refused == null) { "A raw GET does not reach $refused" }
             return segments
         }
@@ -177,6 +175,9 @@ public enum class ReviewResource(
  *   with `fieldManagerConflicts` per field and owner (409 of a server-side apply), `isConflict` without them for a
  *   stale resource version or a failed delete precondition, `isAlreadyExists` on create.
  * - [close] releases the client's resources; calls after it fail with [IllegalStateException].
+ * - On the OkHttp engines a request leaves only through kube-kmp's fence (a read, or a write of the writer with its
+ *   gate). A call whose request the fence refuses fails with [IllegalStateException], never a [KubeException]:
+ *   nothing was sent, and the cause is a bug in kube-kmp.
  */
 public interface KubeClient : AutoCloseable {
     /** The discovery index, cached; refreshed when [DiscoveryCache] decides. */
@@ -185,7 +186,10 @@ public interface KubeClient : AutoCloseable {
     /** `/version` of the server. */
     public suspend fun serverVersion(): ServerVersion
 
-    /** One object or subresource (for example `status` or `scale`). */
+    /**
+     * One object or subresource (for example `status` or `scale`). A subresource `exec`, `attach`, `portforward` or
+     * `proxy` reaches into a pod or a node and is refused with [IllegalArgumentException] before any request.
+     */
     public suspend fun get(target: ObjectRef, options: GetOptions = GetOptions()): KubeObject
 
     /** One page of a collection. Use [listAll] for all pages. */

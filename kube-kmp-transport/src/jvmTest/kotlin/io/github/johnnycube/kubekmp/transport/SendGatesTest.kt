@@ -3,6 +3,7 @@ package io.github.johnnycube.kubekmp.transport
 import io.ktor.client.engine.cio.CIO
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -18,13 +19,17 @@ import kotlin.test.assertTrue
 /** [SendGateInterceptor] and [SendGates]: a request with a gate leaves only when its gate says yes, without the header. */
 class SendGatesTest {
     private val server = MockWebServer().apply { start() }
-    private val client = OkHttpClient.Builder().addInterceptor(SendGateInterceptor()).retryOnConnectionFailure(false).build()
+    private val client = client(withClientCertificate = false)
+
+    private fun client(withClientCertificate: Boolean) =
+        OkHttpClient.Builder().addInterceptor(SendGateInterceptor(withClientCertificate)).retryOnConnectionFailure(false).build()
 
     @AfterTest
     fun tearDown() = server.close()
 
     private fun call(vararg ids: String) {
-        val request = Request.Builder().url(server.url("/x")).apply { ids.forEach { addHeader(SendGates.HEADER, it) } }.build()
+        val request = Request.Builder().url(server.url("/x")).header(SendGates.MARK_HEADER, SendGates.apiMark(""))
+            .apply { ids.forEach { addHeader(SendGates.HEADER, it) } }.build()
         client.newCall(request).execute().close()
     }
 
@@ -70,13 +75,24 @@ class SendGatesTest {
     }
 
     /** Sends [method] to [path] as a Kubernetes client of a server at [base] does, with [gate] if any. */
-    private fun marked(method: String, path: String, base: String = "", gate: String? = null, upgrade: Boolean = false) {
+    private fun marked(
+        method: String,
+        path: String,
+        base: String = "",
+        gate: String? = null,
+        upgrade: Boolean = false,
+        mark: String? = SendGates.apiMark(base),
+        headers: List<Pair<String, String>> = emptyList(),
+        via: OkHttpClient = client,
+    ) {
         val body = if (method == "GET" || method == "HEAD") null else "{}".toRequestBody()
-        val request = Request.Builder().url(server.url(path)).method(method, body).header(SendGates.API_HEADER, SendGates.apiMark(base))
+        val request = Request.Builder().url(server.url(path)).method(method, body)
+            .apply { if (mark != null) header(SendGates.MARK_HEADER, mark) }
             .apply { if (gate != null) header(SendGates.HEADER, gate) }
             .apply { if (upgrade) header("Upgrade", "websocket") }
+            .apply { headers.forEach { (name, value) -> addHeader(name, value) } }
             .build()
-        client.newCall(request).execute().close()
+        via.newCall(request).execute().close()
     }
 
     @Test
@@ -87,7 +103,7 @@ class SendGatesTest {
         marked("POST", "/apis/authorization.k8s.io/v1/selfsubjectrulesreviews")
         marked("POST", "/k8s/clusters/c-1/apis/authentication.k8s.io/v1/selfsubjectreviews", base = "/k8s/clusters/c-1")
         assertEquals(4, server.requestCount)
-        assertNull(server.takeRequest().headers[SendGates.API_HEADER], "the mark never leaves the engine")
+        assertNull(server.takeRequest().headers[SendGates.MARK_HEADER], "the mark never leaves the engine")
 
         for ((method, path) in listOf(
             "DELETE" to "/api/v1/namespaces/shop/configmaps/web",
@@ -97,12 +113,32 @@ class SendGatesTest {
             "POST" to "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews?dryRun=All",
             "POST" to "/api/v1/namespaces/shop/services/web/proxy/apis/authorization.k8s.io/v1/selfsubjectaccessreviews",
             "HEAD" to "/version",
+            // Into a pod or a node, also behind an encoded slash, which the server decodes before it routes.
+            "GET" to "/api/v1/namespaces/shop/services/web/proxy/shutdown",
+            "GET" to "/api/v1/nodes/n1/proxy/metrics",
+            "GET" to "/api/v1/namespaces/shop/pods/web/exec?command=ls",
+            "GET" to "/api/v1/namespaces/shop/pods/web%2Fattach",
+            "GET" to "/api/v1/proxy/namespaces/shop/services/web",
+            "GET" to "/apis/example.com/v1/namespaces/shop/widgets/w/portforward",
         )) {
             assertFailsWith<SendFenceException>("$method $path") { marked(method, path) }
         }
         // A review path of another base, and an upgrade.
         assertFailsWith<SendFenceException> { marked("POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", base = "/k8s") }
         assertFailsWith<SendFenceException> { marked("GET", "/api/v1/namespaces/shop/pods/web/exec", upgrade = true) }
+        assertFailsWith<SendFenceException> { marked("GET", "/api/v1/namespaces/shop/pods", upgrade = true) }
+        // A GET that asks to be taken for another method.
+        for (name in listOf("X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override")) {
+            assertFailsWith<SendFenceException> {
+                marked("GET", "/api/v1/namespaces/shop/configmaps/web", headers = listOf(name to "DELETE"))
+            }
+        }
+        // Forged and unmarked: a mark is a random value of this process, not the header's name.
+        for (mark in listOf(null, "", "api", "api  ", "api 00 ", "api 0 base=", "oidc 00")) {
+            assertFailsWith<SendFenceException>("mark $mark") { marked("GET", "/version", mark = mark) }
+        }
+        // Two marks, even two valid ones.
+        assertFailsWith<SendFenceException> { marked("GET", "/version", headers = listOf(SendGates.MARK_HEADER to SendGates.apiMark(""))) }
         assertEquals(4, server.requestCount, "nothing refused was sent")
 
         // A write with a gate that says yes leaves; without one, or with one that says no, it does not.
@@ -114,20 +150,105 @@ class SendGatesTest {
     }
 
     @Test
-    fun anUnmarkedRequestPassesAsItIs() {
-        // The OIDC client's token requests share the engines; they carry no mark.
-        server.enqueue(MockResponse())
-        client.newCall(
-            Request.Builder().url(server.url("/token")).post("grant_type=refresh_token".toRequestBody()).build(),
-        ).execute().close()
-        assertEquals(1, server.requestCount)
+    fun anUnmarkedRequestIsRefusedWhateverItIs() {
+        // The review's P1: a DELETE through another HttpClient on the client's engine had no mark and left.
+        for (method in listOf("GET", "POST", "DELETE")) {
+            assertFailsWith<SendFenceException>(method) { marked(method, "/api/v1/namespaces/shop/configmaps/web", mark = null) }
+        }
+        assertEquals(0, server.requestCount)
     }
 
     @Test
-    fun aRequestWithoutAGatePassesUntouched() {
+    fun theOidcMarkLetsOutGetAndPostWithoutABearerTokenOnAnEngineWithoutClientCertificate() {
+        repeat(3) { server.enqueue(MockResponse()) }
+        val oidc = SendGates.oidcMark()
+        marked("GET", "/.well-known/openid-configuration", mark = oidc)
+        val form = "Content-Type" to "application/x-www-form-urlencoded"
+        marked("POST", "/token", mark = oidc, headers = listOf("Authorization" to "Basic Y2xpZW50OnNlY3JldA==", form))
+        marked("POST", "/revoke", mark = oidc, headers = listOf(form))
+        assertEquals(3, server.requestCount)
+        assertNull(server.takeRequest().headers[SendGates.MARK_HEADER])
+        assertFailsWith<SendFenceException> { marked("DELETE", "/api/v1/namespaces/shop/configmaps/web", mark = oidc) }
+        assertFailsWith<SendFenceException> { marked("PUT", "/token", mark = oidc) }
+        assertFailsWith<SendFenceException> {
+            marked("POST", "/api/v1/namespaces/shop/configmaps", mark = oidc, headers = listOf("Authorization" to "Bearer token-1"))
+        }
+        assertFailsWith<SendFenceException> { marked("GET", "/x", mark = oidc, upgrade = true) }
+        assertFailsWith<SendFenceException> {
+            marked("POST", "/token", mark = oidc, headers = listOf(form), via = client(withClientCertificate = true))
+        }
+        // The client's mark lets out a GET on an engine with a client certificate.
         server.enqueue(MockResponse())
-        call()
-        assertEquals(1, server.requestCount)
+        marked("GET", "/version", via = client(withClientCertificate = true))
+        assertEquals(4, server.requestCount)
+    }
+
+    /** The confirmation pass's R1: the decoded segments hid an encoded slash, an encoded letter and empty segments. */
+    @Test
+    fun aReviewPostMustBeExactlyTheReviewPathAsSent() {
+        for ((path, base) in listOf(
+            "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews%2F" to "",
+            "/apis/authorization.k8s.io%2Fv1/selfsubjectaccessreviews" to "",
+            "/apis/authorization.k8s.io/v1/%73elfsubjectaccessreviews" to "",
+            "//apis/authorization.k8s.io/v1/selfsubjectaccessreviews" to "",
+            "/apis//authorization.k8s.io/v1/selfsubjectaccessreviews" to "",
+            "/k8s//apis/authorization.k8s.io/v1/selfsubjectaccessreviews" to "/k8s",
+            "/k8s%2Fapis/authorization.k8s.io/v1/selfsubjectaccessreviews" to "/k8s",
+        )) {
+            assertFailsWith<SendFenceException>(path) { marked("POST", path, base = base) }
+        }
+        assertEquals(0, server.requestCount)
+    }
+
+    /** R2 and R3: every Authorization value counts, an OIDC POST is a form, and no cookie or method override. */
+    @Test
+    fun theOidcMarkChecksEveryAuthorizationValueAndOnlyLetsFormsPost() {
+        val oidc = SendGates.oidcMark()
+        fun raw(method: String, path: String, vararg headers: Pair<String, String>, type: String? = "application/x-www-form-urlencoded") {
+            val body = if (method == "GET") null else "a=b".toRequestBody(type?.toMediaType())
+            val request = Request.Builder().url(server.url(path)).method(method, body).header(SendGates.MARK_HEADER, oidc)
+                .apply { headers.forEach { (name, value) -> addHeader(name, value) } }
+                .build()
+            client.newCall(request).execute().close()
+        }
+        val refused = listOf<() -> Unit>(
+            // Two Authorization headers, the bearer token first, and a bearer token after a comma.
+            { raw("POST", "/api/v1/namespaces/shop/configmaps", "Authorization" to "Bearer token-1", "Authorization" to "Basic eDp5") },
+            { raw("POST", "/api/v1/namespaces/shop/configmaps", "Authorization" to "Basic eDp5, Bearer token-1") },
+            // Any body but a form, and no body.
+            { raw("POST", "/api/v1/namespaces/shop/configmaps", type = "application/json") },
+            { raw("POST", "/api/v1/namespaces/shop/configmaps", type = null) },
+            { raw("POST", "/token", "Content-Type" to "application/json") },
+            // A cookie, or a method override.
+            { raw("POST", "/token", "Cookie" to "session=1") },
+            { raw("GET", "/.well-known/openid-configuration", "Cookie" to "session=1") },
+            { raw("POST", "/api/v1/namespaces/shop/configmaps/web", "X-HTTP-Method-Override" to "DELETE") },
+        )
+        refused.forEachIndexed { i, send -> assertFailsWith<SendFenceException>("case $i") { send() } }
+        assertEquals(0, server.requestCount)
+        repeat(2) { server.enqueue(MockResponse()) }
+        raw("POST", "/token", "Authorization" to "Basic Y2xpZW50OnNlY3JldA==")
+        raw("POST", "/revoke", type = "application/x-www-form-urlencoded; charset=UTF-8")
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun gateIdsAndMarksAreRandom() {
+        val ids = List(3) { SendGates.open { true }.use { it.id } }
+        assertEquals(3, ids.toSet().size)
+        assertTrue(ids.all { it.length == 32 }, ids.toString())
+        assertTrue(SendGates.apiMark("/b").matches(Regex("api [0-9a-f]{32} base=/b")))
+        assertTrue(SendGates.oidcMark().matches(Regex("oidc [0-9a-f]{32}")))
+    }
+
+    @Test
+    fun aFenceRefusalIsToldApartFromATransportFailure() {
+        val refused = assertFailsWith<SendFenceException> { marked("DELETE", "/x") }
+        assertTrue(EngineErrors.refusedByFence(refused))
+        assertTrue(EngineErrors.refusedByFence(IllegalStateException("wrapped", refused)))
+        assertNull(EngineErrors.classify(refused), "never ConnectionLost")
+        assertFalse(EngineErrors.refusedByFence(IOException("broken pipe")))
+        assertFalse(EngineErrors.refusedByFence(SendGateClosedException()))
     }
 
     @Test

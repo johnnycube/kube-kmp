@@ -24,11 +24,20 @@ public object EngineErrors {
      */
     public fun classify(error: Throwable): KubeException? {
         if (error is CancellationException) return null
+        if (refusedByFence(error)) return null
         val related = related(error)
         related.firstOrNull { it is KubeException }?.let { return it as KubeException }
         val failure = platformFailure(related) ?: return null
         return KubeException.Transport(failure, "$failure (${error::class.simpleName})")
     }
+
+    /**
+     * True when the fence of a covered engine refused [error]'s request ([SendGates]): a request that neither reads
+     * nor carries a writer's gate, or one without a mark. Nothing of it was sent. It is a fault of kube-kmp, never a
+     * transport failure; callers report it as [IllegalStateException].
+     */
+    public fun refusedByFence(error: Throwable): Boolean =
+        error !is CancellationException && io.github.johnnycube.kubekmp.transport.refusedByFence(error)
 
     /**
      * The HTTP answer of a WebSocket upgrade that [error] reports, or null when [error] is no refused upgrade.

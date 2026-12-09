@@ -39,7 +39,7 @@ kotlin {
 // main classes of the JVM target (on the test classpath anyway).
 tasks.named<Test>("jvmTest") {
     val api = layout.projectDirectory.dir("api")
-    inputs.dir(api).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(api).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("apiDumps")
     systemProperty("kubekmp.writes.apiDir", api.asFile.absolutePath)
     // When both run, the tests read the dumps as updateKotlinAbi leaves them.
     mustRunAfter("updateKotlinAbi")
