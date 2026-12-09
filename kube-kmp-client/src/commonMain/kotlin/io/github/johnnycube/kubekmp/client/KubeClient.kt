@@ -5,7 +5,6 @@ import io.github.johnnycube.kubekmp.core.InvalidPathException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeLimits
 import io.github.johnnycube.kubekmp.core.KubeObject
-import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.KubeTable
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.PathComponent
@@ -21,7 +20,6 @@ import io.github.johnnycube.kubekmp.stream.execFailureReason
 import io.github.johnnycube.kubekmp.stream.portForwardFailureReason
 import io.github.johnnycube.kubekmp.transport.TransportConfig
 import kotlinx.coroutines.flow.Flow
-import kotlinx.serialization.json.JsonObject
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -36,191 +34,6 @@ public data class KubeList(
     /** Estimate of the items after this page, if the server sent one. */
     val remainingItemCount: Long? = null,
 )
-
-/**
- * The patch flavours of the API server, each with its own content type.
- *
- * `toString` of a patch names its kind and the length of its body, never the body: a patch of a Secret would
- * otherwise reach logs and crash reports.
- */
-public sealed interface Patch {
-    /** `Content-Type` of the request. */
-    public val contentType: String
-
-    /** The patch document. */
-    public val body: String
-
-    /** RFC 6902 operations. */
-    public data class Json(override val body: String) : Patch {
-        override val contentType: String get() = "application/json-patch+json"
-
-        override fun toString(): String = "Patch.Json(body=${body.length} chars)"
-    }
-
-    /** RFC 7386. Works on every resource, including custom resources. */
-    public data class Merge(override val body: String) : Patch {
-        override val contentType: String get() = "application/merge-patch+json"
-
-        override fun toString(): String = "Patch.Merge(body=${body.length} chars)"
-    }
-
-    /** List-aware merge. Built-in kinds only. Custom resources reject it. */
-    public data class StrategicMerge(override val body: String) : Patch {
-        override val contentType: String get() = "application/strategic-merge-patch+json"
-
-        override fun toString(): String = "Patch.StrategicMerge(body=${body.length} chars)"
-    }
-
-    /**
-     * Server-side apply: [body] is the apply configuration, the fields this client wants to own, with the values
-     * it wants them to have. The server merges it into the object, creates the object when it does not exist, and
-     * records the fields under [fieldManager] in `metadata.managedFields`.
-     *
-     * - [fieldManager] is required: it names this client as an owner, and a later apply under the same name updates
-     *   and removes exactly the fields the earlier one set. See [ApplyOptions.fieldManager] for what a name may be.
-     * - A field that another manager owns with a different value fails the apply with a 409 whose
-     *   [KubeException.Api.fieldManagerConflicts] name each field and owner. [force] takes those fields over instead.
-     *   Setting a field to the value it already has never conflicts; the field is then owned by both.
-     * - An apply removes only what the same manager applied before and now leaves out. A field of another manager
-     *   that the configuration leaves out stays, and the apply succeeds: an apply cannot delete a field its manager
-     *   does not own. To remove such a field, use [Json], [Merge] or [KubeClient.update].
-     * - Every owner counts, whatever it wrote with. An object made with `kubectl create`, or by an update of any
-     *   client, belongs to that manager field by field, so changing one of its values is a conflict every time: for
-     *   an edit of an object this manager did not create, [force] is the ordinary path, not the exception.
-     * - The manager comes to own every field of the configuration, the unchanged ones too. When the whole live
-     *   object is the configuration, this manager co-owns all of it afterwards, and a field that its first owner
-     *   later stops applying is no longer removed, because this manager still holds it. This follows from the rules
-     *   of server-side apply; send only the fields that are meant to be owned where that matters.
-     * - RBAC: an apply needs the `patch` verb, and the `create` verb as well when the object does not exist yet.
-     * - The target may be a subresource. `status` takes a configuration of the kind itself with only `status` set;
-     *   `scale` takes an `autoscaling/v1` `Scale` (`{"apiVersion":"autoscaling/v1","kind":"Scale","metadata":{"name":..},
-     *   "spec":{"replicas":..}}`). The object must exist then.
-     * - The configuration needs `apiVersion`, `kind` and the `metadata.name` of the target, and must not carry
-     *   `metadata.managedFields` (400). A `metadata.resourceVersion` in it makes the apply fail with a plain conflict
-     *   when the object has changed since.
-     *
-     * The media type is `application/apply-patch+yaml`, the one every supported server reads. [body] may be YAML or
-     * JSON, since JSON is YAML. [of] sends JSON: see there for why.
-     */
-    public data class Apply(
-        override val body: String,
-        /** Name of this client in `managedFields`. */
-        val fieldManager: String,
-        /** Take over fields that other managers own instead of failing with a conflict. */
-        val force: Boolean = false,
-    ) : Patch {
-        init {
-            requireFieldManager(fieldManager)
-        }
-
-        override val contentType: String get() = "application/apply-patch+yaml"
-
-        override fun toString(): String = "Patch.Apply(body=${body.length} chars, fieldManager=$fieldManager, force=$force)"
-
-        public companion object {
-            /**
-             * The apply of [configuration] as it is, sent as JSON.
-             *
-             * JSON, not YAML, because the tree the caller validated and diffed is then exactly what the server
-             * reads: the server's YAML parser has its own rules for unquoted scalars (`no`, `0777`, `1e3`), and a
-             * round trip through YAML text could change a value on the way. JSON is valid YAML, so the media type
-             * stays `application/apply-patch+yaml`. A caller that holds YAML text decodes it with `KubeYaml` first.
-             *
-             * `metadata.managedFields` is left out, because the server refuses a configuration that carries it;
-             * nothing else is changed. An object read from the cluster can therefore be edited and applied: fields
-             * left as they are do not conflict, they become shared with their owner.
-             *
-             * A [KubeObject.truncated] configuration is refused with [IllegalArgumentException]: parts of it were
-             * cut when it was read, and applying it would put the placeholders into the object.
-             */
-            public fun of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Apply {
-                requireComplete(configuration)
-                return Apply(withoutManagedFields(configuration.raw).toString(), fieldManager, force)
-            }
-
-            private fun withoutManagedFields(raw: JsonObject): JsonObject {
-                val metadata = raw["metadata"] as? JsonObject ?: return raw
-                if (!metadata.containsKey("managedFields")) return raw
-                return JsonObject(raw + ("metadata" to JsonObject(metadata - "managedFields")))
-            }
-        }
-    }
-}
-
-/**
- * The answer to a delete. Which of the two shapes arrives depends on the resource and on the options, not on
- * whether the object is gone. A dry run answers in the shape of the delete it stands for, and changes nothing.
- */
-public sealed interface DeleteResult {
-    /** The server answered with a `Status`: the object is gone. The details of [status] name the object and its uid. */
-    public data class Deleted(val status: KubeStatus) : DeleteResult
-
-    /**
-     * The server answered with the object. That alone does not say whether it still exists. Observed on Kubernetes
-     * 1.37:
-     *
-     * - A Service or a ServiceAccount comes back as it was, without `metadata.deletionTimestamp`, and is gone.
-     * - A Pod comes back with `deletionTimestamp` and `deletionGracePeriodSeconds`. With a grace period of 0 it is
-     *   gone; otherwise it is terminating until the kubelet is done. A Pod that was never bound to a node gets a
-     *   grace period of 0 whatever the delete asked for.
-     * - An object with finalizers comes back with `deletionTimestamp`, a grace period of 0 and its `finalizers`, and
-     *   stays until they are removed. Foreground and orphan deletion work through such finalizers
-     *   (`foregroundDeletion`, `orphan`), also the orphaning a Job gets when no propagation policy is given.
-     * - A Namespace comes back with `deletionTimestamp`, without a grace period and without finalizers in its
-     *   metadata. It has `spec.finalizers` (`kubernetes`) and `status.phase: Terminating`, and stays until its
-     *   contents are gone, which takes seconds at best.
-     *
-     * [stillExists] reads these signs.
-     */
-    public data class Object(val obj: KubeObject) : DeleteResult {
-        /**
-         * Whether the answer shows an object that the server still held when it answered. False only when the answer
-         * leaves no doubt: [obj] has no `deletionTimestamp`, which a server sets on everything it keeps, or it has
-         * one together with a `deletionGracePeriodSeconds` of 0 and no finalizers, neither in its metadata nor in
-         * its `spec`. True in every other case, so also when the answer does not say: a deletion timestamp without
-         * a grace period, as a Namespace has, counts as still there.
-         *
-         * This is a reading of one answer, not knowledge about the cluster, and it is the best one the answer allows:
-         * an API that is not built like the built-in ones may answer otherwise, and the object may go a moment after
-         * a `true`. Use it for what to show right after the delete. The authority is the watch, or a `get` that ends
-         * in a 404. After a dry run it says what the real delete would leave.
-         *
-         * Not the same as [KubeObject.isTerminating] of [obj], which only says that a deletion was asked for: that
-         * is true for a Pod deleted with a grace period of 0, which is gone.
-         *
-         * Pure: it reads [obj], it does not ask the server.
-         */
-        public val stillExists: Boolean
-            get() {
-                if (obj.deletionTimestamp == null) return false
-                val grace = obj.long("metadata", "deletionGracePeriodSeconds") ?: return true
-                return grace > 0L || obj.finalizers.isNotEmpty() || !obj.arrayAt("spec", "finalizers").isNullOrEmpty()
-            }
-    }
-}
-
-/** The answer to a delete collection. */
-public sealed interface DeleteCollectionResult {
-    /**
-     * The server listed the objects it deleted; with dry run, the objects it would delete. An empty list means that
-     * nothing matched. This is what a Kubernetes 1.37 server answers for its built-in resources, also when nothing
-     * matched. Objects with finalizers are listed too and stay, terminating, as after a single delete.
-     */
-    public data class Objects(
-        /** The deleted objects, as the server listed them. Their number is what a confirmation of a bulk delete shows. */
-        val items: List<KubeObject>,
-        /** The resource version of the list. */
-        val resourceVersion: String? = null,
-    ) : DeleteCollectionResult
-
-    /**
-     * The server answered without a list: with a `Status`, kept in [status], with nothing, or with something that is
-     * not a list. The request succeeded, so a delete has happened and a dry run has changed nothing, but which
-     * objects it took, or would take, is not known; list again to see what is there. No built-in resource of a 1.37
-     * server answers this way; an aggregated API may.
-     */
-    public data class Unlisted(val status: KubeStatus? = null) : DeleteCollectionResult
-}
 
 /** The answer of `/version`. */
 public data class ServerVersion(
