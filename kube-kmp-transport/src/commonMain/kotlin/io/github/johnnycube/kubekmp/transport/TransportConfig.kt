@@ -155,6 +155,8 @@ public data class RetryPolicy(
                 else -> false
             }
             is KubeException.Unauthenticated, is KubeException.Decode -> false
+            // The caller's last-moment check stopped the write. That is final: never sent again, whatever the wait.
+            is KubeException.NotSent -> false
         }
         if (!retryable) return RetryDecision.GiveUp
         val backoffDelay = backoff.delay(attempt, random)

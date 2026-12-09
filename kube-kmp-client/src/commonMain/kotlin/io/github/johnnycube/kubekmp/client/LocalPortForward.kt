@@ -201,10 +201,12 @@ public object LocalPortForwards {
     /**
      * True for a failure that ends the whole forward, not one connection: the pod is gone, does not run or may not
      * be forwarded to, the server does not speak the protocol, or the credentials or the TLS settings do not work.
-     * Every further connection would fail the same way.
+     * Every further connection would fail the same way. A connection that the caller's last-moment check refused
+     * ends the forward too: the caller withdrew its permission, and the forward does not wait for it to come back.
      */
     internal fun endsForward(error: KubeException): Boolean = when (error) {
         is KubeException.Unauthenticated -> true
+        is KubeException.NotSent -> true
         is KubeException.Api -> when (error.portForwardFailureReason) {
             PortForwardFailureReason.FORBIDDEN, PortForwardFailureReason.POD_NOT_FOUND, PortForwardFailureReason.POD_NOT_RUNNING -> true
             else -> false

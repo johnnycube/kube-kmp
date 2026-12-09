@@ -2,6 +2,7 @@ package io.github.johnnycube.kubekmp.transport
 
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeLimits
+import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ServerOrigin
 import io.github.johnnycube.kubekmp.core.Sha256Fingerprint
 import io.github.johnnycube.kubekmp.core.TimeoutPhase
@@ -224,6 +225,16 @@ class RetryPolicyTest {
             KubeException.Decode("bad"),
         )
         for (failure in never) assertEquals(RetryDecision.GiveUp, policy.decide(1, HttpMethod.GET, failure, random), "$failure")
+    }
+
+    @Test
+    fun aWriteTheCheckStoppedIsNeverRetried() {
+        for (reason in NotSentReason.entries) {
+            for (method in HttpMethod.entries) {
+                val notSent = KubeException.NotSent(reason, attempt = 1)
+                assertEquals(RetryDecision.GiveUp, policy.decide(1, method, notSent, random), "$reason $method")
+            }
+        }
     }
 
     @Test

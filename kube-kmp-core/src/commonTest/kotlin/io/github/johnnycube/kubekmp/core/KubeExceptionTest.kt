@@ -10,6 +10,21 @@ import kotlin.test.assertTrue
 
 class KubeExceptionTest {
     @Test
+    fun notSentNamesTheReasonAndTheAttemptOnly() {
+        val refused = KubeException.NotSent(NotSentReason.REFUSED, attempt = 2)
+        assertEquals("Not sent (refused, attempt 2)", refused.message)
+        assertNull(refused.cause)
+        val failure = IllegalStateException("ticket gone")
+        val failed = KubeException.NotSent(NotSentReason.CHECK_FAILED, attempt = 1, cause = failure)
+        assertEquals("Not sent (check_failed, attempt 1)", failed.message)
+        assertEquals(failure, failed.cause)
+        assertFailsWith<IllegalArgumentException> { KubeException.NotSent(NotSentReason.REFUSED, attempt = 0) }
+        assertFailsWith<IllegalArgumentException> {
+            KubeException.NotSent(NotSentReason.CHECK_FAILED, attempt = 1, cause = CancellationException("cancelled"))
+        }
+    }
+
+    @Test
     fun statusCodeComesFromTheStatusLineNotTheBody() {
         val body = """{"kind":"Status","apiVersion":"v1","status":"Failure","code":200,"reason":"Forbidden","message":"nope"}"""
         val error = KubeException.Api.fromResponse(403, body)

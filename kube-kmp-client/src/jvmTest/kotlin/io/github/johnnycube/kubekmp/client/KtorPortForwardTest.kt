@@ -3,6 +3,7 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.InvalidPathException
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.TransportFailure
@@ -531,6 +532,13 @@ class KtorPortForwardTest {
             }
         }
         assertEquals(PortForwardFailureReason.FORBIDDEN, error.portForwardFailureReason)
+    }
+
+    @Test
+    fun aConnectionTheCheckRefusedEndsTheForward() {
+        for (reason in NotSentReason.entries) {
+            assertTrue(LocalPortForwards.endsForward(KubeException.NotSent(reason, attempt = 1)), "$reason")
+        }
     }
 
     @Test

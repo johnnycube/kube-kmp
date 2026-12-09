@@ -51,6 +51,17 @@ final enum class io.github.johnnycube.kubekmp.client/ResourceVersionMatch : kotl
     final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.client/ResourceVersionMatch> // io.github.johnnycube.kubekmp.client/ResourceVersionMatch.values|values#static(){}[0]
 }
 
+final enum class io.github.johnnycube.kubekmp.core/NotSentReason : kotlin/Enum<io.github.johnnycube.kubekmp.core/NotSentReason> { // io.github.johnnycube.kubekmp.core/NotSentReason|null[0]
+    enum entry CHECK_FAILED // io.github.johnnycube.kubekmp.core/NotSentReason.CHECK_FAILED|null[0]
+    enum entry REFUSED // io.github.johnnycube.kubekmp.core/NotSentReason.REFUSED|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.core/NotSentReason.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.core/NotSentReason> // io.github.johnnycube.kubekmp.core/NotSentReason.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.core/NotSentReason // io.github.johnnycube.kubekmp.core/NotSentReason.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.core/NotSentReason> // io.github.johnnycube.kubekmp.core/NotSentReason.values|values#static(){}[0]
+}
+
 final enum class io.github.johnnycube.kubekmp.core/PathComponent : kotlin/Enum<io.github.johnnycube.kubekmp.core/PathComponent> { // io.github.johnnycube.kubekmp.core/PathComponent|null[0]
     enum entry GROUP // io.github.johnnycube.kubekmp.core/PathComponent.GROUP|null[0]
     enum entry NAME // io.github.johnnycube.kubekmp.core/PathComponent.NAME|null[0]
@@ -1268,6 +1279,15 @@ sealed class io.github.johnnycube.kubekmp.core/KubeException : kotlin/Exception 
 
     final class Decode : io.github.johnnycube.kubekmp.core/KubeException { // io.github.johnnycube.kubekmp.core/KubeException.Decode|null[0]
         constructor <init>(kotlin/String) // io.github.johnnycube.kubekmp.core/KubeException.Decode.<init>|<init>(kotlin.String){}[0]
+    }
+
+    final class NotSent : io.github.johnnycube.kubekmp.core/KubeException { // io.github.johnnycube.kubekmp.core/KubeException.NotSent|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/NotSentReason, kotlin/Int, kotlin/Throwable? = ...) // io.github.johnnycube.kubekmp.core/KubeException.NotSent.<init>|<init>(io.github.johnnycube.kubekmp.core.NotSentReason;kotlin.Int;kotlin.Throwable?){}[0]
+
+        final val attempt // io.github.johnnycube.kubekmp.core/KubeException.NotSent.attempt|{}attempt[0]
+            final fun <get-attempt>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeException.NotSent.attempt.<get-attempt>|<get-attempt>(){}[0]
+        final val reason // io.github.johnnycube.kubekmp.core/KubeException.NotSent.reason|{}reason[0]
+            final fun <get-reason>(): io.github.johnnycube.kubekmp.core/NotSentReason // io.github.johnnycube.kubekmp.core/KubeException.NotSent.reason.<get-reason>|<get-reason>(){}[0]
     }
 
     final class Transport : io.github.johnnycube.kubekmp.core/KubeException { // io.github.johnnycube.kubekmp.core/KubeException.Transport|null[0]

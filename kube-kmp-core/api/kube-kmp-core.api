@@ -447,6 +447,13 @@ public final class io/github/johnnycube/kubekmp/core/KubeException$Decode : io/g
 	public fun <init> (Ljava/lang/String;)V
 }
 
+public final class io/github/johnnycube/kubekmp/core/KubeException$NotSent : io/github/johnnycube/kubekmp/core/KubeException {
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/NotSentReason;ILjava/lang/Throwable;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/core/NotSentReason;ILjava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAttempt ()I
+	public final fun getReason ()Lio/github/johnnycube/kubekmp/core/NotSentReason;
+}
+
 public final class io/github/johnnycube/kubekmp/core/KubeException$Transport : io/github/johnnycube/kubekmp/core/KubeException {
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/TransportFailure;Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/core/TransportFailure;Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -581,6 +588,14 @@ public final class io/github/johnnycube/kubekmp/core/KubeTable$Companion {
 	public final fun getSYNTHESIZED_COLUMNS ()Ljava/util/List;
 	public final fun isTable (Lkotlinx/serialization/json/JsonObject;)Z
 	public final fun synthesizeRow (Lio/github/johnnycube/kubekmp/core/KubeObject;)Lio/github/johnnycube/kubekmp/core/TableRow;
+}
+
+public final class io/github/johnnycube/kubekmp/core/NotSentReason : java/lang/Enum {
+	public static final field CHECK_FAILED Lio/github/johnnycube/kubekmp/core/NotSentReason;
+	public static final field REFUSED Lio/github/johnnycube/kubekmp/core/NotSentReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/core/NotSentReason;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/core/NotSentReason;
 }
 
 public final class io/github/johnnycube/kubekmp/core/ObjectKey {

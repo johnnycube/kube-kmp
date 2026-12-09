@@ -6,9 +6,9 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * Every failure a kube-kmp call reports, except [InvalidPathException] for invalid input before any I/O.
  *
- * Callers can be exhaustive over four cases: the server answered with an error ([Api]), no usable
- * credentials ([Unauthenticated]), the connection failed ([Transport]), or a response could not be read
- * ([Decode]).
+ * Callers can be exhaustive over five cases: the server answered with an error ([Api]), no usable
+ * credentials ([Unauthenticated]), the connection failed ([Transport]), a response could not be read
+ * ([Decode]), or the caller's last-moment check stopped a write before it left ([NotSent]).
  *
  * Guarantees:
  * - A [CancellationException] is never wrapped; constructing any subclass with one as cause throws.
@@ -213,6 +213,45 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
      * nor the parser exception, because both can contain Secret data.
      */
     public class Decode(message: String) : KubeException(message, null)
+
+    /**
+     * A write was not sent: the caller's last-moment check (`SendCheck` of kube-kmp-writes) refused the attempt, or
+     * threw, right before it would have left. Nothing of that attempt left the device, and no earlier attempt of the
+     * same call had reached the server either, since a write is tried again only after an attempt that certainly
+     * sent nothing. So the call as a whole changed nothing, and the outcome is certain: no read is needed to learn it.
+     *
+     * Strict and final: the check is asked before every attempt, also after the client waited on a `Retry-After`, on
+     * a credential refresh after a 401 or on a slow credential source, and a refusal at any of those moments ends the
+     * call here. The client never sends that attempt anyway, never tries again, and never treats a refusal as a
+     * credential problem: no `onUnauthorized`, no refresh, no login. Whether to ask the user again is the caller's
+     * decision, with a new check.
+     *
+     * The message names the reason and the attempt, never the request: its body or query may carry Secret data.
+     */
+    public class NotSent(
+        /** Why the attempt was not sent. */
+        public val reason: NotSentReason,
+        /**
+         * The attempt that was stopped, from 1. Above 1 the client had waited between attempts (a `Retry-After`, a
+         * credential refresh after a 401) and the check refused after that wait.
+         */
+        public val attempt: Int,
+        /** What the check threw, for [NotSentReason.CHECK_FAILED]. Never a [CancellationException]. */
+        cause: Throwable? = null,
+    ) : KubeException("Not sent (${reason.name.lowercase()}, attempt $attempt)", cause) {
+        init {
+            require(attempt >= 1) { "attempt counts from 1" }
+        }
+    }
+}
+
+/** Why a write was not sent, see [KubeException.NotSent]. */
+public enum class NotSentReason {
+    /** The check answered false. */
+    REFUSED,
+
+    /** The check threw. A check that fails counts as a refusal: the write is not sent. */
+    CHECK_FAILED,
 }
 
 /** Why a call could not be authenticated. */
