@@ -20,6 +20,7 @@ class OutgoingWriteTest {
         method = "PATCH",
         server = "https://api.example:6443",
         tlsServerName = null,
+        trust = ConnectionTrust(TrustKind.SYSTEM_ROOTS),
         group = group,
         version = "v1",
         resource = "secrets",
@@ -55,7 +56,7 @@ class OutgoingWriteTest {
     fun toStringNamesThePathButNeitherQueryNorBody() {
         val text = write(query = listOf("command" to "mysql -psecret")).toString()
         assertEquals(
-            "OutgoingWrite(PATCH PATCH https://api.example:6443/api/v1/namespaces/shop/secrets/db, attempt 1, 36 body bytes)",
+            "OutgoingWrite(PATCH PATCH https://api.example:6443/api/v1/namespaces/shop/secrets/db, SYSTEM_ROOTS, attempt 1, 36 body bytes)",
             text,
         )
         assertFalse("secret" in text.substringAfter("/db"))
@@ -122,6 +123,7 @@ class OutgoingWriteTest {
         method = method,
         server = "https://api.example:6443",
         tlsServerName = null,
+        trust = ConnectionTrust(TrustKind.SYSTEM_ROOTS),
         group = group,
         version = "v1",
         resource = resource,

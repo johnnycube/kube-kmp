@@ -1,6 +1,7 @@
 package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeMediaTypes
 import io.github.johnnycube.kubekmp.core.KubeObject
@@ -238,7 +239,7 @@ class KtorStreamingTest {
         runCurrent()
         client.close()
         job.join()
-        assertIs<IllegalStateException>(failure)
+        assertTrue(assertIs<KubeClientClosedException>(failure).maybeSent, "the watch had been sent")
         assertTrue(body.channel.isClosedForWrite)
     }
 

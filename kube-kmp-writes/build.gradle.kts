@@ -6,7 +6,8 @@ plugins {
 
 // The write API of kube-kmp and nothing else: the KubeWriteApi marker, SendCheck, OutgoingWrite with WriteKind, and the
 // KubeWriter interface. No implementation. From 0.3.0 kube-kmp-client implements the writer over its own pipeline and
-// depends on this artifact with implementation, so a consumer that does not declare it cannot name a writer.
+// depends on this artifact with implementation, so a JVM or Android consumer that does not declare it cannot name a writer
+// (Kotlin/Native and shared metadata compilations see it transitively; there the opt-in is the fence).
 kotlin {
     // Explicit API mode: every public declaration of a published library is a decision, not an accident.
     explicitApi()

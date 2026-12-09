@@ -3,23 +3,31 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.client.MockApi.Companion.BASE
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.InvalidPathException
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.Secret
+import io.github.johnnycube.kubekmp.core.Sha256Fingerprint
 import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.CredentialSource
 import io.github.johnnycube.kubekmp.transport.Credentials
 import io.github.johnnycube.kubekmp.transport.InsecureTlsApi
+import io.github.johnnycube.kubekmp.transport.NoCredentialSource
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
+import io.github.johnnycube.kubekmp.writes.ConnectionTrust
 import io.github.johnnycube.kubekmp.writes.OutgoingWrite
 import io.github.johnnycube.kubekmp.writes.SendCheck
+import io.github.johnnycube.kubekmp.writes.TrustKind
 import io.github.johnnycube.kubekmp.writes.WriteKind
 import io.ktor.http.HttpHeaders
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -29,6 +37,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -132,6 +141,80 @@ class KtorWriteCheckTest {
             assertEquals("https://10.0.0.1:6443", check.seen.single().server)
             assertEquals(expected, check.seen.single().tlsServerName)
         }
+    }
+
+    @Test
+    fun theCheckSeesTheClientsTrust() = runTest {
+        // Two CERTIFICATE blocks whose DER is "abc" and "a": their SHA-256 are the test vectors of FIPS 180-2.
+        val abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        val a = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+        val bundle = "# the cluster CA\n-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n" +
+            "-----BEGIN CERTIFICATE-----\r\nYQ==\r\n-----END CERTIFICATE-----\n"
+        val pin = Sha256Fingerprint.parse("11".repeat(32))
+        val https = ServerEndpoint.parse("https://10.0.0.1:6443")
+
+        @OptIn(InsecureTlsApi::class)
+        val insecure = TlsTrust.InsecureAcknowledged()
+        val cases = listOf(
+            https to TlsConfig() to ConnectionTrust(TrustKind.SYSTEM_ROOTS),
+            https to TlsConfig(TlsTrust.CustomCa(bundle)) to ConnectionTrust(TrustKind.CUSTOM_CA, listOf(abc, a)),
+            https to TlsConfig(TlsTrust.Pinned(setOf(pin), TlsTrust.CustomCa(bundle))) to
+                ConnectionTrust(TrustKind.CUSTOM_CA, listOf(abc, a), setOf(pin.hex)),
+            https to TlsConfig(TlsTrust.Pinned(setOf(pin))) to ConnectionTrust(TrustKind.SYSTEM_ROOTS, pinnedCaSpkiSha256 = setOf(pin.hex)),
+            https to TlsConfig(insecure) to ConnectionTrust(TrustKind.INSECURE_SKIP_VERIFY),
+            ServerEndpoint.parse("http://10.0.0.1:8080", allowInsecureHttp = true) to TlsConfig() to ConnectionTrust(TrustKind.PLAIN_HTTP),
+        )
+        for ((connection, expected) in cases) {
+            val (endpoint, tls) = connection
+            val api = MockApi(this).status(429, "TooManyRequests", "slow down", "Retry-After" to "1").json(DEPLOYMENT)
+            val check = Recording(true)
+            val connection = ClusterConnection(endpoint, tls, NoCredentialSource)
+            KtorKubeClient(connection, api.engine, MockApi.fastConfig(), Random(7)).writer(check).delete(web)
+            assertEquals(listOf(expected, expected), check.seen.map { it.trust }, "every attempt, from $tls")
+        }
+    }
+
+    @Test
+    fun aWriteTheCloseCatchesBeforeItsRequestLeftSentNothing() = runTest {
+        val api = MockApi(this)
+        val check = Recording(true)
+        val waiting = CompletableDeferred<Unit>()
+        val slow = object : CredentialSource {
+            override suspend fun credentials(): Credentials {
+                waiting.complete(Unit)
+                awaitCancellation()
+            }
+
+            override suspend fun onUnauthorized(rejected: Credentials): Credentials = rejected
+        }
+        val client = api.client(credentials = slow)
+        val write = async { runCatching { client.writer(check).delete(web) }.exceptionOrNull() }
+        waiting.await()
+        client.close()
+        val closed = assertIs<KubeClientClosedException>(write.await())
+        assertFalse(closed.maybeSent, "the credentials were still being resolved")
+        assertTrue(check.seen.isEmpty())
+        assertTrue(api.seen.isEmpty())
+    }
+
+    @Test
+    fun aWriteTheCloseCutsShortInFlightMayHaveBeenSent() = runTest {
+        val api = MockApi(this)
+        val arrived = CompletableDeferred<Unit>()
+        api.reply {
+            arrived.complete(Unit)
+            awaitCancellation()
+        }
+        val check = Recording(true)
+        val client = api.client()
+        val write = async { runCatching { client.writer(check).delete(web) }.exceptionOrNull() }
+        arrived.await()
+        client.close()
+        val closed = assertIs<KubeClientClosedException>(write.await())
+        assertTrue(closed.maybeSent, "the request had reached the server")
+        assertIs<IllegalStateException>(closed, "a catch of IllegalStateException still catches it")
+        assertEquals(1, api.seen.size)
+        assertEquals(1, check.seen.size)
     }
 
     @Test
@@ -257,9 +340,10 @@ class KtorWriteCheckTest {
         val check = Recording(true)
         val writer = client.writer(check)
         client.close()
-        assertFailsWith<IllegalStateException> { writer.delete(web) }
-        assertFailsWith<IllegalStateException> { client.writer(check).delete(web) }
+        assertFalse(assertFailsWith<KubeClientClosedException> { writer.delete(web) }.maybeSent)
+        assertFalse(assertFailsWith<KubeClientClosedException> { client.writer(check).delete(web) }.maybeSent)
         assertTrue(check.seen.isEmpty())
+        assertTrue(api.seen.isEmpty())
     }
 
     @Test

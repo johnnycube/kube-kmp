@@ -3,6 +3,16 @@
 # OutgoingWrite is a change of this file too, and gets reviewed as one. Sections: '== jvm <header>' and
 # '== klib <header>', then one member per line.
 
+== jvm public final class io/github/johnnycube/kubekmp/writes/ConnectionTrust {
+public fun <init> (Lio/github/johnnycube/kubekmp/writes/TrustKind;Ljava/util/List;Ljava/util/Set;)V
+public synthetic fun <init> (Lio/github/johnnycube/kubekmp/writes/TrustKind;Ljava/util/List;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public fun equals (Ljava/lang/Object;)Z
+public final fun getCaCertificatesSha256 ()Ljava/util/List;
+public final fun getKind ()Lio/github/johnnycube/kubekmp/writes/TrustKind;
+public final fun getPinnedCaSpkiSha256 ()Ljava/util/Set;
+public fun hashCode ()I
+public fun toString ()Ljava/lang/String;
+
 == jvm public abstract interface annotation class io/github/johnnycube/kubekmp/writes/KubeWriteApi : java/lang/annotation/Annotation {
 
 == jvm public abstract interface class io/github/johnnycube/kubekmp/writes/KubeWriter {
@@ -27,7 +37,7 @@ public static synthetic fun patch$default (Lio/github/johnnycube/kubekmp/writes/
 public static synthetic fun update$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 
 == jvm public final class io/github/johnnycube/kubekmp/writes/OutgoingWrite {
-public fun <init> (Lio/github/johnnycube/kubekmp/writes/WriteKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;[BI)V
+public fun <init> (Lio/github/johnnycube/kubekmp/writes/WriteKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;[BI)V
 public final fun body ()[B
 public final fun getAttempt ()I
 public final fun getContentType ()Ljava/lang/String;
@@ -41,6 +51,7 @@ public final fun getResource ()Ljava/lang/String;
 public final fun getServer ()Ljava/lang/String;
 public final fun getSubresource ()Ljava/lang/String;
 public final fun getTlsServerName ()Ljava/lang/String;
+public final fun getTrust ()Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;
 public final fun getVersion ()Ljava/lang/String;
 public fun toString ()Ljava/lang/String;
 
@@ -50,6 +61,15 @@ public abstract fun allows (Lio/github/johnnycube/kubekmp/writes/OutgoingWrite;)
 
 == jvm public final class io/github/johnnycube/kubekmp/writes/SendCheck$Companion {
 public final fun getAlways ()Lio/github/johnnycube/kubekmp/writes/SendCheck;
+
+== jvm public final class io/github/johnnycube/kubekmp/writes/TrustKind : java/lang/Enum {
+public static final field CUSTOM_CA Lio/github/johnnycube/kubekmp/writes/TrustKind;
+public static final field INSECURE_SKIP_VERIFY Lio/github/johnnycube/kubekmp/writes/TrustKind;
+public static final field PLAIN_HTTP Lio/github/johnnycube/kubekmp/writes/TrustKind;
+public static final field SYSTEM_ROOTS Lio/github/johnnycube/kubekmp/writes/TrustKind;
+public static fun getEntries ()Lkotlin/enums/EnumEntries;
+public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/writes/TrustKind;
+public static fun values ()[Lio/github/johnnycube/kubekmp/writes/TrustKind;
 
 == jvm public final class io/github/johnnycube/kubekmp/writes/WriteKind : java/lang/Enum {
 public static final field CREATE Lio/github/johnnycube/kubekmp/writes/WriteKind;
@@ -65,6 +85,16 @@ public static fun values ()[Lio/github/johnnycube/kubekmp/writes/WriteKind;
 
 == klib open annotation class io.github.johnnycube.kubekmp.writes/KubeWriteApi : kotlin/Annotation {
 constructor <init>()
+
+== klib final enum class io.github.johnnycube.kubekmp.writes/TrustKind : kotlin/Enum<io.github.johnnycube.kubekmp.writes/TrustKind> {
+enum entry CUSTOM_CA
+enum entry INSECURE_SKIP_VERIFY
+enum entry PLAIN_HTTP
+enum entry SYSTEM_ROOTS
+final val entries
+final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.writes/TrustKind>
+final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.writes/TrustKind
+final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.writes/TrustKind>
 
 == klib final enum class io.github.johnnycube.kubekmp.writes/WriteKind : kotlin/Enum<io.github.johnnycube.kubekmp.writes/WriteKind> {
 enum entry CREATE
@@ -95,8 +125,20 @@ abstract suspend fun deleteCollection(io.github.johnnycube.kubekmp.core/Collecti
 abstract suspend fun patch(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/Patch, io.github.johnnycube.kubekmp.client/PatchOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject
 abstract suspend fun update(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/UpdateOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject
 
+== klib final class io.github.johnnycube.kubekmp.writes/ConnectionTrust {
+constructor <init>(io.github.johnnycube.kubekmp.writes/TrustKind, kotlin.collections/List<kotlin/String> = ..., kotlin.collections/Set<kotlin/String> = ...)
+final val caCertificatesSha256
+final fun <get-caCertificatesSha256>(): kotlin.collections/List<kotlin/String>
+final val kind
+final fun <get-kind>(): io.github.johnnycube.kubekmp.writes/TrustKind
+final val pinnedCaSpkiSha256
+final fun <get-pinnedCaSpkiSha256>(): kotlin.collections/Set<kotlin/String>
+final fun equals(kotlin/Any?): kotlin/Boolean
+final fun hashCode(): kotlin/Int
+final fun toString(): kotlin/String
+
 == klib final class io.github.johnnycube.kubekmp.writes/OutgoingWrite {
-constructor <init>(io.github.johnnycube.kubekmp.writes/WriteKind, kotlin/String, kotlin/String, kotlin/String?, kotlin/String, kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, kotlin/String?, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>, kotlin/String?, kotlin/ByteArray?, kotlin/Int)
+constructor <init>(io.github.johnnycube.kubekmp.writes/WriteKind, kotlin/String, kotlin/String, kotlin/String?, io.github.johnnycube.kubekmp.writes/ConnectionTrust, kotlin/String, kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, kotlin/String?, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>, kotlin/String?, kotlin/ByteArray?, kotlin/Int)
 final val attempt
 final fun <get-attempt>(): kotlin/Int
 final val contentType
@@ -121,6 +163,8 @@ final val subresource
 final fun <get-subresource>(): kotlin/String?
 final val tlsServerName
 final fun <get-tlsServerName>(): kotlin/String?
+final val trust
+final fun <get-trust>(): io.github.johnnycube.kubekmp.writes/ConnectionTrust
 final val version
 final fun <get-version>(): kotlin/String
 final fun body(): kotlin/ByteArray?

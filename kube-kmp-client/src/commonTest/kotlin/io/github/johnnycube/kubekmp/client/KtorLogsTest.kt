@@ -2,6 +2,7 @@ package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.InvalidPathException
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.TimeoutPhase
@@ -353,7 +354,7 @@ class KtorLogsTest {
         runCurrent()
         client.close()
         collected.job.join()
-        assertIs<IllegalStateException>(collected.failure)
+        assertTrue(assertIs<KubeClientClosedException>(collected.failure).maybeSent, "the request had left")
         assertTrue(body.channel.isClosedForWrite)
     }
 }

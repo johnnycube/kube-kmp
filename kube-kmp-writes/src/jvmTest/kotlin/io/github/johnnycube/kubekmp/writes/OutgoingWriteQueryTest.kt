@@ -13,6 +13,7 @@ class OutgoingWriteQueryTest {
         method = "GET",
         server = "https://a.example",
         tlsServerName = null,
+        trust = ConnectionTrust(TrustKind.SYSTEM_ROOTS),
         group = "",
         version = "v1",
         resource = "pods",
@@ -46,6 +47,23 @@ class OutgoingWriteQueryTest {
         val listIterator = write.query.listIterator().also { it.next() }
         assertRefused { java.util.ListIterator::class.java.getMethod("set", Any::class.java).invoke(listIterator, rm) }
         assertEquals(listOf("command" to "ls", "container" to "c"), write.query)
+    }
+
+    @Test
+    fun aCheckCannotChangeTheTrustItIsGiven() {
+        val sha = "ab".repeat(32)
+        val trust = ConnectionTrust(TrustKind.CUSTOM_CA, listOf(sha), setOf("cd".repeat(32)))
+        val other = "ef".repeat(32)
+        val list = java.util.List::class.java
+        val collection = java.util.Collection::class.java
+        assertRefused { list.getMethod("set", Int::class.javaPrimitiveType, Any::class.java).invoke(trust.caCertificatesSha256, 0, other) }
+        assertRefused { list.getMethod("add", Any::class.java).invoke(trust.caCertificatesSha256, other) }
+        assertRefused { collection.getMethod("add", Any::class.java).invoke(trust.pinnedCaSpkiSha256, other) }
+        assertRefused { collection.getMethod("clear").invoke(trust.pinnedCaSpkiSha256) }
+        val iterator = trust.pinnedCaSpkiSha256.iterator().also { it.next() }
+        assertRefused { java.util.Iterator::class.java.getMethod("remove").invoke(iterator) }
+        assertEquals(listOf(sha), trust.caCertificatesSha256)
+        assertEquals(setOf("cd".repeat(32)), trust.pinnedCaSpkiSha256)
     }
 
     private fun assertRefused(mutation: () -> Unit) {

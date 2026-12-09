@@ -1,6 +1,7 @@
 package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.writes.KubeWriteApi
 import io.github.johnnycube.kubekmp.writes.KubeWriter
@@ -18,8 +19,12 @@ import io.github.johnnycube.kubekmp.writes.SendCheck
  *   after a 401, and with this client's retry policy, timeouts and limits;
  * - it takes nothing but [check]: no server, credential, TLS setting, engine or other parameter, and it needs no
  *   further authentication step. Whatever session the client has for reads, the writes use, and nothing else;
- * - it has no lifecycle of its own: once this client is closed, every write fails with [IllegalStateException] as
- *   the client's calls do, before [check] is asked. Asking for a writer costs nothing, any number of times.
+ * - it has no lifecycle of its own: once this client is closed, every write fails with [KubeClientClosedException]
+ *   (`maybeSent` false) as the client's calls do, before [check] is asked; a write the close cuts short fails with it,
+ *   `maybeSent` true once a request of it was handed to the engine. Asking for a writer costs nothing, any number of
+ *   times.
+ * - it hands out the same trust it sends with: every `OutgoingWrite.trust` is this client's TLS trust, described
+ *   from its configuration.
  *
  * Without [check], every attempt is allowed ([SendCheck.Always]), as the writes of kube-kmp 0.2.0 were. A refusal,
  * or a check that throws, ends the call with [KubeException.NotSent].

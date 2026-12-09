@@ -13,7 +13,9 @@ import kotlin.test.fail
  *
  * One session for reads and writes: a writer is a view of an existing client, never a second login. This artifact can
  * only keep that true if it offers no other way to a writer and nothing that sets up a session. So:
- * - it declares the marker, `SendCheck`, `OutgoingWrite`, `WriteKind` and `KubeWriter`, and nothing else;
+ * - it declares the marker, `SendCheck`, `OutgoingWrite` with `WriteKind`, `ConnectionTrust` and `TrustKind`, and
+ *   `KubeWriter`, and nothing else (`ConnectionTrust` only describes a trust, as text: it holds no certificate, key
+ *   or TLS setting, and nothing takes it);
  * - its declarations name only an exact list of types: nothing of the transport, auth, config or Ktor, no client, no
  *   frame socket, no closeable. So nothing here takes a server, a credential, a TLS setting, an engine or a client;
  * - every member of every declaration, in both dumps, is pinned in `pinned-api.txt` (a test resource): `KubeWriter`
@@ -280,18 +282,22 @@ class WritesArtifactTest {
 
         val WRITER_HEADERS = setOf(JVM_WRITER, JVM_DEFAULT_IMPLS, KLIB_WRITER)
         val JVM_CLASSES = setOf(
+            "ConnectionTrust",
             "KubeWriteApi",
             "KubeWriter",
             "KubeWriter\$DefaultImpls",
             "OutgoingWrite",
             "SendCheck",
             "SendCheck\$Companion",
+            "TrustKind",
             "WriteKind",
         )
-        val KLIB_CLASSES = setOf("KubeWriteApi", "KubeWriter", "OutgoingWrite", "SendCheck", "WriteKind")
+        val KLIB_CLASSES = setOf("ConnectionTrust", "KubeWriteApi", "KubeWriter", "OutgoingWrite", "SendCheck", "TrustKind", "WriteKind")
 
         // Every type the declarations may name, exactly. A new one is a reviewed change of this list.
         val ALLOWED_TYPES = setOf(
+            "$KUBEKMP/writes/ConnectionTrust",
+            "$KUBEKMP/writes/TrustKind",
             "$KUBEKMP/writes/KubeWriteApi",
             "$KUBEKMP/writes/KubeWriter",
             "$KUBEKMP/writes/KubeWriter\$DefaultImpls",
@@ -320,6 +326,7 @@ class WritesArtifactTest {
             "java/lang/Enum",
             "java/lang/annotation/Annotation",
             "java/util/List",
+            "java/util/Set",
             "kotlin/Annotation",
             "kotlin/Any",
             "kotlin/Array",
@@ -330,6 +337,7 @@ class WritesArtifactTest {
             "kotlin/Pair",
             "kotlin/String",
             "kotlin/collections/List",
+            "kotlin/collections/Set",
             "kotlin/coroutines/Continuation",
             "kotlin/coroutines/SuspendFunction1",
             "kotlin/enums/EnumEntries",

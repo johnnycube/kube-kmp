@@ -5,12 +5,14 @@ import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.InvalidPathException
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.stream.PortForwardOptions
+import io.github.johnnycube.kubekmp.writes.ConnectionTrust
 import io.github.johnnycube.kubekmp.writes.OutgoingWrite
 import io.github.johnnycube.kubekmp.writes.SendCheck
 import io.github.johnnycube.kubekmp.writes.WriteKind
@@ -47,6 +49,9 @@ abstract class KubeWriterContract {
 
         /** `OutgoingWrite.server` of the subject's writes. */
         val server: String
+
+        /** `OutgoingWrite.trust` of the subject's writes: the TLS trust of its connection, worked out apart. */
+        val trust: ConnectionTrust
 
         /** Every request that reached the server, as `METHOD target`, attempts the server refused with 429 included. */
         fun reached(): List<String>
@@ -105,8 +110,18 @@ abstract class KubeWriterContract {
             )
             for (it in attempts) {
                 assertEquals(
-                    listOf(s.server, null, "", "v1", "configmaps", null, "shop", 1),
-                    listOf(it.server, it.tlsServerName, it.group, it.version, it.resource, it.subresource, it.namespace, it.attempt),
+                    listOf(s.server, null, s.trust, "", "v1", "configmaps", null, "shop", 1),
+                    listOf(
+                        it.server,
+                        it.tlsServerName,
+                        it.trust,
+                        it.group,
+                        it.version,
+                        it.resource,
+                        it.subresource,
+                        it.namespace,
+                        it.attempt,
+                    ),
                 )
             }
             assertEquals(s.bodies(), attempts.map { it.body()?.decodeToString().orEmpty() }, "the bodies as the check saw them")
@@ -198,8 +213,9 @@ abstract class KubeWriterContract {
             val check = Recording()
             val writer = s.client.writer(check)
             s.client.close()
-            assertFailsWith<IllegalStateException> { writer.delete(contractConfigMaps.obj("c", "shop")) }
-            assertFailsWith<IllegalStateException> { writer.exec(pods.obj("web", "shop"), ExecOptions(listOf("true"))) { } }
+            val delete = assertFailsWith<KubeClientClosedException> { writer.delete(contractConfigMaps.obj("c", "shop")) }
+            val exec = assertFailsWith<KubeClientClosedException> { writer.exec(pods.obj("web", "shop"), ExecOptions(listOf("true"))) { } }
+            assertEquals(listOf(false, false), listOf(delete.maybeSent, exec.maybeSent), "nothing was sent")
             assertEquals(emptyList(), check.asked)
             assertEquals(emptyList(), s.reached())
         }

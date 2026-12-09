@@ -1,6 +1,7 @@
 package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.KubeFenceRefusedException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.Secret
@@ -12,6 +13,7 @@ import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
+import io.github.johnnycube.kubekmp.writes.OutgoingWrite
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
@@ -37,6 +39,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -133,14 +136,39 @@ class SendFenceTest {
         assertTrue(raw.exceptionOrNull() is java.io.IOException, "OkHttp directly")
         assertEquals(emptyList(), received.map { "${it.method} ${it.target}" }, "nothing left the engine")
 
-        // A refusal is a fault of kube-kmp, not a lost connection: the client reports IllegalStateException.
+        // A refusal is a fault of kube-kmp, not a lost connection: the client reports KubeFenceRefusedException.
         val engineFailure = KtorKubeClient::class.java.getDeclaredMethod("engineFailure", Throwable::class.java).apply {
             isAccessible = true
         }
         val mapped = engineFailure.invoke(client, second.exceptionOrNull()) as Throwable
-        assertTrue(mapped is IllegalStateException && "nothing was sent" in mapped.message.orEmpty(), mapped.toString())
+        assertTrue(mapped is KubeFenceRefusedException && "nothing was sent" in mapped.message.orEmpty(), mapped.toString())
         plain.close()
         stripped.close()
+        client.close()
+    }
+
+    /**
+     * A call of the client itself whose request the fence refuses (a pipeline step dropped the mark, or the gate):
+     * the call fails with KubeFenceRefusedException, a read and a write alike, and nothing left the engine.
+     */
+    @Test
+    fun aCallTheFenceRefusesFailsWithItsOwnType() = fenced {
+        val client = client()
+        client.http().sendPipeline.intercept(HttpSendPipeline.State) {
+            context.headers.remove(SendGates.MARK_HEADER)
+            context.headers.remove(SendGates.HEADER)
+        }
+        val read = assertFailsWith<KubeFenceRefusedException> { client.get(configMaps.obj("web", "shop")) }
+        assertIs<IllegalStateException>(read, "a catch of IllegalStateException still catches it")
+        val asked = CopyOnWriteArrayList<OutgoingWrite>()
+        assertFailsWith<KubeFenceRefusedException> {
+            client.writer {
+                asked += it
+                true
+            }.delete(configMaps.obj("web", "shop"))
+        }
+        assertEquals(1, asked.size, "asked once before the engine, never retried")
+        assertEquals(emptyList(), received.map { "${it.method} ${it.target}" }, "nothing left the engine")
         client.close()
     }
 

@@ -1,9 +1,17 @@
 package io.github.johnnycube.kubekmp.testing
 
+import io.github.johnnycube.kubekmp.writes.ConnectionTrust
+import io.github.johnnycube.kubekmp.writes.TrustKind
+
 /** [KubeWriterContract] for [FakeKubeClient]'s writer. */
 class FakeWriterContractTest : KubeWriterContract() {
     override fun subject(throttled: Int): Subject = object : Subject {
-        val fake = FakeKubeClient().apply { if (throttled > 0) WRITES.keys.forEach { throttleNext(it, throttled) } }
+        // A trust the fake is told to report, as a test that binds its check to a CA sets it.
+        override val trust = CUSTOM_CA
+        val fake = FakeKubeClient().apply {
+            if (throttled > 0) WRITES.keys.forEach { throttleNext(it, throttled) }
+            trust = CUSTOM_CA
+        }
         override val client = fake
         override val server = FakeKubeClient.DEFAULT_SERVER
 
@@ -17,6 +25,7 @@ class FakeWriterContractTest : KubeWriterContract() {
     }
 
     private companion object {
+        val CUSTOM_CA = ConnectionTrust(TrustKind.CUSTOM_CA, listOf("5e".repeat(32)))
         val WRITES = mapOf(
             Verb.CREATE to "POST",
             Verb.UPDATE to "PUT",

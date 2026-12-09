@@ -10,6 +10,8 @@ import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
+import io.github.johnnycube.kubekmp.writes.ConnectionTrust
+import io.github.johnnycube.kubekmp.writes.TrustKind
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -18,6 +20,7 @@ import mockwebserver3.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import java.net.InetAddress
+import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -66,6 +69,12 @@ class KtorWriterContractTest : KubeWriterContract() {
         return object : Subject {
             override val client = client
             override val server = endpoint
+
+            // The SHA-256 of the CA certificate's DER, as `openssl x509 -fingerprint -sha256` shows it.
+            override val trust = ConnectionTrust(
+                TrustKind.CUSTOM_CA,
+                listOf(MessageDigest.getInstance("SHA-256").digest(root.certificate.encoded).joinToString("") { "%02x".format(it) }),
+            )
 
             override fun reached() = received.map { "${it.method} ${it.target}" }
 

@@ -8,6 +8,7 @@ import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.ReviewResource
 import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
@@ -24,6 +25,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -119,8 +121,9 @@ class FakeWriterTest {
             },
         )
         fake.close()
-        assertFailsWith<IllegalStateException> { writer.create(pods.inNamespace("shop"), pod("a")) }
-        assertFailsWith<IllegalStateException> { writer.exec(pods.obj("a", "shop"), ExecOptions(listOf("ls"))) { } }
+        assertFalse(assertFailsWith<KubeClientClosedException> { writer.create(pods.inNamespace("shop"), pod("a")) }.maybeSent)
+        val exec = assertFailsWith<KubeClientClosedException> { writer.exec(pods.obj("a", "shop"), ExecOptions(listOf("ls"))) { } }
+        assertFalse(exec.maybeSent)
         assertEquals(0, asked)
     }
 

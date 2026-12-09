@@ -793,6 +793,17 @@ final class io.github.johnnycube.kubekmp.core/JsonLimits { // io.github.johnnycu
     }
 }
 
+final class io.github.johnnycube.kubekmp.core/KubeClientClosedException : kotlin/IllegalStateException { // io.github.johnnycube.kubekmp.core/KubeClientClosedException|null[0]
+    constructor <init>(kotlin/Boolean) // io.github.johnnycube.kubekmp.core/KubeClientClosedException.<init>|<init>(kotlin.Boolean){}[0]
+
+    final val maybeSent // io.github.johnnycube.kubekmp.core/KubeClientClosedException.maybeSent|{}maybeSent[0]
+        final fun <get-maybeSent>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/KubeClientClosedException.maybeSent.<get-maybeSent>|<get-maybeSent>(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.core/KubeFenceRefusedException : kotlin/IllegalStateException { // io.github.johnnycube.kubekmp.core/KubeFenceRefusedException|null[0]
+    constructor <init>() // io.github.johnnycube.kubekmp.core/KubeFenceRefusedException.<init>|<init>(){}[0]
+}
+
 final class io.github.johnnycube.kubekmp.core/KubeObject { // io.github.johnnycube.kubekmp.core/KubeObject|null[0]
     constructor <init>(kotlinx.serialization.json/JsonObject, kotlin/Boolean = ...) // io.github.johnnycube.kubekmp.core/KubeObject.<init>|<init>(kotlinx.serialization.json.JsonObject;kotlin.Boolean){}[0]
 

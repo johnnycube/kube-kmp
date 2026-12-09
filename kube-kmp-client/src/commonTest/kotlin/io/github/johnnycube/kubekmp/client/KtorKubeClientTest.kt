@@ -3,6 +3,7 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.client.MockApi.Companion.BASE
 import io.github.johnnycube.kubekmp.client.MockApi.Companion.TOKEN
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.ResourceRef
@@ -26,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -275,7 +277,7 @@ class KtorKubeClientTest {
     fun callsAfterCloseFail() = runTest {
         val client = MockApi(this).client()
         client.close()
-        assertFailsWith<IllegalStateException> { client.get(pods.obj("a", "shop")) }
+        assertFalse(assertFailsWith<KubeClientClosedException> { client.get(pods.obj("a", "shop")) }.maybeSent, "nothing was sent")
     }
 
     @Test

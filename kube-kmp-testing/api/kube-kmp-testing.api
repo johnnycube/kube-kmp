@@ -87,6 +87,7 @@ public final class io/github/johnnycube/kubekmp/testing/FakeKubeClient : io/gith
 	public fun getRaw (Lio/github/johnnycube/kubekmp/client/RawGet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getResourceVersion ()Ljava/lang/String;
 	public final fun getServer ()Ljava/lang/String;
+	public final fun getTrust ()Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;
 	public final fun getVersion ()Lio/github/johnnycube/kubekmp/client/ServerVersion;
 	public fun list (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun listTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/TableOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -104,6 +105,7 @@ public final class io/github/johnnycube/kubekmp/testing/FakeKubeClient : io/gith
 	public final fun setReview (Lio/github/johnnycube/kubekmp/client/ReviewResource;Lkotlin/jvm/functions/Function1;)V
 	public final fun setServer (Ljava/lang/String;)V
 	public final fun setTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeTable;)V
+	public final fun setTrust (Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;)V
 	public final fun setValidator (Lio/github/johnnycube/kubekmp/core/GroupVersionResource;Lkotlin/jvm/functions/Function1;)V
 	public final fun setVersion (Lio/github/johnnycube/kubekmp/client/ServerVersion;)V
 	public final fun throttleNext (Lio/github/johnnycube/kubekmp/testing/Verb;I)V

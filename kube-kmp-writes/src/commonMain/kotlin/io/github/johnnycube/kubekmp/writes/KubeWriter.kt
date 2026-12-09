@@ -10,7 +10,9 @@ import io.github.johnnycube.kubekmp.client.PatchOptions
 import io.github.johnnycube.kubekmp.client.UpdateOptions
 import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.InvalidPathException
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeFenceRefusedException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.stream.ExecOptions
@@ -32,7 +34,9 @@ import io.github.johnnycube.kubekmp.stream.PortForwardOptions
  * client: a session that can read can write, as far as RBAC allows. Nothing in kube-kmp-writes takes a server, a
  * credential, a TLS setting or an engine, and nothing in it builds a writer; `WritesArtifactTest` holds the artifact to
  * that. An implementation must be such a view of an existing client. A writer owns nothing and has no `close`:
- * closing its client ends it, and its calls then fail as the client's do.
+ * closing its client ends it, and its calls then fail as the client's do, with [KubeClientClosedException]:
+ * `maybeSent` false for a call after the close (nothing sent, the check not asked), true for a call the close cut
+ * short after it had handed a request to the engine (the outcome is unknown: read before you repeat it).
  *
  * **The check.** The writer asks its [SendCheck] right before each attempt of each call leaves, after the credentials
  * of that attempt are resolved and after every wait of the client, and before every WebSocket upgrade. A refusal ends
@@ -49,9 +53,14 @@ import io.github.johnnycube.kubekmp.stream.PortForwardOptions
  * (`WriteOptions.dryRun`, `DeleteOptions.dryRun`, sent as `dryRun=All`) gives the object to compare with the live one.
  *
  * **A fault of kube-kmp.** On the OkHttp engines a request leaves only through kube-kmp's fence (a read, or a write
- * with its gate). A call whose request the fence refuses fails with [IllegalStateException], never with a
- * [KubeException]: nothing of it was sent, and the cause is a bug in kube-kmp, not the network or the server. It is
- * not tried again.
+ * with its gate). A call whose request the fence refuses fails with [KubeFenceRefusedException], never with a
+ * [KubeException]: nothing of it was sent, and the cause is a bug in kube-kmp, not the network, the server or the
+ * check. It is not tried again.
+ *
+ * The three ways a write fails outside [KubeException], each an [IllegalStateException] of its own type:
+ * - [KubeFenceRefusedException]: nothing was sent; a bug of kube-kmp.
+ * - [KubeClientClosedException] with `maybeSent` false: the client was closed before; nothing was sent.
+ * - [KubeClientClosedException] with `maybeSent` true: the client was closed while the write ran; unknown outcome.
  */
 @KubeWriteApi
 public interface KubeWriter {

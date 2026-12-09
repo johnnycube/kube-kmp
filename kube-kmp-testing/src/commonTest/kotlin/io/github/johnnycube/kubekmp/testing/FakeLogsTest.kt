@@ -6,6 +6,7 @@ import io.github.johnnycube.kubekmp.client.LogUnavailableReason
 import io.github.johnnycube.kubekmp.client.logUnavailableReason
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.InvalidPathException
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import kotlinx.coroutines.flow.toList
@@ -124,6 +125,6 @@ class FakeLogsTest {
         assertEquals("/api/v1/namespaces/shop/pods/web-1/log?timestamps=true", client.calls.single().path, "as the client sends it")
         assertFailsWith<InvalidPathException> { client.logs(web.subresource("log")) }
         client.close()
-        assertFailsWith<IllegalStateException> { client.logs(web).toList() }
+        assertFalse(assertFailsWith<KubeClientClosedException> { client.logs(web).toList() }.maybeSent)
     }
 }

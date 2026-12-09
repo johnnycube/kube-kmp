@@ -705,7 +705,11 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
 - Logs: retried only before their answer, as watches; no request timeout; without follow the read timeout bounds
   silence between bytes, with follow only the connect timeout applies. Lines through `LogLineFramer`; cancellation
   closes the stream as for watches.
-- `close()` cancels calls in flight, which then fail with `IllegalStateException`; the pooled engine stays open.
+- `close()` cancels calls in flight; the pooled engine stays open. A call after it fails with
+  `KubeClientClosedException` with `maybeSent` false: nothing was sent. A call it cut short fails with the same type,
+  `maybeSent` true once the call had handed a request to the engine (the request may have reached the server: for a
+  write the outcome is unknown) and false while it was still waiting before that (its credentials, a `Retry-After`).
+  See "Failures outside KubeException" below.
 - Logging: none. An `HttpEventListener` gets method, path without query, status or failure, time and headers after
   `SensitiveHeaders.redact`; never bodies. Keep it out of release builds or log at INFO at most.
 
@@ -934,8 +938,12 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
 - The writer is a view of the client, not a client of its own: the same server, TLS settings, engine and connection
   pool, credential source with its refresh and its one retry after a 401, retry policy, timeouts and limits.
   `writer` takes nothing but the check. Closing the client ends its writers.
-- kube-kmp-client depends on kube-kmp-writes with `implementation`: a module that does not declare kube-kmp-writes
-  itself cannot name `KubeWriter` and so cannot write. The marker `KubeWriteApi` makes every use an explicit opt-in:
+- kube-kmp-client depends on kube-kmp-writes with `implementation`: in a JVM or Android compilation a module that
+  does not declare kube-kmp-writes itself cannot name `KubeWriter` and so cannot write. That fence is the JVM
+  classpath's. Kotlin/Native compilations (iOS) and the shared metadata compilations of a multiplatform module
+  (`commonMain`, `iosMain`) see the writes artifact transitively, through the client's `commonMain` `implementation`
+  dependency, and there only the opt-in stands between a module and a write. A consumer that wants the classpath
+  fence keeps its read-only modules JVM/Android-only, as pock8s does. The marker `KubeWriteApi` makes every use an explicit opt-in:
   `writer`, the provider's `writer`, `KubeWriter` and the writer's extensions (`serverSideApply`, `execAndCollect`,
   `forwardLocalPort`) carry it. The client itself opts in only on the two declarations of `KtorKubeClient` that
   build its writer, so a new file of the client that writes does not compile without an opt-in of its own, and
@@ -945,7 +953,26 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   the request is handed to the engine, and before every WebSocket upgrade of an exec or port-forward, so before each
   connection of `forwardLocalPort`. `OutgoingWrite` is exactly what is about to leave: kind, method, server, the
   configured TLS server name, group, version, resource, subresource, namespace, name, the query as sent, the content
-  type and the body's bytes, which are the bytes sent, and the attempt (the retry after a 401 counts).
+  type and the body's bytes, which are the bytes sent, the attempt (the retry after a 401 counts), and the TLS trust
+  (`trust`, a `ConnectionTrust`, below).
+- `OutgoingWrite.trust` describes the TLS trust the attempt goes out with, from the client's own TLS configuration
+  (`connection.tls` of the client the writer came from), never from the caller: `TrustKind.SYSTEM_ROOTS`,
+  `CUSTOM_CA` with `caCertificatesSha256`, `INSECURE_SKIP_VERIFY` or `PLAIN_HTTP` (an `http` endpoint), and
+  `pinnedCaSpkiSha256` with the CA pins of a pinned trust (the kind is then the pin's base). `caCertificatesSha256` is
+  the SHA-256 of the DER of each `CERTIFICATE` block of the CA bundle, in the bundle's order, as lowercase hex without
+  colons: per certificate what `openssl x509 -noout -fingerprint -sha256` prints, and what poctos stores for a Talos
+  CA. The PEM text is not hashed, so comments and line breaks do not change it. Every certificate of a bundle is a
+  trust anchor, so a check that binds a write to the CA the user confirmed compares the whole list:
+
+  ```kotlin
+  val check = SendCheck { write ->
+      write.server == confirmed.server &&
+          write.trust == ConnectionTrust(TrustKind.CUSTOM_CA, confirmed.caSha256)   // equal by value, in order
+  }
+  ```
+
+  The same type, with the same `kind` and `caCertificatesSha256`, is in talos-kmp. `FakeKubeClient.trust` sets what
+  the fake reports (the system roots unless a test sets it).
 - The OkHttp engines run up to 256 calls per host and queue the rest. On them the check is asked once more for the
   same attempt, on the engine's thread, when the engine lets the request out of its queue (`SendGates`, an
   interceptor that runs before the connect), so a write never leaves after its check turned false while it waited
@@ -974,7 +1001,9 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   values of the process, not forged by writing a header. What the fence does not stop is code that marks a request
   or opens a gate itself through `SendGates` (`@InternalKubeKmpApi`); in the client those are reviewed lines of
   `ClientWritesApiTest`, and its main code never names the OIDC mark. A request the fence refuses is a fault of
-  kube-kmp: the call fails with `IllegalStateException`, nothing was sent, and it is not retried. These engines serve
+  kube-kmp: the call fails with `KubeFenceRefusedException`, nothing was sent, and it is not retried. A refused
+  request of the OIDC client stays `OidcHttpProblem.TRANSPORT`, the one failure the session logic handles (see
+  `KtorOidcClient`). These engines serve
   only kube-kmp's own clients; a consumer that sends its own requests through them is refused. Darwin, the CIO engine
   of plain http clusters and engines built elsewhere have no fence: there the check before the engine, the client's
   source rules (`ClientWritesApiTest`) and its tests are all there is.
@@ -985,6 +1014,34 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
 - A client of its own (a fake, a decorator) writes only as a `KubeWriterProvider` (`@InternalKubeKmpApi`); for any
   other `writer` throws `IllegalArgumentException`. `FakeKubeClient` is one: its writer asks the check once per
   write, before anything is recorded or changed.
+- Consumers find the writer by name: pock8s's bytecode tests look for `writer`. A future public entry that returns a
+  writer must be classified GATED in `api/public-api.txt` and be named `writer`, so those tests keep seeing every way
+  to one.
+
+### Failures outside KubeException
+
+Three failures of a call are not answers of the cluster and so not `KubeException`s. Each has a type of its own, in
+kube-kmp-core, and each is an `IllegalStateException`, so a catch of that, as before 0.3.0, still compiles and
+catches them:
+
+| Type | When | Sent? | What to do |
+| --- | --- | --- | --- |
+| `KubeFenceRefusedException` | The run-time fence of the OkHttp engines refused a request of the client | Nothing | A bug of kube-kmp: report it, do not retry |
+| `KubeClientClosedException`, `maybeSent == false` | The client was closed before the call handed a request to the engine | Nothing | The owner closed it; use a new client |
+| `KubeClientClosedException`, `maybeSent == true` | The client was closed while the call was in flight | Maybe | Unknown outcome: read the object before repeating a write |
+
+```kotlin
+try {
+    client.writer(check).delete(target)
+} catch (e: KubeException.NotSent) {            // the check said no: nothing was sent
+} catch (e: KubeFenceRefusedException) {         // a bug of kube-kmp: nothing was sent
+} catch (e: KubeClientClosedException) {
+    if (e.maybeSent) showUnknownOutcome() else showNotSent()
+}
+```
+
+A cancellation of the caller stays a `CancellationException` (on the JVM also an `IllegalStateException`: catch the
+two types above, not their supertype, when cancellation must pass).
 
 ## Writes: server-side apply, dry run, conflicts
 
@@ -1321,7 +1378,7 @@ What the fake models:
     `FakePortForwardErrors` builds the server's errors with its own wording, so `portForwardFailureReason` works on
     them;
   - `forwardLocalPort` runs against the fake as against a server, with real loopback sockets on the JVM.
-- After `close()` every call throws `IllegalStateException`.
+- After `close()` every call throws `KubeClientClosedException` with `maybeSent` false, as the client does.
 
 Use `runTest`, `runCurrent()` and `testScheduler.advanceTimeBy(...)` to drive informer backoff on virtual time.
 Inject a seeded `Random`, and use `Backoff(jitter = 0.0)` when the test needs exact delays.

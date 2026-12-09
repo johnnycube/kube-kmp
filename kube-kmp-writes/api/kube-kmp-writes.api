@@ -1,3 +1,14 @@
+public final class io/github/johnnycube/kubekmp/writes/ConnectionTrust {
+	public fun <init> (Lio/github/johnnycube/kubekmp/writes/TrustKind;Ljava/util/List;Ljava/util/Set;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/writes/TrustKind;Ljava/util/List;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCaCertificatesSha256 ()Ljava/util/List;
+	public final fun getKind ()Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public final fun getPinnedCaSpkiSha256 ()Ljava/util/Set;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface annotation class io/github/johnnycube/kubekmp/writes/KubeWriteApi : java/lang/annotation/Annotation {
 }
 
@@ -25,7 +36,7 @@ public final class io/github/johnnycube/kubekmp/writes/KubeWriter$DefaultImpls {
 }
 
 public final class io/github/johnnycube/kubekmp/writes/OutgoingWrite {
-	public fun <init> (Lio/github/johnnycube/kubekmp/writes/WriteKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;[BI)V
+	public fun <init> (Lio/github/johnnycube/kubekmp/writes/WriteKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;[BI)V
 	public final fun body ()[B
 	public final fun getAttempt ()I
 	public final fun getContentType ()Ljava/lang/String;
@@ -39,6 +50,7 @@ public final class io/github/johnnycube/kubekmp/writes/OutgoingWrite {
 	public final fun getServer ()Ljava/lang/String;
 	public final fun getSubresource ()Ljava/lang/String;
 	public final fun getTlsServerName ()Ljava/lang/String;
+	public final fun getTrust ()Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;
 	public final fun getVersion ()Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
 }
@@ -50,6 +62,16 @@ public abstract interface class io/github/johnnycube/kubekmp/writes/SendCheck {
 
 public final class io/github/johnnycube/kubekmp/writes/SendCheck$Companion {
 	public final fun getAlways ()Lio/github/johnnycube/kubekmp/writes/SendCheck;
+}
+
+public final class io/github/johnnycube/kubekmp/writes/TrustKind : java/lang/Enum {
+	public static final field CUSTOM_CA Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static final field INSECURE_SKIP_VERIFY Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static final field PLAIN_HTTP Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static final field SYSTEM_ROOTS Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/writes/TrustKind;
 }
 
 public final class io/github/johnnycube/kubekmp/writes/WriteKind : java/lang/Enum {

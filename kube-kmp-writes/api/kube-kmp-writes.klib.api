@@ -10,6 +10,19 @@ open annotation class io.github.johnnycube.kubekmp.writes/KubeWriteApi : kotlin/
     constructor <init>() // io.github.johnnycube.kubekmp.writes/KubeWriteApi.<init>|<init>(){}[0]
 }
 
+final enum class io.github.johnnycube.kubekmp.writes/TrustKind : kotlin/Enum<io.github.johnnycube.kubekmp.writes/TrustKind> { // io.github.johnnycube.kubekmp.writes/TrustKind|null[0]
+    enum entry CUSTOM_CA // io.github.johnnycube.kubekmp.writes/TrustKind.CUSTOM_CA|null[0]
+    enum entry INSECURE_SKIP_VERIFY // io.github.johnnycube.kubekmp.writes/TrustKind.INSECURE_SKIP_VERIFY|null[0]
+    enum entry PLAIN_HTTP // io.github.johnnycube.kubekmp.writes/TrustKind.PLAIN_HTTP|null[0]
+    enum entry SYSTEM_ROOTS // io.github.johnnycube.kubekmp.writes/TrustKind.SYSTEM_ROOTS|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.writes/TrustKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.writes/TrustKind> // io.github.johnnycube.kubekmp.writes/TrustKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.writes/TrustKind // io.github.johnnycube.kubekmp.writes/TrustKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.writes/TrustKind> // io.github.johnnycube.kubekmp.writes/TrustKind.values|values#static(){}[0]
+}
+
 final enum class io.github.johnnycube.kubekmp.writes/WriteKind : kotlin/Enum<io.github.johnnycube.kubekmp.writes/WriteKind> { // io.github.johnnycube.kubekmp.writes/WriteKind|null[0]
     enum entry CREATE // io.github.johnnycube.kubekmp.writes/WriteKind.CREATE|null[0]
     enum entry DELETE // io.github.johnnycube.kubekmp.writes/WriteKind.DELETE|null[0]
@@ -45,8 +58,23 @@ abstract interface io.github.johnnycube.kubekmp.writes/KubeWriter { // io.github
     abstract suspend fun update(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/UpdateOptions = ...): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.writes/KubeWriter.update|update(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.UpdateOptions){}[0]
 }
 
+final class io.github.johnnycube.kubekmp.writes/ConnectionTrust { // io.github.johnnycube.kubekmp.writes/ConnectionTrust|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.writes/TrustKind, kotlin.collections/List<kotlin/String> = ..., kotlin.collections/Set<kotlin/String> = ...) // io.github.johnnycube.kubekmp.writes/ConnectionTrust.<init>|<init>(io.github.johnnycube.kubekmp.writes.TrustKind;kotlin.collections.List<kotlin.String>;kotlin.collections.Set<kotlin.String>){}[0]
+
+    final val caCertificatesSha256 // io.github.johnnycube.kubekmp.writes/ConnectionTrust.caCertificatesSha256|{}caCertificatesSha256[0]
+        final fun <get-caCertificatesSha256>(): kotlin.collections/List<kotlin/String> // io.github.johnnycube.kubekmp.writes/ConnectionTrust.caCertificatesSha256.<get-caCertificatesSha256>|<get-caCertificatesSha256>(){}[0]
+    final val kind // io.github.johnnycube.kubekmp.writes/ConnectionTrust.kind|{}kind[0]
+        final fun <get-kind>(): io.github.johnnycube.kubekmp.writes/TrustKind // io.github.johnnycube.kubekmp.writes/ConnectionTrust.kind.<get-kind>|<get-kind>(){}[0]
+    final val pinnedCaSpkiSha256 // io.github.johnnycube.kubekmp.writes/ConnectionTrust.pinnedCaSpkiSha256|{}pinnedCaSpkiSha256[0]
+        final fun <get-pinnedCaSpkiSha256>(): kotlin.collections/Set<kotlin/String> // io.github.johnnycube.kubekmp.writes/ConnectionTrust.pinnedCaSpkiSha256.<get-pinnedCaSpkiSha256>|<get-pinnedCaSpkiSha256>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.writes/ConnectionTrust.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.writes/ConnectionTrust.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.writes/ConnectionTrust.toString|toString(){}[0]
+}
+
 final class io.github.johnnycube.kubekmp.writes/OutgoingWrite { // io.github.johnnycube.kubekmp.writes/OutgoingWrite|null[0]
-    constructor <init>(io.github.johnnycube.kubekmp.writes/WriteKind, kotlin/String, kotlin/String, kotlin/String?, kotlin/String, kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, kotlin/String?, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>, kotlin/String?, kotlin/ByteArray?, kotlin/Int) // io.github.johnnycube.kubekmp.writes/OutgoingWrite.<init>|<init>(io.github.johnnycube.kubekmp.writes.WriteKind;kotlin.String;kotlin.String;kotlin.String?;kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>;kotlin.String?;kotlin.ByteArray?;kotlin.Int){}[0]
+    constructor <init>(io.github.johnnycube.kubekmp.writes/WriteKind, kotlin/String, kotlin/String, kotlin/String?, io.github.johnnycube.kubekmp.writes/ConnectionTrust, kotlin/String, kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, kotlin/String?, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>, kotlin/String?, kotlin/ByteArray?, kotlin/Int) // io.github.johnnycube.kubekmp.writes/OutgoingWrite.<init>|<init>(io.github.johnnycube.kubekmp.writes.WriteKind;kotlin.String;kotlin.String;kotlin.String?;io.github.johnnycube.kubekmp.writes.ConnectionTrust;kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>;kotlin.String?;kotlin.ByteArray?;kotlin.Int){}[0]
 
     final val attempt // io.github.johnnycube.kubekmp.writes/OutgoingWrite.attempt|{}attempt[0]
         final fun <get-attempt>(): kotlin/Int // io.github.johnnycube.kubekmp.writes/OutgoingWrite.attempt.<get-attempt>|<get-attempt>(){}[0]
@@ -72,6 +100,8 @@ final class io.github.johnnycube.kubekmp.writes/OutgoingWrite { // io.github.joh
         final fun <get-subresource>(): kotlin/String? // io.github.johnnycube.kubekmp.writes/OutgoingWrite.subresource.<get-subresource>|<get-subresource>(){}[0]
     final val tlsServerName // io.github.johnnycube.kubekmp.writes/OutgoingWrite.tlsServerName|{}tlsServerName[0]
         final fun <get-tlsServerName>(): kotlin/String? // io.github.johnnycube.kubekmp.writes/OutgoingWrite.tlsServerName.<get-tlsServerName>|<get-tlsServerName>(){}[0]
+    final val trust // io.github.johnnycube.kubekmp.writes/OutgoingWrite.trust|{}trust[0]
+        final fun <get-trust>(): io.github.johnnycube.kubekmp.writes/ConnectionTrust // io.github.johnnycube.kubekmp.writes/OutgoingWrite.trust.<get-trust>|<get-trust>(){}[0]
     final val version // io.github.johnnycube.kubekmp.writes/OutgoingWrite.version|{}version[0]
         final fun <get-version>(): kotlin/String // io.github.johnnycube.kubekmp.writes/OutgoingWrite.version.<get-version>|<get-version>(){}[0]
 

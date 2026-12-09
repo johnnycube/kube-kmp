@@ -28,9 +28,10 @@ public enum class WriteKind {
  * Exactly what is about to leave, at wire level: one attempt of one write, as the client built it, right before the
  * engine gets it. [SendCheck.allows] compares it with what the caller means to send.
  *
- * Every field comes from the client, none from the caller of the write. In particular [server] and [tlsServerName]
- * are those of the connection of the client the writer belongs to, the connection the attempt goes out on, so a
- * caller can bind a write to the server it confirmed: a write goes only to the server of the client it was asked of.
+ * Every field comes from the client, none from the caller of the write. In particular [server], [tlsServerName] and
+ * [trust] are those of the connection of the client the writer belongs to, the connection the attempt goes out on, so
+ * a caller can bind a write to the server and the CA it confirmed: a write goes only to the server of the client it
+ * was asked of, verified as that client verifies it.
  * The writer has no other connection to report: it is the client's.
  *
  * A description, not the request: the client builds the request first and describes it here, and never builds it
@@ -60,6 +61,12 @@ public class OutgoingWrite(
      * certificate. It is the configured override, not the name the engine sends: none is sent for an IP host.
      */
     public val tlsServerName: String?,
+    /**
+     * The TLS trust this attempt goes out with, from the client's TLS configuration: system roots, the certificates
+     * of a custom CA bundle by SHA-256 (with the CA pins of a pinned trust), no verification, or plain http. See
+     * [ConnectionTrust] for exactly what is hashed.
+     */
+    public val trust: ConnectionTrust,
     /** The API group, `""` for the core group. */
     public val group: String,
     /** The API version, for example `v1`. */
@@ -120,7 +127,7 @@ public class OutgoingWrite(
             name?.let { append('/').append(it) }
             subresource?.let { append('/').append(it) }
         }
-        return "OutgoingWrite($kind $method $server$path, attempt $attempt, ${bodyBytes?.size ?: 0} body bytes)"
+        return "OutgoingWrite($kind $method $server$path, ${trust.kind}, attempt $attempt, ${bodyBytes?.size ?: 0} body bytes)"
     }
 
     // A list nobody can change: kotlin.collections.AbstractList is read-only on every platform (on the JVM its

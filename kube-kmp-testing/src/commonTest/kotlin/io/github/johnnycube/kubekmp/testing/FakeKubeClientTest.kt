@@ -20,6 +20,7 @@ import io.github.johnnycube.kubekmp.client.listAll
 import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
@@ -214,7 +215,7 @@ class FakeKubeClientTest {
         assertEquals("""{"major":"1"}""", client.getRaw(RawGet.of(listOf("version"))).text())
         assertTrue(assertFailsWith<KubeException.Api> { client.getRaw(RawGet.of(listOf("openapi", "v3"))) }.isNotFound)
         client.close()
-        assertFailsWith<IllegalStateException> { client.serverVersion() }
+        assertFalse(assertFailsWith<KubeClientClosedException> { client.serverVersion() }.maybeSent)
     }
 
     @Test

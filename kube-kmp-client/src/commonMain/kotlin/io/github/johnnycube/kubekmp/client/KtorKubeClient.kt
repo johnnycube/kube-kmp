@@ -1,7 +1,9 @@
 package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.CollectionRef
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeFenceRefusedException
 import io.github.johnnycube.kubekmp.core.KubeJson
 import io.github.johnnycube.kubekmp.core.KubeMediaTypes
 import io.github.johnnycube.kubekmp.core.KubeObject
@@ -15,6 +17,8 @@ import io.github.johnnycube.kubekmp.core.TimeoutPhase
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.core.WatchEvents
+import io.github.johnnycube.kubekmp.crypto.PlatformCrypto
+import io.github.johnnycube.kubekmp.crypto.Spki
 import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.stream.ExecSession
 import io.github.johnnycube.kubekmp.stream.ExecSessions
@@ -31,10 +35,12 @@ import io.github.johnnycube.kubekmp.transport.HttpMethod
 import io.github.johnnycube.kubekmp.transport.RetryDecision
 import io.github.johnnycube.kubekmp.transport.SendGates
 import io.github.johnnycube.kubekmp.transport.TlsTrust
+import io.github.johnnycube.kubekmp.writes.ConnectionTrust
 import io.github.johnnycube.kubekmp.writes.KubeWriteApi
 import io.github.johnnycube.kubekmp.writes.KubeWriter
 import io.github.johnnycube.kubekmp.writes.OutgoingWrite
 import io.github.johnnycube.kubekmp.writes.SendCheck
+import io.github.johnnycube.kubekmp.writes.TrustKind
 import io.github.johnnycube.kubekmp.writes.WriteKind
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -126,8 +132,10 @@ import kotlin.time.TimeSource
  * longer than `Timeouts.read` fails with `Timeout(READ)`; a followed log has no timeout after the connection is
  * made.
  *
- * [close] cancels calls in flight (they fail with [IllegalStateException]) and releases the Ktor client; the
- * engine belongs to the pool and stays open for other clusters with the same TLS settings.
+ * [close] cancels calls in flight and releases the Ktor client; the engine belongs to the pool and stays open for
+ * other clusters with the same TLS settings. A call after the close fails with `KubeClientClosedException` with
+ * `maybeSent` false; a call the close cut short fails with it too, `maybeSent` true once the call had handed a request
+ * to the engine. A request the fence of the OkHttp engines refuses fails with `KubeFenceRefusedException`.
  *
  * Nothing is logged. Install an [HttpEventListener] for a redacted request log.
  */
@@ -149,6 +157,13 @@ public class KtorKubeClient(
 
     /** `OutgoingWrite.tlsServerName`: the configured override, lowercased; none when no certificate is verified. */
     private val tlsServerName = connection.tls.serverName?.lowercase()?.takeUnless { connection.tls.trust is TlsTrust.InsecureAcknowledged }
+
+    /**
+     * `OutgoingWrite.trust`: what [connection] makes the engine verify, described once, at the first write. The engine
+     * was built for `connection.tls` (by [KubeClients], or by the caller who passed it), so this is the trust every
+     * attempt of this client goes out with.
+     */
+    private val trust: ConnectionTrust by lazy { describeTrust(connection) }
 
     @Volatile
     private var closed = false
@@ -186,7 +201,9 @@ public class KtorKubeClient(
         refreshOnMissInterval = config.discoveryRefreshOnMissInterval,
     )
 
-    override suspend fun discovery(): DiscoveryIndex = guarded { discoveryCache.index() }
+    // Discovery fetches its documents through exchange, each a call with a trace of its own. A close between two of
+    // them cuts this one short after earlier documents were fetched, so it counts as one that may have sent.
+    override suspend fun discovery(): DiscoveryIndex = guarded(CallTrace(handed = true)) { discoveryCache.index() }
 
     override suspend fun serverVersion(): ServerVersion =
         exchange(KubeRequests.serverVersion()) { KubeResponses.serverVersion(bodyText(it)) }
@@ -359,6 +376,7 @@ public class KtorKubeClient(
             method = spec.method.name,
             server = endpoint.toString(),
             tlsServerName = tlsServerName,
+            trust = trust,
             group = write.group,
             version = write.version,
             resource = write.resource,
@@ -470,7 +488,7 @@ public class KtorKubeClient(
         allowNotModified: Boolean = false,
         write: WriteIntent? = null,
         handle: suspend (HttpResponse) -> R,
-    ): R = guarded {
+    ): R = guarded { trace ->
         var attempt = 1
         var result: Result<R>? = null
         val progress = AttemptProgress()
@@ -485,7 +503,7 @@ public class KtorKubeClient(
                         progress.reset()
                         sent++
                         val gate = write?.let { lastWord(it, askCheck(it, spec, body, sent, earlier), earlier) }
-                        attempt(spec, body, credentials, headers, allowNotModified, progress, gate, handle)
+                        attempt(spec, body, credentials, headers, allowNotModified, progress, gate, trace, handle)
                             .also { if (it is AttemptOutcome.Unauthorized) earlier += it.error }
                     },
                 )
@@ -522,12 +540,14 @@ public class KtorKubeClient(
         allowNotModified: Boolean,
         progress: AttemptProgress,
         gate: LastWord?,
+        trace: CallTrace,
         handle: suspend (HttpResponse) -> R,
     ): AttemptOutcome<R> = gated(gate) { gateHeader ->
         val url = endpoint.url(spec.pathAndQuery)
         check(url.startsWith(endpoint.toString() + "/")) { "A request left the endpoint" }
         val started = TimeSource.Monotonic.markNow()
         var sentHeaders: List<Pair<String, String>> = emptyList()
+        trace.handed = true
         try {
             val statement = http.prepareRequest {
                 build(spec, body, url, credentials, headers + gateHeader)
@@ -576,13 +596,13 @@ public class KtorKubeClient(
         subprotocols: List<String>,
         write: WriteIntent,
         session: suspend (FrameSocket) -> R,
-    ): R = guarded {
+    ): R = guarded { trace ->
         var sent = 0
         val earlier = ArrayList<KubeException>()
         executor.execute { credentials ->
             sent++
             val gate = lastWord(write, askCheck(write, spec, null, sent, earlier), earlier)
-            webSocketAttempt(spec, credentials, subprotocols, gate, session).also {
+            webSocketAttempt(spec, credentials, subprotocols, gate, trace, session).also {
                 if (it is AttemptOutcome.Unauthorized) {
                     earlier +=
                         it.error
@@ -596,6 +616,7 @@ public class KtorKubeClient(
         credentials: Credentials,
         subprotocols: List<String>,
         gate: LastWord?,
+        trace: CallTrace,
         session: suspend (FrameSocket) -> R,
     ): AttemptOutcome<R> = gated(gate) { gateHeader ->
         val url = endpoint.url(spec.pathAndQuery)
@@ -608,6 +629,7 @@ public class KtorKubeClient(
         }
         val started = TimeSource.Monotonic.markNow()
         var sentHeaders: List<Pair<String, String>> = emptyList()
+        trace.handed = true
         try {
             val statement = http.prepareRequest {
                 build(
@@ -824,7 +846,7 @@ public class KtorKubeClient(
 
     private fun engineFailure(error: Throwable): Throwable = when {
         // The fence refused a request of this client: a fault of kube-kmp, not of the network (SendGates).
-        EngineErrors.refusedByFence(error) -> IllegalStateException(FENCE_REFUSED)
+        EngineErrors.refusedByFence(error) -> KubeFenceRefusedException()
         error is HttpRequestTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.REQUEST))
         error is ConnectTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.CONNECT))
         error is SocketTimeoutException -> KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.READ))
@@ -855,25 +877,36 @@ public class KtorKubeClient(
     }
 
     /**
-     * Runs [block] so that [close] cancels it. A call cut short by [close] fails with [IllegalStateException];
-     * cancellation of the caller propagates unchanged.
+     * Runs [block] so that [close] cancels it. A call after [close] fails with [KubeClientClosedException], nothing
+     * sent; a call cut short by [close] fails with it too, `maybeSent` when a request of the call had been handed to
+     * the engine ([CallTrace]). Cancellation of the caller propagates unchanged.
      */
-    private suspend fun <R> guarded(block: suspend CoroutineScope.() -> R): R {
-        check(!closed) { "The client is closed" }
+    private suspend fun <R> guarded(trace: CallTrace = CallTrace(), block: suspend CoroutineScope.(CallTrace) -> R): R {
+        if (closed) throw KubeClientClosedException(maybeSent = false)
         try {
             return coroutineScope {
                 val scopeJob: Job = coroutineContext.job
                 val registration = lifecycle.invokeOnCompletion { scopeJob.cancel("The client was closed") }
                 try {
-                    block()
+                    block(trace)
                 } finally {
                     registration.dispose()
                 }
             }
         } catch (e: CancellationException) {
-            if (closed && currentCoroutineContext().isActive) throw IllegalStateException("The client was closed during the call")
+            if (closed && currentCoroutineContext().isActive) throw KubeClientClosedException(maybeSent = trace.handed)
             throw e
         }
+    }
+
+    /**
+     * Whether a call handed a request to the engine: set right before an attempt goes to it, read when [close] cut the
+     * call short. Until then nothing of the call can have been sent. Not a coroutine context element: a watch or a log
+     * emits from inside its call, and a flow refuses an emission from a context with an element its collector lacks.
+     */
+    private class CallTrace(handed: Boolean = false) {
+        @Volatile
+        var handed = handed
     }
 
     /**
@@ -902,7 +935,6 @@ public class KtorKubeClient(
 
     private companion object {
         const val EXEC = "exec"
-        const val FENCE_REFUSED = "kube-kmp's fence refused a request of the client: a fault of kube-kmp; nothing was sent"
         const val PORT_FORWARD = "portforward"
         const val SWITCHING_PROTOCOLS = 101
         const val UNAUTHORIZED = 401
@@ -915,3 +947,27 @@ public class KtorKubeClient(
         val SUCCESS = 200..299
     }
 }
+
+/**
+ * The trust of [connection] as `OutgoingWrite.trust` describes it: plain http for an `http` endpoint; otherwise the
+ * kind of `connection.tls.trust`, with the SHA-256 of the DER of each certificate of a custom CA bundle, in the
+ * bundle's order (the blocks `Spki.certificatesFromPem` reads, as the Darwin engine does; the JDK reads the same blocks
+ * on the JVM), and the SPKI pins of a pinned trust.
+ */
+internal fun describeTrust(connection: ClusterConnection): ConnectionTrust {
+    if (!connection.endpoint.isHttps) return ConnectionTrust(TrustKind.PLAIN_HTTP)
+    val trust = connection.tls.trust
+    val pins = (trust as? TlsTrust.Pinned)?.caSpkiSha256?.map { it.hex }?.toSet().orEmpty()
+    return when (val base = (trust as? TlsTrust.Pinned)?.base ?: trust) {
+        TlsTrust.SystemRoots -> ConnectionTrust(TrustKind.SYSTEM_ROOTS, pinnedCaSpkiSha256 = pins)
+        is TlsTrust.CustomCa -> ConnectionTrust(
+            TrustKind.CUSTOM_CA,
+            caCertificatesSha256 = Spki.certificatesFromPem(base.pemBundle).map { PlatformCrypto.sha256.digest(it).toHex() },
+            pinnedCaSpkiSha256 = pins,
+        )
+        is TlsTrust.InsecureAcknowledged -> ConnectionTrust(TrustKind.INSECURE_SKIP_VERIFY)
+        is TlsTrust.Pinned -> throw IllegalArgumentException("A pin is added to SystemRoots or CustomCa only")
+    }
+}
+
+private fun ByteArray.toHex(): String = joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }

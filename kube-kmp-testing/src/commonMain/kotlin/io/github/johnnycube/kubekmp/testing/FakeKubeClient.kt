@@ -32,6 +32,7 @@ import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.FieldManagerConflict
 import io.github.johnnycube.kubekmp.core.FieldManagerConflictCauses
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeJson
 import io.github.johnnycube.kubekmp.core.KubeObject
@@ -55,10 +56,12 @@ import io.github.johnnycube.kubekmp.stream.PortForwardConnection
 import io.github.johnnycube.kubekmp.stream.PortForwardOptions
 import io.github.johnnycube.kubekmp.stream.PortForwardSessions
 import io.github.johnnycube.kubekmp.transport.TransportLimits
+import io.github.johnnycube.kubekmp.writes.ConnectionTrust
 import io.github.johnnycube.kubekmp.writes.KubeWriteApi
 import io.github.johnnycube.kubekmp.writes.KubeWriter
 import io.github.johnnycube.kubekmp.writes.OutgoingWrite
 import io.github.johnnycube.kubekmp.writes.SendCheck
+import io.github.johnnycube.kubekmp.writes.TrustKind
 import io.github.johnnycube.kubekmp.writes.WriteKind
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -446,7 +449,8 @@ public object FakeWriteErrors {
  * - [review] answers what [setReview] scripts, else 404 as a server without that API.
  * - [failNext] scripts failures per verb, consumed in order; [calls] records every call.
  * - Patches: merge patches follow RFC 7386, JSON patches RFC 6902.
- * - After [close] every call throws [IllegalStateException], every write too, before its check is asked.
+ * - After [close] every call throws `KubeClientClosedException` with `maybeSent` false, every write too, before its
+ *   check is asked. A call is never under way when the fake closes, so it never reports `maybeSent` true.
  *
  * Where it differs from an API server. A test whose point is one of these needs a real cluster; the live tests of
  * the library (`LiveApplyTest`, `LiveWriteContractTest`) hold the same scenarios against one.
@@ -532,6 +536,13 @@ public class FakeKubeClient(
 
     /** `OutgoingWrite.server` of every write of the fake's writer: the server the real client would send to. */
     public var server: String = DEFAULT_SERVER
+
+    /**
+     * `OutgoingWrite.trust` of every write of the fake's writer: the TLS trust the real client would verify the server
+     * with. The system roots unless a test sets the trust its check binds to, for example
+     * `ConnectionTrust(TrustKind.CUSTOM_CA, listOf(caSha256))`.
+     */
+    public var trust: ConnectionTrust = ConnectionTrust(TrustKind.SYSTEM_ROOTS)
 
     /** Every call so far, in order. */
     public val calls: List<FakeCall> get() = recorded.toList()
@@ -1049,7 +1060,7 @@ public class FakeKubeClient(
 
     /** An exec or port-forward: asks [check] right away, as the client does before the upgrade. */
     private fun ask(kind: WriteKind, pod: ObjectRef, request: RequestSpec, check: SendCheck) {
-        check(!closed) { "The client is closed" }
+        if (closed) throw KubeClientClosedException(maybeSent = false)
         askCheck(ask(kind, pod, check), request, 1, emptyList())
     }
 
@@ -1065,6 +1076,7 @@ public class FakeKubeClient(
             method = request.method.name,
             server = server,
             tlsServerName = null,
+            trust = trust,
             group = asked.resource.group,
             version = asked.resource.version,
             resource = asked.resource.resource,
@@ -1098,7 +1110,7 @@ public class FakeKubeClient(
     }
 
     private inline fun <R> call(verb: Verb, path: String, options: Any? = null, block: () -> R): R {
-        check(!closed) { "The client is closed" }
+        if (closed) throw KubeClientClosedException(maybeSent = false)
         recorded += FakeCall(verb, path, options)
         failures[verb]?.removeFirstOrNull()?.let { throw it }
         return block()
@@ -1109,7 +1121,7 @@ public class FakeKubeClient(
      * content type the real client would send.
      */
     private inline fun <R> write(verb: Verb, request: RequestSpec, options: Any?, asked: Asked?, block: () -> R): R {
-        check(!closed) { "The client is closed" }
+        if (closed) throw KubeClientClosedException(maybeSent = false)
         val earlier = ArrayList<KubeException>()
         var attempt = 1
         while (true) {

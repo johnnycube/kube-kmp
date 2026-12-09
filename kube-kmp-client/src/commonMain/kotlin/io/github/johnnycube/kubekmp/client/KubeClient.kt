@@ -2,7 +2,9 @@ package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.InvalidPathException
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeFenceRefusedException
 import io.github.johnnycube.kubekmp.core.KubeLimits
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeTable
@@ -174,10 +176,14 @@ public enum class ReviewResource(
  * - Write errors are data on [KubeException.Api]: `isInvalid` with `causes` per field (422), `isFieldManagerConflict`
  *   with `fieldManagerConflicts` per field and owner (409 of a server-side apply), `isConflict` without them for a
  *   stale resource version or a failed delete precondition, `isAlreadyExists` on create.
- * - [close] releases the client's resources; calls after it fail with [IllegalStateException].
+ * - [close] releases the client's resources. Calls after it fail with [KubeClientClosedException], `maybeSent`
+ *   false: nothing was sent. A call the close cuts short fails with it too, `maybeSent` true when the call had handed
+ *   a request to the engine: for a write the outcome is unknown, read before you repeat it.
  * - On the OkHttp engines a request leaves only through kube-kmp's fence (a read, or a write of the writer with its
- *   gate). A call whose request the fence refuses fails with [IllegalStateException], never a [KubeException]:
- *   nothing was sent, and the cause is a bug in kube-kmp.
+ *   gate). A call whose request the fence refuses fails with [KubeFenceRefusedException], never a [KubeException]:
+ *   nothing was sent, the cause is a bug in kube-kmp, and nothing tries it again.
+ * - Both are [IllegalStateException]s, so a catch of that, as before 0.3.0, still catches them; catch the two types
+ *   to tell a bug of the library (fence), nothing sent (closed before) and an unknown outcome (closed during) apart.
  */
 public interface KubeClient : AutoCloseable {
     /** The discovery index, cached; refreshed when [DiscoveryCache] decides. */
