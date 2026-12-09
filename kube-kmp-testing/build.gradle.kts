@@ -34,6 +34,9 @@ kotlin {
             kotlin.srcDir(rootProject.file("kube-kmp-client/src/liveTestSupport/kotlin"))
             dependencies {
                 implementation(project(":kube-kmp-config"))
+                // KubeWriterContract runs the client's writer against a local TLS server.
+                implementation(libs.okhttp.mockwebserver)
+                implementation(libs.okhttp.tls)
             }
         }
     }

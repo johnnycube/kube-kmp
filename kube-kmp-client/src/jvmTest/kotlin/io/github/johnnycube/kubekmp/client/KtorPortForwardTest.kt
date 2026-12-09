@@ -16,6 +16,7 @@ import io.github.johnnycube.kubekmp.transport.EnginePool
 import io.github.johnnycube.kubekmp.transport.NoCredentialSource
 import io.github.johnnycube.kubekmp.transport.OkHttpEngineFactory
 import io.github.johnnycube.kubekmp.transport.PlainHttpEngineFactory
+import io.github.johnnycube.kubekmp.transport.SendGates
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.TlsConfig
@@ -67,6 +68,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
@@ -555,7 +557,8 @@ class KtorPortForwardTest {
             seen += it
             true
         }.portForward(web, PortForwardOptions(8080)) { }
-        val outgoing = seen.single()
+        assertEquals(2, seen.size, "before the engine and where the upgrade leaves its queue")
+        val outgoing = seen.distinct().single()
         assertEquals(WriteKind.PORT_FORWARD to "GET", outgoing.kind to outgoing.method)
         assertEquals("portforward" to listOf("ports" to "8080"), outgoing.subresource to outgoing.query)
         assertEquals("/api/v1/namespaces/shop/pods/web/portforward?ports=8080", server.takeRequest().target)
@@ -567,6 +570,34 @@ class KtorPortForwardTest {
     }
 
     @Test
+    fun theGateWhereTheUpgradeLeavesTheQueueSendsNoUpgradeWhenItSaysNoOrThrows() = forwardTest {
+        val options = PortForwardOptions(8080)
+
+        // Each check says yes before the engine, then answers or throws where the upgrade leaves the engine's queue.
+        fun second(answer: () -> Boolean): SendCheck {
+            var asked = 0
+            return SendCheck { if (++asked == 1) true else answer() }
+        }
+        val refused = tlsServer().also { it.enqueue(upgrade(PodPort())) }
+        val no = assertFailsWith<KubeException.NotSent> { client(refused).writer(second { false }).portForward(web, options) { } }
+        assertEquals(NotSentReason.REFUSED, no.reason)
+        val failing = tlsServer().also { it.enqueue(upgrade(PodPort())) }
+        val failed =
+            assertFailsWith<KubeException.NotSent> { client(failing).writer(second { error("broken") }).portForward(web, options) { } }
+        assertEquals(NotSentReason.CHECK_FAILED to "broken", failed.reason to failed.cause?.message)
+        val erring = tlsServer().also { it.enqueue(upgrade(PodPort())) }
+        val error = assertFailsWith<AssertionError> {
+            client(erring).writer(second { throw AssertionError("own") }).portForward(web, options) { }
+        }
+        assertEquals("own", error.message)
+        assertEquals(listOf(0, 0, 0), listOf(refused, failing, erring).map { it.requestCount }, "no upgrade was sent")
+
+        val allowed = tlsServer().also { it.enqueue(upgrade(PodPort())) }
+        client(allowed).writer(second { true }).portForward(web, options) { }
+        assertNull(allowed.takeRequest().headers[SendGates.HEADER], "the gate's header never leaves the engine")
+    }
+
+    @Test
     fun aLocalPortForwardAsksTheCheckPerConnectionAndEndsWhenItRefuses() = forwardTest {
         val server = tlsServer()
         val ports = PodPorts { PodPort(echo = true) }
@@ -574,8 +605,9 @@ class KtorPortForwardTest {
         val seen = ArrayList<OutgoingWrite>()
         val check = SendCheck { write ->
             synchronized(seen) {
+                // Each connection is asked twice, with the same OutgoingWrite: before the engine and where it leaves.
                 seen += write
-                seen.size <= 2
+                seen.distinct().size <= 2
             }
         }
         val options = LocalPortForwardOptions(podPort = 8080, inputEndGrace = 200.milliseconds)
@@ -596,7 +628,7 @@ class KtorPortForwardTest {
             }
         }
         assertEquals(NotSentReason.REFUSED, error.reason)
-        assertEquals(3, seen.size, "one check per local connection")
+        assertEquals(3, seen.distinct().size, "one attempt per local connection")
         assertTrue(seen.all { it.kind == WriteKind.PORT_FORWARD && it.attempt == 1 })
         assertEquals(2, server.requestCount, "the refused connection sent no upgrade")
     }

@@ -29,6 +29,7 @@ import io.github.johnnycube.kubekmp.transport.Credentials
 import io.github.johnnycube.kubekmp.transport.EngineErrors
 import io.github.johnnycube.kubekmp.transport.HttpMethod
 import io.github.johnnycube.kubekmp.transport.RetryDecision
+import io.github.johnnycube.kubekmp.transport.SendGates
 import io.github.johnnycube.kubekmp.transport.TlsTrust
 import io.github.johnnycube.kubekmp.writes.KubeWriter
 import io.github.johnnycube.kubekmp.writes.OutgoingWrite
@@ -107,7 +108,9 @@ import kotlin.time.TimeSource
  * The writes are this client's writer (`writer(check)`), an inner object over the same [exchange] flow, which adds one
  * step to it: right before each attempt is handed to the engine, after its credentials and after every wait, the
  * writer asks the caller's `SendCheck` about exactly what is about to leave, and a refusal ends the call with
- * `KubeException.NotSent`. Reads never ask it. The body a check sees is the byte array that is sent.
+ * `KubeException.NotSent`. Reads never ask it. The body a check sees is the byte array that is sent. On an engine that
+ * queues requests and asks a gate where they leave the queue (`SendGates`: the OkHttp engines of kube-kmp), the check
+ * is asked once more there, for the same attempt.
  *
  * Exec upgrades one GET to a WebSocket through the same engine, credential executor and checks as every other call
  * (origin, redirects, a 401 retried once, the writer's check before each upgrade), and runs the session of
@@ -138,6 +141,9 @@ public class KtorKubeClient(
     private val limits = transport.limits
     private val executor = CredentialExecutor(endpoint, connection.credentials)
     private val lifecycle = SupervisorJob()
+
+    /** True on the OkHttp engines of kube-kmp, which ask a write's check again where it leaves their queue. */
+    private val asksWhereItLeaves = SendGates.covers(engine)
 
     /** `OutgoingWrite.tlsServerName`: the configured override, lowercased; none when no certificate is verified. */
     private val tlsServerName = connection.tls.serverName?.lowercase()?.takeUnless { connection.tls.trust is TlsTrust.InsecureAcknowledged }
@@ -360,6 +366,62 @@ public class KtorKubeClient(
         return outgoing
     }
 
+    /**
+     * The gate of a write's attempt on an engine that asks where a request leaves its queue ([SendGates]), or null on
+     * any other engine: [outgoing] was allowed by the check right before the engine got it, and the engine asks the
+     * check once more, about the same [outgoing], when it lets the request out of its queue.
+     */
+    private fun lastWord(write: WriteIntent, outgoing: OutgoingWrite, earlier: List<KubeException>): LastWord? =
+        if (asksWhereItLeaves) LastWord(write.check, outgoing, earlier.toList()) else null
+
+    /**
+     * The check asked once more on the engine's thread, where the request leaves the engine's queue. Its answer for the
+     * caller is [failure]: the [KubeException.NotSent] of a refusal or of a check that threw an exception, or a
+     * cancellation or an error the check threw, each rethrown unchanged on the caller's coroutine. The engine itself
+     * only learns "no".
+     */
+    private inner class LastWord(
+        private val check: SendCheck,
+        private val outgoing: OutgoingWrite,
+        private val earlier: List<KubeException>,
+    ) {
+        @Volatile
+        var failure: Throwable? = null
+            private set
+
+        fun ask(): Boolean {
+            val allowed = try {
+                check.allows(outgoing)
+            } catch (e: CancellationException) {
+                failure = e
+                return false
+            } catch (e: Exception) {
+                failure = notSent(NotSentReason.CHECK_FAILED, outgoing.attempt, e, earlier)
+                return false
+            } catch (e: Throwable) {
+                failure = e
+                return false
+            }
+            if (!allowed) failure = notSent(NotSentReason.REFUSED, outgoing.attempt, null, earlier)
+            return allowed
+        }
+    }
+
+    /** Runs [block] with the gate header of [gate] open, if any, and closes the gate after the attempt. */
+    private inline fun <R> gated(gate: LastWord?, block: (List<Pair<String, String>>) -> R): R {
+        if (gate == null) return block(emptyList())
+        val registration = SendGates.open(gate::ask)
+        try {
+            return block(listOf(SendGates.HEADER to registration.id))
+        } finally {
+            registration.close()
+        }
+    }
+
+    /** The headers of a request as sent, for the listener: without the gate's, which never leaves the engine. */
+    private fun sent(entries: Set<Map.Entry<String, List<String>>>): List<Pair<String, String>> =
+        entries.filterNot { it.key.equals(SendGates.HEADER, ignoreCase = true) }.flatMap { (name, values) -> values.map { name to it } }
+
     private fun notSent(reason: NotSentReason, attempt: Int, cause: Throwable?, earlier: List<KubeException>): KubeException.NotSent =
         KubeException.NotSent(reason, attempt, cause).apply { earlier.forEach(::addSuppressed) }
 
@@ -400,8 +462,8 @@ public class KtorKubeClient(
                     executor.execute { credentials ->
                         progress.reset()
                         sent++
-                        if (write != null) askCheck(write, spec, body, sent, earlier)
-                        attempt(spec, body, credentials, headers, allowNotModified, progress, handle)
+                        val gate = write?.let { lastWord(it, askCheck(it, spec, body, sent, earlier), earlier) }
+                        attempt(spec, body, credentials, headers, allowNotModified, progress, gate, handle)
                             .also { if (it is AttemptOutcome.Unauthorized) earlier += it.error }
                     },
                 )
@@ -437,18 +499,19 @@ public class KtorKubeClient(
         headers: List<Pair<String, String>>,
         allowNotModified: Boolean,
         progress: AttemptProgress,
+        gate: LastWord?,
         handle: suspend (HttpResponse) -> R,
-    ): AttemptOutcome<R> {
+    ): AttemptOutcome<R> = gated(gate) { gateHeader ->
         val url = endpoint.url(spec.pathAndQuery)
         check(url.startsWith(endpoint.toString() + "/")) { "A request left the endpoint" }
         val started = TimeSource.Monotonic.markNow()
         var sentHeaders: List<Pair<String, String>> = emptyList()
         try {
             val statement = http.prepareRequest {
-                build(spec, body, url, credentials, headers)
-                sentHeaders = this.headers.entries().flatMap { (name, values) -> values.map { name to it } }
+                build(spec, body, url, credentials, headers + gateHeader)
+                sentHeaders = sent(this.headers.entries())
             }
-            return untilHeaders(spec, progress) {
+            untilHeaders(spec, progress) {
                 statement.execute { response ->
                     progress.headersArrived()
                     report(spec, response.status.value, null, started, sentHeaders, response)
@@ -471,6 +534,8 @@ public class KtorKubeClient(
         } catch (e: KubeException) {
             throw e
         } catch (e: Throwable) {
+            // Refused where it left the engine's queue: nothing was sent, and there is no failure to report.
+            gate?.failure?.let { throw it }
             val mapped = engineFailure(e)
             if (mapped is KubeException.Transport && sentHeaders.isNotEmpty()) {
                 report(spec, null, mapped.failure, started, sentHeaders, null)
@@ -494,8 +559,13 @@ public class KtorKubeClient(
         val earlier = ArrayList<KubeException>()
         executor.execute { credentials ->
             sent++
-            askCheck(write, spec, null, sent, earlier)
-            webSocketAttempt(spec, credentials, subprotocols, session).also { if (it is AttemptOutcome.Unauthorized) earlier += it.error }
+            val gate = lastWord(write, askCheck(write, spec, null, sent, earlier), earlier)
+            webSocketAttempt(spec, credentials, subprotocols, gate, session).also {
+                if (it is AttemptOutcome.Unauthorized) {
+                    earlier +=
+                        it.error
+                }
+            }
         }
     }
 
@@ -503,8 +573,9 @@ public class KtorKubeClient(
         spec: RequestSpec,
         credentials: Credentials,
         subprotocols: List<String>,
+        gate: LastWord?,
         session: suspend (FrameSocket) -> R,
-    ): AttemptOutcome<R> {
+    ): AttemptOutcome<R> = gated(gate) { gateHeader ->
         val url = endpoint.url(spec.pathAndQuery)
         check(url.startsWith(endpoint.toString() + "/")) { "A request left the endpoint" }
         val webSocketUrl = if (url.startsWith("https://")) {
@@ -517,10 +588,16 @@ public class KtorKubeClient(
         var sentHeaders: List<Pair<String, String>> = emptyList()
         try {
             val statement = http.prepareRequest {
-                build(spec, null, webSocketUrl, credentials, listOf(HttpHeaders.SecWebSocketProtocol to subprotocols.joinToString(", ")))
-                sentHeaders = this.headers.entries().flatMap { (name, values) -> values.map { name to it } }
+                build(
+                    spec,
+                    null,
+                    webSocketUrl,
+                    credentials,
+                    listOf(HttpHeaders.SecWebSocketProtocol to subprotocols.joinToString(", ")) + gateHeader,
+                )
+                sentHeaders = sent(this.headers.entries())
             }
-            return statement.execute { response ->
+            statement.execute { response ->
                 val status = response.status.value
                 report(spec, status, null, started, sentHeaders, response)
                 if (status != SWITCHING_PROTOCOLS) return@execute refusedUpgrade(status, refusalBody(response), subprotocols)
@@ -548,10 +625,11 @@ public class KtorKubeClient(
         } catch (e: KubeException) {
             throw e
         } catch (e: Throwable) {
+            gate?.failure?.let { throw it }
             val refusal = EngineErrors.upgradeRefusal(e)
             if (refusal != null) {
                 report(spec, refusal.status, null, started, sentHeaders, null)
-                return refusedUpgrade(refusal.status, refusal.body, subprotocols)
+                return@gated refusedUpgrade(refusal.status, refusal.body, subprotocols)
             }
             val mapped = engineFailure(e)
             if (mapped is KubeException.Transport && sentHeaders.isNotEmpty()) {

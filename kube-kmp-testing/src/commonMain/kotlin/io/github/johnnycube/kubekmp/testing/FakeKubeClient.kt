@@ -432,11 +432,17 @@ public object FakeWriteErrors {
  *   Canned lines honour `tailLines`, `sinceTime` and `timestamps`. Without follow, a scripted stream ends after its
  *   lines; with follow, or without script, the stream stays open until the test ends it.
  * - Writes are on its writer, `writer(check)` (`KubeWriterProvider`), as on a real client. The writer asks the check
- *   once per write, after the client was found open and before anything is recorded, with the `OutgoingWrite` the
- *   real client would build for its first attempt: [server], no TLS server name, the query and the body bytes of
- *   the library's request builder. A refusal, or a check that throws, ends the write with `KubeException.NotSent`,
- *   records nothing and changes nothing; a scripted failure ([failNext]) comes after the check, as the server's
- *   answer does. An exec or a port-forward asks before its "upgrade", so a local port forward asks per connection.
+ *   once per attempt of a write, after the client was found open and before the attempt is recorded, with the
+ *   `OutgoingWrite` the real client would build: [server], no TLS server name, the query and the body bytes of the
+ *   library's request builder, the attempt. A refusal, or a check that throws an exception, ends the write with
+ *   `KubeException.NotSent`, with the 429s of the attempts before as suppressed exceptions; the refused attempt is
+ *   not recorded and nothing changes. A cancellation or an `Error` the check throws propagates unchanged. A scripted
+ *   failure ([failNext]) comes after the check, as the server's answer does. An exec or a port-forward asks before
+ *   its "upgrade", so a local port forward asks per connection. The writer and the client's are held to one contract
+ *   of the check (`KubeWriterContract` in the tests of kube-kmp-testing).
+ * - [throttleNext] answers the next attempts of a verb with 429, as API priority and fairness does before it applies
+ *   anything. The fake then tries again, as the client's retry policy does with its defaults (three attempts in
+ *   all), asking the check again with the next attempt, but without waiting.
  * - [review] answers what [setReview] scripts, else 404 as a server without that API.
  * - [failNext] scripts failures per verb, consumed in order; [calls] records every call.
  * - Patches: merge patches follow RFC 7386, JSON patches RFC 6902.
@@ -488,8 +494,9 @@ public object FakeWriteErrors {
  * - Port-forward: stored pods are not looked at; every connection opens a [FakePortForward] the test plays as the
  *   application in the pod, unless a failure is scripted ([failPortForward], [failNext]). The connection is the
  *   library's real one over the frames of `v4.channel.k8s.io`.
- * - No authentication, authorization, admission or warnings: a 401 or 403 must be scripted with [failNext]. Nothing is
- *   retried, so the check sees attempt 1 only.
+ * - No authentication, authorization, admission or warnings: a 401 or 403 must be scripted with [failNext], and is
+ *   not retried, where the client tries a 401 once more with refreshed credentials. Only [throttleNext] is retried,
+ *   at once, where the client waits for the `Retry-After` and its backoff.
  */
 public class FakeKubeClient(
     /** Returned by [discovery]. */
@@ -506,6 +513,7 @@ public class FakeKubeClient(
     private val tables = HashMap<CollectionRef, KubeTable>()
     private val raw = HashMap<String, RawResponse>()
     private val failures = HashMap<Verb, ArrayDeque<Throwable>>()
+    private val throttles = HashMap<Verb, Int>()
     private val recorded = ArrayList<FakeCall>()
     private val watches = MutableStateFlow<List<FakeWatch<*>>>(emptyList())
     private val handedOut = HashSet<FakeWatch<*>>()
@@ -653,6 +661,16 @@ public class FakeKubeClient(
             .first { it !in handedOutPortForwards && predicate(it) }
         handedOutPortForwards += found
         return found
+    }
+
+    /**
+     * The next [attempts] attempts of [verb] are answered with 429 Too Many Requests before anything is applied; each is
+     * recorded in [calls]. A write is tried again at once, asking its check again, up to three attempts in all as the
+     * client's default retry policy; the third 429 is the write's failure. Counts of several calls add up.
+     */
+    public fun throttleNext(verb: Verb, attempts: Int = 1) {
+        require(attempts >= 1) { "attempts must be at least 1" }
+        throttles[verb] = (throttles[verb] ?: 0) + attempts
     }
 
     /** The next call of [verb] throws [error]. Several calls queue up. */
@@ -1028,14 +1046,15 @@ public class FakeKubeClient(
     /** An exec or port-forward: asks [check] right away, as the client does before the upgrade. */
     private fun ask(kind: WriteKind, pod: ObjectRef, request: RequestSpec, check: SendCheck) {
         check(!closed) { "The client is closed" }
-        askCheck(ask(kind, pod, check), request)
+        askCheck(ask(kind, pod, check), request, 1, emptyList())
     }
 
     /**
-     * Asks the check of [asked] about [request] as the real client's first attempt would show it. A refusal, or a
-     * check that throws, is [KubeException.NotSent]; a cancellation stays a cancellation.
+     * Asks the check of [asked] about [attempt] of [request] as the real client would show it. A refusal, or a check that
+     * throws an exception, is [KubeException.NotSent] with the failures of the [earlier] attempts as suppressed
+     * exceptions; a cancellation or an error propagates unchanged.
      */
-    private fun askCheck(asked: Asked, request: RequestSpec) {
+    private fun askCheck(asked: Asked, request: RequestSpec, attempt: Int, earlier: List<KubeException>) {
         val body = request.body?.encodeToByteArray()
         val outgoing = OutgoingWrite(
             kind = asked.kind,
@@ -1051,16 +1070,16 @@ public class FakeKubeClient(
             query = request.query,
             contentType = request.contentType.takeIf { body != null },
             body = body,
-            attempt = 1,
+            attempt = attempt,
         )
         val allowed = try {
             asked.check.allows(outgoing)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw KubeException.NotSent(NotSentReason.CHECK_FAILED, 1, e)
+            throw KubeException.NotSent(NotSentReason.CHECK_FAILED, attempt, e).also { n -> earlier.forEach(n::addSuppressed) }
         }
-        if (!allowed) throw KubeException.NotSent(NotSentReason.REFUSED, 1)
+        if (!allowed) throw KubeException.NotSent(NotSentReason.REFUSED, attempt).also { n -> earlier.forEach(n::addSuppressed) }
     }
 
     override suspend fun getRaw(request: RawGet): RawResponse =
@@ -1087,8 +1106,19 @@ public class FakeKubeClient(
      */
     private inline fun <R> write(verb: Verb, request: RequestSpec, options: Any?, asked: Asked?, block: () -> R): R {
         check(!closed) { "The client is closed" }
-        if (asked != null) askCheck(asked, request)
-        recorded += FakeCall(verb, request.pathAndQuery, options, request.body, request.contentType)
+        val earlier = ArrayList<KubeException>()
+        var attempt = 1
+        while (true) {
+            if (asked != null) askCheck(asked, request, attempt, earlier)
+            recorded += FakeCall(verb, request.pathAndQuery, options, request.body, request.contentType)
+            val throttled = throttles[verb] ?: 0
+            if (throttled == 0) break
+            if (throttled == 1) throttles.remove(verb) else throttles[verb] = throttled - 1
+            val error = apiError(429, "TooManyRequests", "Too many requests, please try again later.")
+            if (attempt == MAX_ATTEMPTS) throw error
+            earlier += error
+            attempt++
+        }
         failures[verb]?.removeFirstOrNull()?.let { throw it }
         return block()
     }
@@ -1463,6 +1493,9 @@ public class FakeKubeClient(
 
         /** The default of [server]: a name that resolves nowhere. */
         public const val DEFAULT_SERVER: String = "https://fake.kube-kmp.invalid"
+
+        /** The attempts of a throttled write, as `RetryPolicy().maxAttempts`. */
+        private const val MAX_ATTEMPTS = 3
         private const val EXEC = "exec"
         private const val PORT_FORWARD = "portforward"
         private const val SCALE = "scale"

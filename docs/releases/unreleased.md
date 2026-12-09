@@ -11,15 +11,20 @@
   and the same TLS settings as its reads; no second login and no second client. The check is asked right before each
   attempt of a write leaves, after the client's own waits and before every WebSocket upgrade, with exactly what is
   about to leave, and a refusal ends the call with nothing sent. `writer()` without a check allows every attempt, as
-  0.2.0 did. A `KubeClient` of its own writes as a `KubeWriterProvider` (`@InternalKubeKmpApi`).
+  0.2.0 did. A `KubeClient` of its own writes as a `KubeWriterProvider` (`@InternalKubeKmpApi`). On the OkHttp
+  engines, which queue calls past 256 per host, the check is asked once more where the write leaves the queue, so a
+  write never leaves after its check turned false while it waited. A check that throws an `Error` is not a refusal:
+  the error propagates, and nothing is sent.
 - **`KubeClient.review(resource, body)`** with `ReviewResource`: the three self-subject reviews (access, rules, who
   am I) that a read-only client needs, the one POST of a read.
 - **`KubeException.NotSent`** with `NotSentReason`: the caller's check stopped a write, and nothing was sent; the
   failures of the attempts before are its suppressed exceptions. A fifth case of the sealed class: an exhaustive
   `when` over `KubeException` needs a branch for it. `RetryPolicy` never retries it, and a local port forward ends
   with it.
-- **`FakeKubeClient` writes through its writer**, which asks the check once per write before anything is recorded;
-  `server` names the server its checks see, `setReview` scripts `review`, and `Verb.REVIEW` records it.
+- **`FakeKubeClient` writes through its writer**, which asks the check once per attempt before the attempt is
+  recorded; `server` names the server its checks see, `setReview` scripts `review`, and `Verb.REVIEW` records it.
+  `throttleNext(verb, attempts)` answers attempts with 429, which the fake tries again as the client does, asking the
+  check again. The client's writer and the fake's are held to one contract of the check.
 
 ## Changed
 

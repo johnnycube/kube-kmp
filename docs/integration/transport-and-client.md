@@ -942,10 +942,16 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   connection of `forwardLocalPort`. `OutgoingWrite` is exactly what is about to leave: kind, method, server, the
   configured TLS server name, group, version, resource, subresource, namespace, name, the query as sent, the content
   type and the body's bytes, which are the bytes sent, and the attempt (the retry after a 401 counts).
-- False, or a check that throws, ends the call with `KubeException.NotSent` (`REFUSED`, `CHECK_FAILED`, the attempt):
+- The OkHttp engines run up to 256 calls per host and queue the rest. On them the check is asked once more for the
+  same attempt, on the engine's thread, when the engine lets the request out of its queue (`SendGates`, an
+  interceptor that runs before the connect), so a write never leaves after its check turned false while it waited
+  behind other calls. Darwin, the CIO engine of plain http clusters and other engines have no such hook. What is left
+  after the last asking: the DNS lookup (bounded only by the call's timeout), a connect per resolved address, a new
+  connection when the HTTP/2 stream limit is reached, and the TLS handshake.
+- False, or a check that throws an `Exception`, ends the call with `KubeException.NotSent` (`REFUSED`, `CHECK_FAILED`, the attempt):
   nothing of that attempt was sent, it is not tried again, and the failures of the attempts before (a 429, a 401, a
   failed connect, none of which applied anything) are its suppressed exceptions. A cancellation thrown by the check
-  stays a cancellation. Reads never ask it. Without a check, `SendCheck.Always` allows every attempt.
+  stays a cancellation, and an `Error` propagates unchanged; nothing is sent in either case. Reads never ask it. Without a check, `SendCheck.Always` allows every attempt.
 - A client of its own (a fake, a decorator) writes only as a `KubeWriterProvider` (`@InternalKubeKmpApi`); for any
   other `writer` throws `IllegalArgumentException`. `FakeKubeClient` is one: its writer asks the check once per
   write, before anything is recorded or changed.

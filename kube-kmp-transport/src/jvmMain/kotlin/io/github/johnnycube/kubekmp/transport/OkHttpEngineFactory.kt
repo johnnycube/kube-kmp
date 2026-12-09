@@ -48,6 +48,10 @@ import java.util.concurrent.TimeUnit
  *     connection is now `TransportFailure.ConnectionLost`, and the client's `RetryPolicy` decides, which retries it for
  *     GET and HEAD only, so a read on a pooled connection that the server had closed still succeeds. OkHttp still
  *     tries every address of the host while connecting: nothing was sent then.
+ * 12. The dispatcher runs up to 256 calls per host; a call past that waits in its queue. A write's check is asked
+ *     before the call is queued, so [SendGateInterceptor] asks the write's gate ([SendGates]) again once the call
+ *     leaves the queue, for REST calls and upgrades alike, and fails it unsent when the gate is closed. What is left
+ *     after it is the connect of the call.
  *
  * A WebSocket upgrade that the server refuses (403 without `create` on `pods/exec`, 404 for a missing pod) fails
  * inside OkHttp, which drops the server's answer. [UpgradeRefusalInterceptor] keeps its start for the client, so the
@@ -75,6 +79,8 @@ public class OkHttpEngineFactory : EngineFactory<HttpClientEngine> {
             .readTimeout(timeouts.read.inWholeMilliseconds, TimeUnit.MILLISECONDS)
             .writeTimeout(timeouts.read.inWholeMilliseconds, TimeUnit.MILLISECONDS)
             .sslSocketFactory(tls.socketFactory, tls.trustManager)
+            // First: a request whose gate is closed goes no further (point 12).
+            .addInterceptor(SendGateInterceptor())
             .addInterceptor(UpgradeRefusalInterceptor())
         tls.hostnameVerifier?.let { base.hostnameVerifier(it) }
         val client = base.build()

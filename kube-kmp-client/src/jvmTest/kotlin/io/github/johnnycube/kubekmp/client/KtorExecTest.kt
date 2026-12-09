@@ -21,6 +21,7 @@ import io.github.johnnycube.kubekmp.transport.EngineSpec
 import io.github.johnnycube.kubekmp.transport.NoCredentialSource
 import io.github.johnnycube.kubekmp.transport.OkHttpEngineFactory
 import io.github.johnnycube.kubekmp.transport.PlainHttpEngineFactory
+import io.github.johnnycube.kubekmp.transport.SendGates
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.Timeouts
@@ -28,6 +29,7 @@ import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
 import io.github.johnnycube.kubekmp.transport.TransportConfig
 import io.github.johnnycube.kubekmp.writes.OutgoingWrite
+import io.github.johnnycube.kubekmp.writes.SendCheck
 import io.github.johnnycube.kubekmp.writes.WriteKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +62,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -222,7 +225,9 @@ class KtorExecTest {
             exec.exit(0)
             session.awaitExit()
         }
-        val outgoing = seen.single()
+        // Asked before the upgrade is handed to the engine, and again where it leaves the engine's queue.
+        assertEquals(2, seen.size)
+        val outgoing = seen.distinct().single()
         assertEquals(WriteKind.EXEC to "GET", outgoing.kind to outgoing.method)
         assertEquals("https://localhost:${server.port}", outgoing.server)
         assertEquals(
@@ -242,6 +247,41 @@ class KtorExecTest {
         }
         assertEquals(NotSentReason.REFUSED, error.reason)
         assertEquals(0, refused.requestCount, "no upgrade was sent")
+    }
+
+    @Test
+    fun theGateWhereTheUpgradeLeavesTheQueueSendsNoUpgradeWhenItSaysNoOrThrows() = execTest {
+        val options = ExecOptions(listOf("true"))
+
+        // Each check says yes before the engine, then answers or throws where the upgrade leaves the engine's queue.
+        fun second(answer: () -> Boolean): SendCheck {
+            var asked = 0
+            return SendCheck { if (++asked == 1) true else answer() }
+        }
+        val refused = tlsServer().also { it.enqueue(upgrade(ExecServer())) }
+        val no =
+            assertFailsWith<KubeException.NotSent> { client(refused, NoCredentialSource).writer(second { false }).exec(web, options) { } }
+        assertEquals(NotSentReason.REFUSED, no.reason)
+        val failing = tlsServer().also { it.enqueue(upgrade(ExecServer())) }
+        val failed = assertFailsWith<KubeException.NotSent> {
+            client(failing, NoCredentialSource).writer(second { error("broken") }).exec(web, options) { }
+        }
+        assertEquals(NotSentReason.CHECK_FAILED to "broken", failed.reason to failed.cause?.message)
+        val erring = tlsServer().also { it.enqueue(upgrade(ExecServer())) }
+        val error = assertFailsWith<AssertionError> {
+            client(erring, NoCredentialSource).writer(second { throw AssertionError("own") }).exec(web, options) { }
+        }
+        assertEquals("own", error.message)
+        assertEquals(listOf(0, 0, 0), listOf(refused, failing, erring).map { it.requestCount }, "no upgrade was sent")
+
+        val allowed = tlsServer()
+        val exec = ExecServer()
+        allowed.enqueue(upgrade(exec))
+        client(allowed, NoCredentialSource).writer(second { true }).exec(web, options) { session ->
+            exec.exit(0)
+            session.awaitExit()
+        }
+        assertNull(allowed.takeRequest().headers[SendGates.HEADER], "the gate's header never leaves the engine")
     }
 
     @Test
