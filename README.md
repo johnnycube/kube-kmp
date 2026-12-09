@@ -14,8 +14,10 @@ Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`). Web 
 
 ## Status
 
-Version 0.2.0, made for the pock8s app as its first consumer. 0.1.1 added pod log streaming; 0.1.3 keeps a login
-waiting when a callback with another login's state reaches the loopback receiver; 0.1.4 adds server-side apply with
+Version 0.3.0, made for the pock8s app as its first consumer; prepared, not tagged yet. 0.3.0 takes the writes out
+of `KubeClient`: a write goes through `client.writer(check)`, in the artifact kube-kmp-writes behind the opt-in
+`KubeWriteApi`, and the check is asked right before each attempt leaves (`docs/releases/v0.3.0.md`, with a migration
+table). 0.1.1 added pod log streaming; 0.1.3 keeps a login waiting when a callback with another login's state reaches the loopback receiver; 0.1.4 adds server-side apply with
 field managers, dry run on every write, and conflicts and validation errors as data, lets the app run a step of its
 own before the code of a login is exchanged (`beforeExchange`), and changes what a delete answers:
 `deleteCollection` answers with a `DeleteCollectionResult`, and `delete` with the object instead of `Pending`. 0.2.0
@@ -23,9 +25,9 @@ makes `logs` always ask the server for timestamps and fail with `LOG_NOT_RETRIEV
 retrieve container logs" used to arrive as a line, for example the previous log of a crash-looping container;
 `limitBytes` counts the timestamps. It adds the app link redirect of the OIDC login (`AppLinkRedirects`) beside the
 loopback receiver, ends a login only on a callback that carries its state, and adds exec over WebSocket
-(`KubeClient.exec`). `main` adds port-forward over WebSocket (`KubeClient.portForward`, and `forwardLocalPort` for a
+(`KubeClient.exec`). 0.3.0 adds port-forward over WebSocket (`KubeWriter.portForward`, and `forwardLocalPort` for a
 local port on loopback, JVM and Android), and stops the OkHttp engines from sending a write a second time when its
-connection breaks (`docs/releases/unreleased.md`), not released yet. On `main` since 0.2.0 the informer backs off on
+connection breaks. In 0.3.0 the informer backs off on
 repeated failures even when its lists succeed (a server that answered every watch with 410 got relists in a loop),
 watches again after a 429 instead of relisting, jitters the retry of a forbidden collection, shows a resumed watch as
 synced a second after the server accepted it (`WatchOpenListener`), and treats a quiet watch on a server without
