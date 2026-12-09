@@ -159,6 +159,12 @@ class RequestsTest {
         assertEquals("text/plain", log.accept)
         assertFailsWith<InvalidPathException> { RawGet.of(listOf("api", "..", "x")) }
         assertFailsWith<InvalidPathException> { RawGet.of(listOf("version"), accept = "a\r\nX: y") }
+        // Never into a pod or node: these are not reads.
+        for (segment in listOf("exec", "attach", "portforward", "proxy")) {
+            assertFailsWith<IllegalArgumentException> { RawGet.of(listOf("api", "v1", "namespaces", "shop", "pods", "a", segment)) }
+            assertFailsWith<IllegalArgumentException> { RawGet.of(listOf("api", "v1", "nodes", "n1", segment, "metrics")) }
+            assertFailsWith<IllegalArgumentException> { RawGet.of(pods.obj("a", "shop").subresource(segment)) }
+        }
     }
 }
 

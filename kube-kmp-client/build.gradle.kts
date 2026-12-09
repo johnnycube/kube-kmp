@@ -54,6 +54,21 @@ kotlin {
 val ioStarvationTest = "*.LocalPortForwardIoTest"
 val jvmTest = tasks.named<Test>("jvmTest") {
     filter { excludeTestsMatching(ioStarvationTest) }
+    // ClientWritesApiTest and ReadEntriesTest read the committed ABI dumps, which checkKotlinAbi ties to the compiled
+    // code, and api/public-api.txt, which classifies every entry of them; ClientWritesApiTest also reads the main
+    // sources and the build files, for the rules that a dump cannot show.
+    val api = layout.projectDirectory.dir("api")
+    val sources = layout.projectDirectory.dir("src")
+    inputs.dir(api).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(layout.projectDirectory.file("build.gradle.kts"), rootProject.layout.projectDirectory.file("build.gradle.kts"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("kubekmp.client.apiDir", api.asFile.absolutePath)
+    systemProperty("kubekmp.client.srcDir", sources.asFile.absolutePath)
+    systemProperty("kubekmp.client.buildFile", layout.projectDirectory.file("build.gradle.kts").asFile.absolutePath)
+    systemProperty("kubekmp.rootBuildFile", rootProject.layout.projectDirectory.file("build.gradle.kts").asFile.absolutePath)
+    systemProperty("kubekmp.client.buildDir", layout.buildDirectory.dir("public-api").get().asFile.absolutePath)
+    mustRunAfter("updateKotlinAbi")
 }
 val jvmIoStarvationTest = tasks.register<Test>("jvmIoStarvationTest") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP

@@ -31,6 +31,10 @@
 
 ## Changed
 
+- **Breaking: `RawGet` reads only.** A path with a segment `exec`, `attach`, `portforward` or `proxy`, given as segments
+  or as an `ObjectRef`, is refused with `IllegalArgumentException`: those reach into a pod or a node, where a GET can
+  change things. An object of one of these names is read with `get`. A consumer that read node or pod metrics through
+  the `proxy` subresource needs another way.
 - **Breaking: `KubeClient` reads only.** `create`, `update`, `patch`, `delete`, `deleteCollection`, `exec` and
   `portForward` moved to `KubeWriter`: `client.create(...)` becomes `client.writer().create(...)`, or
   `client.writer(check).create(...)` with a check. `serverSideApply`, `execAndCollect` and `forwardLocalPort` are

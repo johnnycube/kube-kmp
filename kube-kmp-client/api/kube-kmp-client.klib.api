@@ -65,6 +65,20 @@ final enum class io.github.johnnycube.kubekmp.client/ReviewResource : kotlin/Enu
     final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.client/ReviewResource> // io.github.johnnycube.kubekmp.client/ReviewResource.values|values#static(){}[0]
 }
 
+final enum class io.github.johnnycube.kubekmp.client/StreamKind : kotlin/Enum<io.github.johnnycube.kubekmp.client/StreamKind> { // io.github.johnnycube.kubekmp.client/StreamKind|null[0]
+    enum entry LOG // io.github.johnnycube.kubekmp.client/StreamKind.LOG|null[0]
+    enum entry LOG_FOLLOW // io.github.johnnycube.kubekmp.client/StreamKind.LOG_FOLLOW|null[0]
+    enum entry NONE // io.github.johnnycube.kubekmp.client/StreamKind.NONE|null[0]
+    enum entry WATCH // io.github.johnnycube.kubekmp.client/StreamKind.WATCH|null[0]
+    enum entry WEBSOCKET // io.github.johnnycube.kubekmp.client/StreamKind.WEBSOCKET|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.client/StreamKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.client/StreamKind> // io.github.johnnycube.kubekmp.client/StreamKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.client/StreamKind // io.github.johnnycube.kubekmp.client/StreamKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.client/StreamKind> // io.github.johnnycube.kubekmp.client/StreamKind.values|values#static(){}[0]
+}
+
 abstract fun interface io.github.johnnycube.kubekmp.client/DiscoveryFetcher { // io.github.johnnycube.kubekmp.client/DiscoveryFetcher|null[0]
     abstract suspend fun fetch(kotlin/String, kotlin/String, kotlin/String?): io.github.johnnycube.kubekmp.client/DiscoveryFetch // io.github.johnnycube.kubekmp.client/DiscoveryFetcher.fetch|fetch(kotlin.String;kotlin.String;kotlin.String?){}[0]
 }
@@ -105,6 +119,10 @@ abstract interface io.github.johnnycube.kubekmp.client/KubeClient : kotlin/AutoC
     abstract suspend fun serverVersion(): io.github.johnnycube.kubekmp.client/ServerVersion // io.github.johnnycube.kubekmp.client/KubeClient.serverVersion|serverVersion(){}[0]
 }
 
+abstract interface io.github.johnnycube.kubekmp.client/KubeWriterProvider { // io.github.johnnycube.kubekmp.client/KubeWriterProvider|null[0]
+    abstract fun writer(io.github.johnnycube.kubekmp.writes/SendCheck): io.github.johnnycube.kubekmp.writes/KubeWriter // io.github.johnnycube.kubekmp.client/KubeWriterProvider.writer|writer(io.github.johnnycube.kubekmp.writes.SendCheck){}[0]
+}
+
 abstract interface io.github.johnnycube.kubekmp.client/LocalPortForward { // io.github.johnnycube.kubekmp.client/LocalPortForward|null[0]
     abstract val address // io.github.johnnycube.kubekmp.client/LocalPortForward.address|{}address[0]
         abstract fun <get-address>(): io.github.johnnycube.kubekmp.client/LoopbackAddress // io.github.johnnycube.kubekmp.client/LocalPortForward.address.<get-address>|<get-address>(){}[0]
@@ -116,6 +134,22 @@ abstract interface io.github.johnnycube.kubekmp.client/LocalPortForward { // io.
         abstract fun <get-podPort>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalPortForward.podPort.<get-podPort>|<get-podPort>(){}[0]
     abstract val state // io.github.johnnycube.kubekmp.client/LocalPortForward.state|{}state[0]
         abstract fun <get-state>(): kotlinx.coroutines.flow/StateFlow<io.github.johnnycube.kubekmp.client/LocalPortForwardState> // io.github.johnnycube.kubekmp.client/LocalPortForward.state.<get-state>|<get-state>(){}[0]
+}
+
+abstract interface io.github.johnnycube.kubekmp.client/LocalSocket { // io.github.johnnycube.kubekmp.client/LocalSocket|null[0]
+    abstract fun close() // io.github.johnnycube.kubekmp.client/LocalSocket.close|close(){}[0]
+    abstract suspend fun read(kotlin/ByteArray): kotlin/Int // io.github.johnnycube.kubekmp.client/LocalSocket.read|read(kotlin.ByteArray){}[0]
+    abstract suspend fun write(kotlin/ByteArray): kotlin/Boolean // io.github.johnnycube.kubekmp.client/LocalSocket.write|write(kotlin.ByteArray){}[0]
+}
+
+abstract interface io.github.johnnycube.kubekmp.client/LoopbackListener { // io.github.johnnycube.kubekmp.client/LoopbackListener|null[0]
+    abstract val address // io.github.johnnycube.kubekmp.client/LoopbackListener.address|{}address[0]
+        abstract fun <get-address>(): io.github.johnnycube.kubekmp.client/LoopbackAddress // io.github.johnnycube.kubekmp.client/LoopbackListener.address.<get-address>|<get-address>(){}[0]
+    abstract val localPort // io.github.johnnycube.kubekmp.client/LoopbackListener.localPort|{}localPort[0]
+        abstract fun <get-localPort>(): kotlin/Int // io.github.johnnycube.kubekmp.client/LoopbackListener.localPort.<get-localPort>|<get-localPort>(){}[0]
+
+    abstract fun close() // io.github.johnnycube.kubekmp.client/LoopbackListener.close|close(){}[0]
+    abstract suspend fun accept(): io.github.johnnycube.kubekmp.client/LocalSocket // io.github.johnnycube.kubekmp.client/LoopbackListener.accept|accept(){}[0]
 }
 
 sealed interface io.github.johnnycube.kubekmp.client.informer/InformerState { // io.github.johnnycube.kubekmp.client.informer/InformerState|null[0]
@@ -640,6 +674,7 @@ final class io.github.johnnycube.kubekmp.client/GetOptions { // io.github.johnny
     final fun copy(kotlin/String? = ...): io.github.johnnycube.kubekmp.client/GetOptions // io.github.johnnycube.kubekmp.client/GetOptions.copy|copy(kotlin.String?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/GetOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/GetOptions.hashCode|hashCode(){}[0]
+    final fun toQuery(): kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> // io.github.johnnycube.kubekmp.client/GetOptions.toQuery|toQuery(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/GetOptions.toString|toString(){}[0]
 }
 
@@ -836,6 +871,13 @@ final class io.github.johnnycube.kubekmp.client/LogLine { // io.github.johnnycub
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/LogLine.toString|toString(){}[0]
 }
 
+final class io.github.johnnycube.kubekmp.client/LogLineFramer { // io.github.johnnycube.kubekmp.client/LogLineFramer|null[0]
+    constructor <init>(kotlin/Int, kotlin/Boolean) // io.github.johnnycube.kubekmp.client/LogLineFramer.<init>|<init>(kotlin.Int;kotlin.Boolean){}[0]
+
+    final fun finish(): io.github.johnnycube.kubekmp.client/LogLine? // io.github.johnnycube.kubekmp.client/LogLineFramer.finish|finish(){}[0]
+    final fun push(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): kotlin.collections/List<io.github.johnnycube.kubekmp.client/LogLine> // io.github.johnnycube.kubekmp.client/LogLineFramer.push|push(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+}
+
 final class io.github.johnnycube.kubekmp.client/LogOptions { // io.github.johnnycube.kubekmp.client/LogOptions|null[0]
     constructor <init>(kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin.time/Instant? = ..., kotlin/Boolean = ..., kotlin/Long? = ...) // io.github.johnnycube.kubekmp.client/LogOptions.<init>|<init>(kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Long?;kotlin.Long?;kotlin.time.Instant?;kotlin.Boolean;kotlin.Long?){}[0]
 
@@ -867,6 +909,7 @@ final class io.github.johnnycube.kubekmp.client/LogOptions { // io.github.johnny
     final fun copy(kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin.time/Instant? = ..., kotlin/Boolean = ..., kotlin/Long? = ...): io.github.johnnycube.kubekmp.client/LogOptions // io.github.johnnycube.kubekmp.client/LogOptions.copy|copy(kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Long?;kotlin.Long?;kotlin.time.Instant?;kotlin.Boolean;kotlin.Long?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/LogOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/LogOptions.hashCode|hashCode(){}[0]
+    final fun toQuery(): kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> // io.github.johnnycube.kubekmp.client/LogOptions.toQuery|toQuery(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/LogOptions.toString|toString(){}[0]
 }
 
@@ -898,6 +941,31 @@ final class io.github.johnnycube.kubekmp.client/RawResponse { // io.github.johnn
 
     final fun text(): kotlin/String // io.github.johnnycube.kubekmp.client/RawResponse.text|text(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/RawResponse.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.client/RequestSpec { // io.github.johnnycube.kubekmp.client/RequestSpec|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.transport/HttpMethod, kotlin/String, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/String? = ..., io.github.johnnycube.kubekmp.client/StreamKind = ...) // io.github.johnnycube.kubekmp.client/RequestSpec.<init>|<init>(io.github.johnnycube.kubekmp.transport.HttpMethod;kotlin.String;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>;kotlin.String;kotlin.String?;kotlin.String?;io.github.johnnycube.kubekmp.client.StreamKind){}[0]
+
+    final val accept // io.github.johnnycube.kubekmp.client/RequestSpec.accept|{}accept[0]
+        final fun <get-accept>(): kotlin/String // io.github.johnnycube.kubekmp.client/RequestSpec.accept.<get-accept>|<get-accept>(){}[0]
+    final val body // io.github.johnnycube.kubekmp.client/RequestSpec.body|{}body[0]
+        final fun <get-body>(): kotlin/String? // io.github.johnnycube.kubekmp.client/RequestSpec.body.<get-body>|<get-body>(){}[0]
+    final val contentType // io.github.johnnycube.kubekmp.client/RequestSpec.contentType|{}contentType[0]
+        final fun <get-contentType>(): kotlin/String? // io.github.johnnycube.kubekmp.client/RequestSpec.contentType.<get-contentType>|<get-contentType>(){}[0]
+    final val method // io.github.johnnycube.kubekmp.client/RequestSpec.method|{}method[0]
+        final fun <get-method>(): io.github.johnnycube.kubekmp.transport/HttpMethod // io.github.johnnycube.kubekmp.client/RequestSpec.method.<get-method>|<get-method>(){}[0]
+    final val path // io.github.johnnycube.kubekmp.client/RequestSpec.path|{}path[0]
+        final fun <get-path>(): kotlin/String // io.github.johnnycube.kubekmp.client/RequestSpec.path.<get-path>|<get-path>(){}[0]
+    final val pathAndQuery // io.github.johnnycube.kubekmp.client/RequestSpec.pathAndQuery|{}pathAndQuery[0]
+        final fun <get-pathAndQuery>(): kotlin/String // io.github.johnnycube.kubekmp.client/RequestSpec.pathAndQuery.<get-pathAndQuery>|<get-pathAndQuery>(){}[0]
+    final val query // io.github.johnnycube.kubekmp.client/RequestSpec.query|{}query[0]
+        final fun <get-query>(): kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> // io.github.johnnycube.kubekmp.client/RequestSpec.query.<get-query>|<get-query>(){}[0]
+    final val stream // io.github.johnnycube.kubekmp.client/RequestSpec.stream|{}stream[0]
+        final fun <get-stream>(): io.github.johnnycube.kubekmp.client/StreamKind // io.github.johnnycube.kubekmp.client/RequestSpec.stream.<get-stream>|<get-stream>(){}[0]
+    final val streaming // io.github.johnnycube.kubekmp.client/RequestSpec.streaming|{}streaming[0]
+        final fun <get-streaming>(): kotlin/Boolean // io.github.johnnycube.kubekmp.client/RequestSpec.streaming.<get-streaming>|<get-streaming>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/RequestSpec.toString|toString(){}[0]
 }
 
 final class io.github.johnnycube.kubekmp.client/ServerVersion { // io.github.johnnycube.kubekmp.client/ServerVersion|null[0]
@@ -934,7 +1002,15 @@ final class io.github.johnnycube.kubekmp.client/TableOptions { // io.github.john
     final fun copy(io.github.johnnycube.kubekmp.client/IncludeObject = ...): io.github.johnnycube.kubekmp.client/TableOptions // io.github.johnnycube.kubekmp.client/TableOptions.copy|copy(io.github.johnnycube.kubekmp.client.IncludeObject){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/TableOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/TableOptions.hashCode|hashCode(){}[0]
+    final fun toQuery(): kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> // io.github.johnnycube.kubekmp.client/TableOptions.toQuery|toQuery(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/TableOptions.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.client/WatchLineFramer { // io.github.johnnycube.kubekmp.client/WatchLineFramer|null[0]
+    constructor <init>(kotlin/Int) // io.github.johnnycube.kubekmp.client/WatchLineFramer.<init>|<init>(kotlin.Int){}[0]
+
+    final fun finish(): kotlin/String? // io.github.johnnycube.kubekmp.client/WatchLineFramer.finish|finish(){}[0]
+    final fun push(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): kotlin.collections/List<kotlin/String> // io.github.johnnycube.kubekmp.client/WatchLineFramer.push|push(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
 }
 
 final class io.github.johnnycube.kubekmp.client/WatchOpenListener : kotlin.coroutines/AbstractCoroutineContextElement { // io.github.johnnycube.kubekmp.client/WatchOpenListener|null[0]
@@ -974,6 +1050,7 @@ final class io.github.johnnycube.kubekmp.client/WatchOptions { // io.github.john
     final fun copy(kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., io.github.johnnycube.kubekmp.client/ResourceVersionMatch? = ..., kotlin/Boolean? = ..., kotlin/Boolean = ..., kotlin/Int? = ...): io.github.johnnycube.kubekmp.client/WatchOptions // io.github.johnnycube.kubekmp.client/WatchOptions.copy|copy(kotlin.String?;kotlin.String?;kotlin.String?;io.github.johnnycube.kubekmp.client.ResourceVersionMatch?;kotlin.Boolean?;kotlin.Boolean;kotlin.Int?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/WatchOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/WatchOptions.hashCode|hashCode(){}[0]
+    final fun toQuery(): kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> // io.github.johnnycube.kubekmp.client/WatchOptions.toQuery|toQuery(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/WatchOptions.toString|toString(){}[0]
 
     final object Companion { // io.github.johnnycube.kubekmp.client/WatchOptions.Companion|null[0]
@@ -1001,6 +1078,34 @@ final object io.github.johnnycube.kubekmp.client/KubeClients { // io.github.john
     final suspend fun create(io.github.johnnycube.kubekmp.transport/ClusterConnection, io.github.johnnycube.kubekmp.client/KubeEngines, io.github.johnnycube.kubekmp.client/KubeClientConfig = ..., io.github.johnnycube.kubekmp.client/HttpEventListener? = ..., kotlin.random/Random = ...): io.github.johnnycube.kubekmp.client/KtorKubeClient // io.github.johnnycube.kubekmp.client/KubeClients.create|create(io.github.johnnycube.kubekmp.transport.ClusterConnection;io.github.johnnycube.kubekmp.client.KubeEngines;io.github.johnnycube.kubekmp.client.KubeClientConfig;io.github.johnnycube.kubekmp.client.HttpEventListener?;kotlin.random.Random){}[0]
 }
 
+final object io.github.johnnycube.kubekmp.client/KubeRequests { // io.github.johnnycube.kubekmp.client/KubeRequests|null[0]
+    final fun create(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/CreateOptions, kotlin/String? = ...): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.create|create(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.CreateOptions;kotlin.String?){}[0]
+    final fun delete(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/DeleteOptions): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.delete|delete(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
+    final fun deleteCollection(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions, io.github.johnnycube.kubekmp.client/DeleteOptions): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.deleteCollection|deleteCollection(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions;io.github.johnnycube.kubekmp.client.DeleteOptions){}[0]
+    final fun exec(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/ExecOptions): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.exec|exec(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.ExecOptions){}[0]
+    final fun get(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/GetOptions): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.get|get(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.GetOptions){}[0]
+    final fun list(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.list|list(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions){}[0]
+    final fun listTable(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions, io.github.johnnycube.kubekmp.client/TableOptions): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.listTable|listTable(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions;io.github.johnnycube.kubekmp.client.TableOptions){}[0]
+    final fun logs(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/LogOptions): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.logs|logs(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.LogOptions){}[0]
+    final fun patch(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/Patch, io.github.johnnycube.kubekmp.client/PatchOptions, kotlin/String? = ...): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.patch|patch(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.Patch;io.github.johnnycube.kubekmp.client.PatchOptions;kotlin.String?){}[0]
+    final fun portForward(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/PortForwardOptions): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.portForward|portForward(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.PortForwardOptions){}[0]
+    final fun raw(io.github.johnnycube.kubekmp.client/RawGet): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.raw|raw(io.github.johnnycube.kubekmp.client.RawGet){}[0]
+    final fun review(io.github.johnnycube.kubekmp.client/ReviewResource, io.github.johnnycube.kubekmp.core/KubeObject): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.review|review(io.github.johnnycube.kubekmp.client.ReviewResource;io.github.johnnycube.kubekmp.core.KubeObject){}[0]
+    final fun serverVersion(): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.serverVersion|serverVersion(){}[0]
+    final fun update(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/UpdateOptions, kotlin/String? = ...): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.update|update(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.UpdateOptions;kotlin.String?){}[0]
+    final fun watch(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.watch|watch(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions){}[0]
+    final fun watchTable(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/WatchOptions, io.github.johnnycube.kubekmp.client/TableOptions): io.github.johnnycube.kubekmp.client/RequestSpec // io.github.johnnycube.kubekmp.client/KubeRequests.watchTable|watchTable(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.WatchOptions;io.github.johnnycube.kubekmp.client.TableOptions){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.client/KubeResponses { // io.github.johnnycube.kubekmp.client/KubeResponses|null[0]
+    final fun delete(kotlin/Int, kotlin/String, io.github.johnnycube.kubekmp.core/JsonLimits): io.github.johnnycube.kubekmp.client/DeleteResult // io.github.johnnycube.kubekmp.client/KubeResponses.delete|delete(kotlin.Int;kotlin.String;io.github.johnnycube.kubekmp.core.JsonLimits){}[0]
+    final fun deletedCollection(kotlin/Int, kotlin/String, io.github.johnnycube.kubekmp.core/JsonLimits): io.github.johnnycube.kubekmp.client/DeleteCollectionResult // io.github.johnnycube.kubekmp.client/KubeResponses.deletedCollection|deletedCollection(kotlin.Int;kotlin.String;io.github.johnnycube.kubekmp.core.JsonLimits){}[0]
+    final fun list(kotlin/String, io.github.johnnycube.kubekmp.core/JsonLimits): io.github.johnnycube.kubekmp.client/KubeList // io.github.johnnycube.kubekmp.client/KubeResponses.list|list(kotlin.String;io.github.johnnycube.kubekmp.core.JsonLimits){}[0]
+    final fun obj(kotlin/String, io.github.johnnycube.kubekmp.core/JsonLimits): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/KubeResponses.obj|obj(kotlin.String;io.github.johnnycube.kubekmp.core.JsonLimits){}[0]
+    final fun serverVersion(kotlin/String): io.github.johnnycube.kubekmp.client/ServerVersion // io.github.johnnycube.kubekmp.client/KubeResponses.serverVersion|serverVersion(kotlin.String){}[0]
+    final fun table(kotlin/String, io.github.johnnycube.kubekmp.core/JsonLimits): io.github.johnnycube.kubekmp.core/KubeTable // io.github.johnnycube.kubekmp.client/KubeResponses.table|table(kotlin.String;io.github.johnnycube.kubekmp.core.JsonLimits){}[0]
+}
+
 final val io.github.johnnycube.kubekmp.client/logUnavailableReason // io.github.johnnycube.kubekmp.client/logUnavailableReason|@io.github.johnnycube.kubekmp.core.KubeException.Api{}logUnavailableReason[0]
     final fun (io.github.johnnycube.kubekmp.core/KubeException.Api).<get-logUnavailableReason>(): io.github.johnnycube.kubekmp.client/LogUnavailableReason? // io.github.johnnycube.kubekmp.client/logUnavailableReason.<get-logUnavailableReason>|<get-logUnavailableReason>@io.github.johnnycube.kubekmp.core.KubeException.Api(){}[0]
 
@@ -1011,3 +1116,4 @@ final fun (io.github.johnnycube.kubekmp.client/KubeEngines.Companion).io.github.
 final suspend fun (io.github.johnnycube.kubekmp.client/KubeClient).io.github.johnnycube.kubekmp.client/listAll(io.github.johnnycube.kubekmp.core/CollectionRef, io.github.johnnycube.kubekmp.client/ListOptions = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.client/KubeList // io.github.johnnycube.kubekmp.client/listAll|listAll@io.github.johnnycube.kubekmp.client.KubeClient(io.github.johnnycube.kubekmp.core.CollectionRef;io.github.johnnycube.kubekmp.client.ListOptions;kotlin.Int){}[0]
 final suspend fun (io.github.johnnycube.kubekmp.writes/KubeWriter).io.github.johnnycube.kubekmp.client/execAndCollect(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.stream/ExecOptions, kotlin/ByteArray? = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.client/ExecResult // io.github.johnnycube.kubekmp.client/execAndCollect|execAndCollect@io.github.johnnycube.kubekmp.writes.KubeWriter(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.stream.ExecOptions;kotlin.ByteArray?;kotlin.Int){}[0]
 final suspend fun (io.github.johnnycube.kubekmp.writes/KubeWriter).io.github.johnnycube.kubekmp.client/serverSideApply(io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.core/KubeObject, io.github.johnnycube.kubekmp.client/ApplyOptions): io.github.johnnycube.kubekmp.core/KubeObject // io.github.johnnycube.kubekmp.client/serverSideApply|serverSideApply@io.github.johnnycube.kubekmp.writes.KubeWriter(io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.core.KubeObject;io.github.johnnycube.kubekmp.client.ApplyOptions){}[0]
+final suspend fun <#A: kotlin/Any?> (io.github.johnnycube.kubekmp.writes/KubeWriter).io.github.johnnycube.kubekmp.client/forwardLocalPort(io.github.johnnycube.kubekmp.client/LoopbackListener, io.github.johnnycube.kubekmp.core/ObjectRef, io.github.johnnycube.kubekmp.client/LocalPortForwardOptions, kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.client/LocalPortForward, #A>): #A // io.github.johnnycube.kubekmp.client/forwardLocalPort|forwardLocalPort@io.github.johnnycube.kubekmp.writes.KubeWriter(io.github.johnnycube.kubekmp.client.LoopbackListener;io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.LocalPortForwardOptions;kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.client.LocalPortForward,0:0>){0§<kotlin.Any?>}[0]

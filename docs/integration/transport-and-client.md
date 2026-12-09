@@ -57,7 +57,7 @@ interface KubeClient : AutoCloseable {
     ): Flow<TableWatchEvent>
     fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine> // one container of a core v1 pod
     suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject // the one POST: a self-subject review
-    suspend fun getRaw(request: RawGet): RawResponse
+    suspend fun getRaw(request: RawGet): RawResponse // never a path with exec, attach, portforward or proxy
     override fun close()
 }
 enum class ReviewResource { SELF_SUBJECT_ACCESS_REVIEWS, SELF_SUBJECT_RULES_REVIEWS, SELF_SUBJECT_REVIEWS }
@@ -952,6 +952,13 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   behind other calls. Darwin, the CIO engine of plain http clusters and other engines have no such hook. What is left
   after the last asking: the DNS lookup (bounded only by the call's timeout), a connect per resolved address, a new
   connection when the HTTP/2 stream limit is reached, and the TLS handshake.
+- The client's public API is held to this in its build. `api/public-api.txt` classifies every entry of the client's ABI
+  dumps, InternalKubeKmpApi included: GATED (the writer's entries), INERT (decided from the dump: not suspend, no
+  Flow, no client or channel type) or READ; `ClientWritesApiTest` fails when the file and the dumps differ, and
+  holds the main sources to rules a dump cannot show (where `KubeWriteApi` is opted in, no suppressed opt-in error,
+  no `runBlocking`, a reviewed list of every line that can send a write or an upgrade). `ReadEntriesTest` calls every
+  READ entry, keyed by name and parameters, against a local server and allows only GETs without `Upgrade` that reach
+  no exec, attach, port-forward or proxy, and the three review POSTs.
 - The same interceptor is a fence at run time. `KtorKubeClient` marks every request it sends on an OkHttp engine, and a
   marked request leaves only as a read (a GET without `Upgrade`, or a POST of one of the three self-subject reviews)
   or with a gate of the writer that says yes; anything else fails before it leaves, whatever code built it. So a

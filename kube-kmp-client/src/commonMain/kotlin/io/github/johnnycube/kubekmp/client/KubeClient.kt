@@ -47,6 +47,10 @@ public data class ServerVersion(
  * A raw GET: the escape hatch for `/version`, `/openapi/v3`, text subresources, and anything else the typed calls
  * do not cover. Pod logs have their own call, [KubeClient.logs]. The path is built from validated segments, never from a
  * free string.
+ *
+ * It reads only: a path with a segment `exec`, `attach`, `portforward` or `proxy` is refused with
+ * [IllegalArgumentException], wherever the segment is. Those reach into a pod or node, where a GET can change
+ * things; exec and port-forward are on the writer. An object of one of these names is read with [KubeClient.get].
  */
 public class RawGet private constructor(
     /** Absolute, validated and encoded path. */
@@ -62,11 +66,20 @@ public class RawGet private constructor(
             segments: List<String>,
             query: List<Pair<String, String>> = emptyList(),
             accept: String = "application/json",
-        ): RawGet = RawGet(ResourcePaths.raw(segments), query, checkAccept(accept))
+        ): RawGet = RawGet(ResourcePaths.raw(checkRead(segments)), query, checkAccept(accept))
 
         /** GET of an object or one of its subresources, for example the `log` of a pod. */
         public fun of(ref: ObjectRef, query: List<Pair<String, String>> = emptyList(), accept: String = "*/*"): RawGet =
-            RawGet(ResourcePaths.item(ref), query, checkAccept(accept))
+            RawGet(ResourcePaths.item(ref).also { checkRead(it.split('/')) }, query, checkAccept(accept))
+
+        /** The segments of a path that are never read with a GET of this client. */
+        private val NOT_READ = setOf("exec", "attach", "portforward", "proxy")
+
+        private fun checkRead(segments: List<String>): List<String> {
+            val refused = segments.firstOrNull { it in NOT_READ }
+            require(refused == null) { "A raw GET does not reach $refused" }
+            return segments
+        }
 
         private fun checkAccept(accept: String): String {
             if (accept.isEmpty() || accept.any { it.code < 0x20 || it.code > 0x7E }) {
