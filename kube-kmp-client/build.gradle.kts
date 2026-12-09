@@ -29,8 +29,6 @@ kotlin {
             api(project(":kube-kmp-stream"))
             api(libs.kotlinx.coroutines.core)
             api(libs.ktor.client.core)
-            // The SHA-256 of a custom CA's certificates that OutgoingWrite.trust names (PlatformCrypto, Spki).
-            implementation(project(":kube-kmp-crypto"))
             // Not api: a JVM or Android module that does not declare kube-kmp-writes itself cannot name the writer, so it
             // cannot write. Kotlin/Native and shared metadata compilations still see it; there the opt-in is the fence.
             implementation(project(":kube-kmp-writes"))

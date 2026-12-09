@@ -13,13 +13,26 @@ public enum class TrustKind {
 
     /** No TLS at all: an `http` server the client was allowed to use. */
     PLAIN_HTTP,
+
+    /**
+     * kube-kmp does not know which certificates the connection accepts: the client's engine was not built by one of
+     * kube-kmp's engine factories (a consumer built it and passed it to the `KtorKubeClient` constructor), so its TLS
+     * setup is the consumer's; or an `https` server goes through the engine of plain http clusters, which accepts no
+     * certificate. A check that binds a write to a confirmed trust must treat it as not matching any. Added in 0.3.1,
+     * last, so the other values keep their ordinals; talos-kmp's [TrustKind] has the same value with the same meaning.
+     */
+    UNKNOWN,
 }
 
 /**
  * The TLS trust a write's attempt goes out with: which certificates the client's connection accepts from the server,
- * described in neutral terms. The client fills it in from its own TLS configuration, the one its engine was built
- * with, never from the caller of the write; a check can bind a write to the trust the user confirmed for the cluster.
- * The same type, with the same [kind] and [caCertificatesSha256], is in talos-kmp.
+ * described in neutral terms. The client reads it from its engine, as kube-kmp's engine factory recorded it when it
+ * built the engine, never from the caller of the write nor from the connection the client was given with the engine;
+ * [TrustKind.UNKNOWN] for an engine kube-kmp did not build. A check can bind a write to the trust the user confirmed
+ * for the cluster. talos-kmp has the same type with the same property names ([kind], [caCertificatesSha256]), but
+ * the kinds only partly overlap: both have [TrustKind.CUSTOM_CA] and [TrustKind.UNKNOWN]; [TrustKind.SYSTEM_ROOTS],
+ * [TrustKind.INSECURE_SKIP_VERIFY] and [TrustKind.PLAIN_HTTP] are kube-kmp's only, and talos-kmp has no
+ * [pinnedCaSpkiSha256].
  *
  * What is hashed. [caCertificatesSha256] has the SHA-256 of the DER encoding of each certificate of a custom CA
  * bundle, one per `CERTIFICATE` block, in the bundle's order, as lowercase hex without separators: the value
@@ -33,8 +46,8 @@ public enum class TrustKind {
  *
  * The constructor is public so that a check can be tested with values of its own. It lowercases the digests and
  * refuses a combination the client never reports: certificates for any kind but [TrustKind.CUSTOM_CA], none for it,
- * pins for [TrustKind.INSECURE_SKIP_VERIFY] or [TrustKind.PLAIN_HTTP], a digest that is not 32 bytes of hex. Equal
- * when kind, certificates (in order) and pins are equal.
+ * pins for [TrustKind.INSECURE_SKIP_VERIFY], [TrustKind.PLAIN_HTTP] or [TrustKind.UNKNOWN], a digest that is not 32
+ * bytes of hex. Equal when kind, certificates (in order) and pins are equal.
  */
 public class ConnectionTrust(
     /** Which certificates the connection accepts. */

@@ -56,6 +56,9 @@ import java.util.concurrent.TimeUnit
  *     yes, or with the mark of a Kubernetes client as a read, or with the mark of the OIDC client (on an engine without
  *     a client certificate). Every other request, unmarked ones included, fails unsent. Only kube-kmp's own clients
  *     can use these engines.
+ * 14. Each engine is recorded with its [EngineTrust]: the trust and server name it was built with, and for a custom CA
+ *     the SHA-256 of the DER of each certificate its trust manager holds as an anchor, as the JDK read them from the
+ *     bundle. A client reports that as the trust of its writes, whatever connection it was given with the engine.
  *
  * A WebSocket upgrade that the server refuses (403 without `create` on `pods/exec`, 404 for a missing pod) fails
  * inside OkHttp, which drops the server's answer. [UpgradeRefusalInterceptor] keeps its start for the client, so the
@@ -95,12 +98,16 @@ public class OkHttpEngineFactory : EngineFactory<HttpClientEngine> {
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .apply { if (ping.isPositive()) pingInterval(ping.inWholeMilliseconds, TimeUnit.MILLISECONDS) }
             .build()
-        return OkHttp.create {
+        val engine = OkHttp.create {
             preconfigured = client
             // Ktor applies its own defaults over a preconfigured client, retryOnConnectionFailure(true) among them.
             config(noResend)
             webSocketFactory = OkHttpWebSockets(webSockets)
         }
+        // Point 14: what the engine's trust manager was built from, its anchors as the key store holds them.
+        val anchors = tls.caCertificates.map { JvmCertificates.sha256Hex(it.encoded) }
+        EngineTrusts.record(engine, EngineTrust(spec.tls.trust, spec.tls.serverName, anchors))
+        return engine
     }
 
     private companion object {

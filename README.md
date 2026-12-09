@@ -14,7 +14,8 @@ Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`). Web 
 
 ## Status
 
-Version 0.3.0, made for the pock8s app as its first consumer; prepared, not tagged yet. 0.3.0 takes the writes out
+Version 0.3.0 (tagged `v0.3.0`), made for the pock8s app as its first consumer; what comes after it is in
+`docs/releases/unreleased.md`. 0.3.0 takes the writes out
 of `KubeClient`: a write goes through `client.writer(check)`, in the artifact kube-kmp-writes behind the opt-in
 `KubeWriteApi`, and the check is asked right before each attempt leaves (`docs/releases/v0.3.0.md`, with a migration
 table). 0.1.1 added pod log streaming; 0.1.3 keeps a login waiting when a callback with another login's state reaches the loopback receiver; 0.1.4 adds server-side apply with

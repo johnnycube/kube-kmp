@@ -35,6 +35,8 @@ internal class JvmTlsSetup private constructor(
     val trustManager: X509TrustManager,
     /** Null means: keep the engine's default verifier (OkHttp's, which checks DNS and IP SANs of the URL host). */
     val hostnameVerifier: HostnameVerifier?,
+    /** The certificates of a custom CA bundle that the trust manager takes as anchors, in order; empty otherwise. */
+    val caCertificates: List<X509Certificate>,
 ) {
     companion object {
         /**
@@ -43,7 +45,8 @@ internal class JvmTlsSetup private constructor(
          * never switched off (requirement 4).
          */
         fun of(tls: TlsConfig, defaultVerifier: HostnameVerifier): JvmTlsSetup {
-            val trustManager = trustManagerFor(tls.trust)
+            val caCertificates = customCa(tls.trust)?.let { JvmCertificates.parsePem(it.pemBundle) }.orEmpty()
+            val trustManager = trustManagerFor(tls.trust, caCertificates)
             val keyManagers: Array<KeyManager>? = when (val identity = tls.clientIdentity) {
                 null -> null
                 is JvmClientIdentity -> arrayOf(identity.keyManager())
@@ -61,13 +64,20 @@ internal class JvmTlsSetup private constructor(
                 serverName != null -> HostnameVerifier { _, session -> defaultVerifier.verify(serverName, session) }
                 else -> null
             }
-            return JvmTlsSetup(socketFactory, trustManager, verifier)
+            return JvmTlsSetup(socketFactory, trustManager, verifier, caCertificates)
         }
 
-        private fun trustManagerFor(trust: TlsTrust): X509TrustManager = when (trust) {
+        private fun customCa(trust: TlsTrust): TlsTrust.CustomCa? = when (trust) {
+            is TlsTrust.CustomCa -> trust
+            is TlsTrust.Pinned -> customCa(trust.base)
+            else -> null
+        }
+
+        /** The trust manager of [trust]; for a custom CA, over [caCertificates], the certificates read from its bundle. */
+        private fun trustManagerFor(trust: TlsTrust, caCertificates: List<X509Certificate>): X509TrustManager = when (trust) {
             TlsTrust.SystemRoots -> platformTrustManager(null)
-            is TlsTrust.CustomCa -> platformTrustManager(keyStoreOf(JvmCertificates.parsePem(trust.pemBundle)))
-            is TlsTrust.Pinned -> PinningTrustManager(trustManagerFor(trust.base), trust)
+            is TlsTrust.CustomCa -> platformTrustManager(keyStoreOf(caCertificates))
+            is TlsTrust.Pinned -> PinningTrustManager(trustManagerFor(trust.base, caCertificates), trust)
             is TlsTrust.InsecureAcknowledged -> TrustAllTrustManager
         }
 
@@ -111,6 +121,9 @@ internal object JvmCertificates {
      */
     fun caSpkiPin(certificate: X509Certificate): Sha256Fingerprint =
         Sha256Fingerprint.parse(Spki.pinSha256Hex(certificate.encoded, PlatformCrypto.sha256))
+
+    /** The SHA-256 of [der], lowercase hex: for a certificate's DER, the fingerprint openssl prints, without colons. */
+    fun sha256Hex(der: ByteArray): String = Sha256Fingerprint.fromBytes(PlatformCrypto.sha256.digest(der)).hex
 }
 
 /** Carries the pin decision out of the TLS handshake; the client unwraps [failure] from the cause chain. */

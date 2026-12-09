@@ -144,33 +144,29 @@ class KtorWriteCheckTest {
     }
 
     @Test
-    fun theCheckSeesTheClientsTrust() = runTest {
-        // Two CERTIFICATE blocks whose DER is "abc" and "a": their SHA-256 are the test vectors of FIPS 180-2.
-        val abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        val a = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
-        val bundle = "# the cluster CA\n-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n" +
-            "-----BEGIN CERTIFICATE-----\r\nYQ==\r\n-----END CERTIFICATE-----\n"
+    fun anEngineKubeKmpDidNotBuildReportsAnUnknownTrustWhateverTheConnectionSays() = runTest {
+        // MockEngine stands for any engine a consumer builds: its TLS setup is not kube-kmp's to describe, so the trust
+        // is UNKNOWN, never what the connection claims. TrustDescriptionTest has the engines of kube-kmp's factories.
+        val bundle = "-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n"
         val pin = Sha256Fingerprint.parse("11".repeat(32))
         val https = ServerEndpoint.parse("https://10.0.0.1:6443")
 
         @OptIn(InsecureTlsApi::class)
         val insecure = TlsTrust.InsecureAcknowledged()
         val cases = listOf(
-            https to TlsConfig() to ConnectionTrust(TrustKind.SYSTEM_ROOTS),
-            https to TlsConfig(TlsTrust.CustomCa(bundle)) to ConnectionTrust(TrustKind.CUSTOM_CA, listOf(abc, a)),
-            https to TlsConfig(TlsTrust.Pinned(setOf(pin), TlsTrust.CustomCa(bundle))) to
-                ConnectionTrust(TrustKind.CUSTOM_CA, listOf(abc, a), setOf(pin.hex)),
-            https to TlsConfig(TlsTrust.Pinned(setOf(pin))) to ConnectionTrust(TrustKind.SYSTEM_ROOTS, pinnedCaSpkiSha256 = setOf(pin.hex)),
-            https to TlsConfig(insecure) to ConnectionTrust(TrustKind.INSECURE_SKIP_VERIFY),
-            ServerEndpoint.parse("http://10.0.0.1:8080", allowInsecureHttp = true) to TlsConfig() to ConnectionTrust(TrustKind.PLAIN_HTTP),
+            https to TlsConfig(),
+            https to TlsConfig(TlsTrust.CustomCa(bundle)),
+            https to TlsConfig(TlsTrust.Pinned(setOf(pin), TlsTrust.CustomCa(bundle))),
+            https to TlsConfig(insecure),
+            ServerEndpoint.parse("http://10.0.0.1:8080", allowInsecureHttp = true) to TlsConfig(),
         )
-        for ((connection, expected) in cases) {
-            val (endpoint, tls) = connection
+        for ((endpoint, tls) in cases) {
             val api = MockApi(this).status(429, "TooManyRequests", "slow down", "Retry-After" to "1").json(DEPLOYMENT)
             val check = Recording(true)
             val connection = ClusterConnection(endpoint, tls, NoCredentialSource)
             KtorKubeClient(connection, api.engine, MockApi.fastConfig(), Random(7)).writer(check).delete(web)
-            assertEquals(listOf(expected, expected), check.seen.map { it.trust }, "every attempt, from $tls")
+            val unknown = ConnectionTrust(TrustKind.UNKNOWN)
+            assertEquals(listOf(unknown, unknown), check.seen.map { it.trust }, "every attempt, from $tls")
         }
     }
 

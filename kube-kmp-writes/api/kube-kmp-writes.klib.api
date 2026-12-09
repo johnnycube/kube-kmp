@@ -15,6 +15,7 @@ final enum class io.github.johnnycube.kubekmp.writes/TrustKind : kotlin/Enum<io.
     enum entry INSECURE_SKIP_VERIFY // io.github.johnnycube.kubekmp.writes/TrustKind.INSECURE_SKIP_VERIFY|null[0]
     enum entry PLAIN_HTTP // io.github.johnnycube.kubekmp.writes/TrustKind.PLAIN_HTTP|null[0]
     enum entry SYSTEM_ROOTS // io.github.johnnycube.kubekmp.writes/TrustKind.SYSTEM_ROOTS|null[0]
+    enum entry UNKNOWN // io.github.johnnycube.kubekmp.writes/TrustKind.UNKNOWN|null[0]
 
     final val entries // io.github.johnnycube.kubekmp.writes/TrustKind.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.writes/TrustKind> // io.github.johnnycube.kubekmp.writes/TrustKind.entries.<get-entries>|<get-entries>#static(){}[0]

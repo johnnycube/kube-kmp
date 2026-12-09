@@ -81,6 +81,9 @@ public interface DarwinClientIdentity : ClientIdentity {
  * 7. [TlsConfig.clientIdentity] must be a [DarwinClientIdentity], presented only in this engine's session.
  * 9. Redirects: Ktor's session delegate never follows them.
  *
+ * Each engine is recorded with its [EngineTrust] (its trust, server name and the SHA-256 of the DER of each anchor of a
+ * custom CA bundle, the certificates the trust object is given), which a client reports as the trust of its writes.
+ *
  * Honesty note: this code compiles for iOS but has not run on a device or simulator yet (no macOS build host).
  * The JVM engine is the tested reference; the behaviour here must be confirmed by a simulator test before it
  * is relied upon. The plain-http opt-in has no iOS engine: App Transport Security blocks cleartext unless the
@@ -95,8 +98,9 @@ public class DarwinEngineFactory : EngineFactory<HttpClientEngine> {
             is DarwinClientIdentity -> id
             else -> throw IllegalArgumentException("Client identity ${id.id} does not implement DarwinClientIdentity")
         }
-        val anchors = customAnchors(tls.trust)
-        return Darwin.create {
+        val anchorsDer = customAnchorsDer(tls.trust)
+        val anchors = anchorsDer?.let { anchorArray(it) }
+        val engine = Darwin.create {
             configureSession {
                 timeoutIntervalForRequest = spec.timeouts.read.inWholeMilliseconds / MILLIS_PER_SECOND
                 HTTPCookieStorage = null
@@ -125,6 +129,10 @@ public class DarwinEngineFactory : EngineFactory<HttpClientEngine> {
                 }
             }
         }
+        // The anchors exactly as SecTrust gets them, each by the SHA-256 of its DER.
+        val anchorsSha256 = anchorsDer.orEmpty().map { Sha256Fingerprint.fromBytes(PlatformCrypto.sha256.digest(it)).hex }
+        EngineTrusts.record(engine, EngineTrust(tls.trust, tls.serverName, anchorsSha256))
+        return engine
     }
 
     private fun verify(trust: SecTrustRef, tls: TlsConfig, anchors: CFArrayRef?) {
@@ -171,14 +179,19 @@ public class DarwinEngineFactory : EngineFactory<HttpClientEngine> {
         }
     }
 
-    /** The anchors of a custom CA bundle as a CF array kept for the engine's lifetime, or null for system roots. */
-    private fun customAnchors(trust: TlsTrust): CFArrayRef? {
+    /** The DER of each certificate of a custom CA bundle, in order, or null for any other trust. */
+    private fun customAnchorsDer(trust: TlsTrust): List<ByteArray>? {
         val pem = when (trust) {
             is TlsTrust.CustomCa -> trust.pemBundle
             is TlsTrust.Pinned -> (trust.base as? TlsTrust.CustomCa)?.pemBundle
             else -> null
         } ?: return null
-        val certificates = Spki.certificatesFromPem(pem).map { der ->
+        return Spki.certificatesFromPem(pem)
+    }
+
+    /** The anchors [anchorsDer] as a CF array kept for the engine's lifetime. */
+    private fun anchorArray(anchorsDer: List<ByteArray>): CFArrayRef? {
+        val certificates = anchorsDer.map { der ->
             val data = der.usePinned { pinned -> CFDataCreate(null, pinned.addressOf(0).reinterpret(), der.size.convert()) }
             val certificate = SecCertificateCreateWithData(null, data)
             data?.let { CFRelease(it) }

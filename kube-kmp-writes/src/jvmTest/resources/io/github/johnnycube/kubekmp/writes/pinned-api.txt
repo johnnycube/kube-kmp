@@ -67,6 +67,7 @@ public static final field CUSTOM_CA Lio/github/johnnycube/kubekmp/writes/TrustKi
 public static final field INSECURE_SKIP_VERIFY Lio/github/johnnycube/kubekmp/writes/TrustKind;
 public static final field PLAIN_HTTP Lio/github/johnnycube/kubekmp/writes/TrustKind;
 public static final field SYSTEM_ROOTS Lio/github/johnnycube/kubekmp/writes/TrustKind;
+public static final field UNKNOWN Lio/github/johnnycube/kubekmp/writes/TrustKind;
 public static fun getEntries ()Lkotlin/enums/EnumEntries;
 public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/writes/TrustKind;
 public static fun values ()[Lio/github/johnnycube/kubekmp/writes/TrustKind;
@@ -91,6 +92,7 @@ enum entry CUSTOM_CA
 enum entry INSECURE_SKIP_VERIFY
 enum entry PLAIN_HTTP
 enum entry SYSTEM_ROOTS
+enum entry UNKNOWN
 final val entries
 final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.writes/TrustKind>
 final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.writes/TrustKind

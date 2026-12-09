@@ -24,8 +24,22 @@ class ConnectionTrustTest {
     fun pinsGoWithVerificationOnly() {
         assertEquals(setOf(a), ConnectionTrust(TrustKind.SYSTEM_ROOTS, pinnedCaSpkiSha256 = setOf(a)).pinnedCaSpkiSha256)
         assertEquals(setOf(b), ConnectionTrust(TrustKind.CUSTOM_CA, listOf(a), setOf(b)).pinnedCaSpkiSha256)
-        for (kind in listOf(TrustKind.INSECURE_SKIP_VERIFY, TrustKind.PLAIN_HTTP)) {
+        for (kind in listOf(TrustKind.INSECURE_SKIP_VERIFY, TrustKind.PLAIN_HTTP, TrustKind.UNKNOWN)) {
             assertFailsWith<IllegalArgumentException>("$kind") { ConnectionTrust(kind, pinnedCaSpkiSha256 = setOf(a)) }
+        }
+    }
+
+    @Test
+    fun anUnknownTrustEqualsNoTrustAKubeKmpEngineReports() {
+        // Added last, so the ordinals of 0.3.0's kinds stay where compiled consumers expect them.
+        assertEquals(TrustKind.entries.size - 1, TrustKind.UNKNOWN.ordinal)
+        val unknown = ConnectionTrust(TrustKind.UNKNOWN)
+        assertEquals(unknown, ConnectionTrust(TrustKind.UNKNOWN))
+        assertEquals(emptyList(), unknown.caCertificatesSha256)
+        assertEquals(emptySet(), unknown.pinnedCaSpkiSha256)
+        for (kind in TrustKind.entries - TrustKind.UNKNOWN) {
+            val known = if (kind == TrustKind.CUSTOM_CA) ConnectionTrust(kind, listOf(a)) else ConnectionTrust(kind)
+            assertNotEquals(known, unknown, "$kind")
         }
     }
 

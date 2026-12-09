@@ -955,12 +955,18 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   configured TLS server name, group, version, resource, subresource, namespace, name, the query as sent, the content
   type and the body's bytes, which are the bytes sent, the attempt (the retry after a 401 counts), and the TLS trust
   (`trust`, a `ConnectionTrust`, below).
-- `OutgoingWrite.trust` describes the TLS trust the attempt goes out with, from the client's own TLS configuration
-  (`connection.tls` of the client the writer came from), never from the caller: `TrustKind.SYSTEM_ROOTS`,
+- `OutgoingWrite.trust` describes the TLS trust the attempt goes out with, from the TLS setup the client's engine was
+  built with, never from the caller: each engine factory of kube-kmp records what its engine verifies, and the client
+  reads it from the engine, not from the `connection` it was given with it, so a `KtorKubeClient(connection, engine)`
+  whose engine was built for other TLS settings reports the engine's (`tlsServerName` too). `TrustKind.SYSTEM_ROOTS`,
   `CUSTOM_CA` with `caCertificatesSha256`, `INSECURE_SKIP_VERIFY` or `PLAIN_HTTP` (an `http` endpoint), and
-  `pinnedCaSpkiSha256` with the CA pins of a pinned trust (the kind is then the pin's base). `caCertificatesSha256` is
-  the SHA-256 of the DER of each `CERTIFICATE` block of the CA bundle, in the bundle's order, as lowercase hex without
-  colons: per certificate what `openssl x509 -noout -fingerprint -sha256` prints, and what poctos stores for a Talos
+  `pinnedCaSpkiSha256` with the CA pins of a pinned trust (the kind is then the pin's base). `UNKNOWN` (from 0.3.1) when
+  kube-kmp does not know: an engine none of its factories built (a consumer's own, a `MockEngine` in a test), or an
+  `https` server through the plain http engine, which accepts no certificate. A check that binds writes to a
+  confirmed trust must treat `UNKNOWN` as matching nothing; comparing the whole value, as below, does. A `when` over
+  `TrustKind` without `else` needs a branch for it. `caCertificatesSha256` is the SHA-256 of the DER of each
+  certificate the engine took as an anchor from the CA bundle (on the JVM as the JDK reads the bundle, on iOS each
+  `CERTIFICATE` block), in the bundle's order, as lowercase hex without colons: per certificate what `openssl x509 -noout -fingerprint -sha256` prints, and what poctos stores for a Talos
   CA. The PEM text is not hashed, so comments and line breaks do not change it. Every certificate of a bundle is a
   trust anchor, so a check that binds a write to the CA the user confirmed compares the whole list:
 
@@ -971,8 +977,9 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   }
   ```
 
-  The same type, with the same `kind` and `caCertificatesSha256`, is in talos-kmp. `FakeKubeClient.trust` sets what
-  the fake reports (the system roots unless a test sets it).
+  talos-kmp has the same type with the same property names (`kind`, `caCertificatesSha256`); the kinds only partly
+  overlap: `CUSTOM_CA` and `UNKNOWN` are in both, `SYSTEM_ROOTS`, `INSECURE_SKIP_VERIFY`, `PLAIN_HTTP` and the pins
+  are kube-kmp's only. `FakeKubeClient.trust` sets what the fake reports (the system roots unless a test sets it).
 - The OkHttp engines run up to 256 calls per host and queue the rest. On them the check is asked once more for the
   same attempt, on the engine's thread, when the engine lets the request out of its queue (`SendGates`, an
   interceptor that runs before the connect), so a write never leaves after its check turned false while it waited

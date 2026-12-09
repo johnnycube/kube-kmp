@@ -17,8 +17,6 @@ import io.github.johnnycube.kubekmp.core.TimeoutPhase
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.core.WatchEvents
-import io.github.johnnycube.kubekmp.crypto.PlatformCrypto
-import io.github.johnnycube.kubekmp.crypto.Spki
 import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.stream.ExecSession
 import io.github.johnnycube.kubekmp.stream.ExecSessions
@@ -31,9 +29,11 @@ import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.CredentialExecutor
 import io.github.johnnycube.kubekmp.transport.Credentials
 import io.github.johnnycube.kubekmp.transport.EngineErrors
+import io.github.johnnycube.kubekmp.transport.EngineTrust
 import io.github.johnnycube.kubekmp.transport.HttpMethod
 import io.github.johnnycube.kubekmp.transport.RetryDecision
 import io.github.johnnycube.kubekmp.transport.SendGates
+import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.TlsTrust
 import io.github.johnnycube.kubekmp.writes.ConnectionTrust
 import io.github.johnnycube.kubekmp.writes.KubeWriteApi
@@ -90,7 +90,10 @@ import kotlin.time.TimeSource
 /**
  * The [KubeClient] over Ktor, for one cluster. Build it with [KubeClients.create], which picks the right engine
  * for the connection from a process-wide pool. The constructor takes an engine directly for tests and for
- * consumers with their own engine; that engine must have been created for `connection.tls`.
+ * consumers with their own engine; that engine must have been created for `connection.tls`. The trust a write reports
+ * (`OutgoingWrite.trust`, and its `tlsServerName`) is read from the engine, as kube-kmp's factory recorded it, not
+ * from [connection]: an engine of another TLS setup reports its own, and an engine none of kube-kmp's factories built
+ * reports `TrustKind.UNKNOWN`, which a check that binds writes to a confirmed trust refuses.
  *
  * Every call follows the same flow (see `docs/integration/transport-and-client.md`, "Guidance"):
  * 1. The request comes from `KubeRequests`; its URL is `endpoint.url(pathAndQuery)`, appended to the base path,
@@ -155,15 +158,21 @@ public class KtorKubeClient(
     /** True on the OkHttp engines of kube-kmp, which ask a write's check again where it leaves their queue. */
     private val asksWhereItLeaves = SendGates.covers(engine)
 
-    /** `OutgoingWrite.tlsServerName`: the configured override, lowercased; none when no certificate is verified. */
-    private val tlsServerName = connection.tls.serverName?.lowercase()?.takeUnless { connection.tls.trust is TlsTrust.InsecureAcknowledged }
+    /** What the engine verifies servers with, as kube-kmp's factory recorded it; null for an engine built elsewhere. */
+    private val engineTrust = EngineTrust.of(engine)
 
     /**
-     * `OutgoingWrite.trust`: what [connection] makes the engine verify, described once, at the first write. The engine
-     * was built for `connection.tls` (by [KubeClients], or by the caller who passed it), so this is the trust every
-     * attempt of this client goes out with.
+     * `OutgoingWrite.tlsServerName`: the override the engine verifies with (the connection's for an engine built
+     * elsewhere), lowercased; none over http or when no certificate is verified.
      */
-    private val trust: ConnectionTrust by lazy { describeTrust(connection) }
+    private val tlsServerName: String? = run {
+        val tls = engineTrust?.let { it.trust to it.serverName } ?: (connection.tls.trust to connection.tls.serverName)
+        val (trust, name) = tls
+        name?.lowercase()?.takeIf { endpoint.isHttps && trust != null && trust !is TlsTrust.InsecureAcknowledged }
+    }
+
+    /** `OutgoingWrite.trust`: what the engine verifies the server with, the same for every attempt of this client. */
+    private val trust: ConnectionTrust = describeTrust(endpoint, engineTrust)
 
     @Volatile
     private var closed = false
@@ -949,25 +958,26 @@ public class KtorKubeClient(
 }
 
 /**
- * The trust of [connection] as `OutgoingWrite.trust` describes it: plain http for an `http` endpoint; otherwise the
- * kind of `connection.tls.trust`, with the SHA-256 of the DER of each certificate of a custom CA bundle, in the
- * bundle's order (the blocks `Spki.certificatesFromPem` reads, as the Darwin engine does; the JDK reads the same blocks
- * on the JVM), and the SPKI pins of a pinned trust.
+ * The trust of a client's writes to [endpoint] through an engine with [engine] as `OutgoingWrite.trust` describes it:
+ * unknown for an engine none of kube-kmp's factories built (null); plain http for an `http` endpoint, which no engine
+ * speaks TLS to; unknown for an `https` endpoint through the engine of plain http clusters, which accepts no
+ * certificate; otherwise the kind of the engine's trust, with the SHA-256 of the DER of each anchor the engine took
+ * from a custom CA bundle, in the bundle's order, and the SPKI pins of a pinned trust.
  */
-internal fun describeTrust(connection: ClusterConnection): ConnectionTrust {
-    if (!connection.endpoint.isHttps) return ConnectionTrust(TrustKind.PLAIN_HTTP)
-    val trust = connection.tls.trust
-    val pins = (trust as? TlsTrust.Pinned)?.caSpkiSha256?.map { it.hex }?.toSet().orEmpty()
-    return when (val base = (trust as? TlsTrust.Pinned)?.base ?: trust) {
-        TlsTrust.SystemRoots -> ConnectionTrust(TrustKind.SYSTEM_ROOTS, pinnedCaSpkiSha256 = pins)
-        is TlsTrust.CustomCa -> ConnectionTrust(
-            TrustKind.CUSTOM_CA,
-            caCertificatesSha256 = Spki.certificatesFromPem(base.pemBundle).map { PlatformCrypto.sha256.digest(it).toHex() },
-            pinnedCaSpkiSha256 = pins,
-        )
-        is TlsTrust.InsecureAcknowledged -> ConnectionTrust(TrustKind.INSECURE_SKIP_VERIFY)
-        is TlsTrust.Pinned -> throw IllegalArgumentException("A pin is added to SystemRoots or CustomCa only")
+internal fun describeTrust(endpoint: ServerEndpoint, engine: EngineTrust?): ConnectionTrust {
+    val trust = engine?.trust
+    return when {
+        engine == null -> ConnectionTrust(TrustKind.UNKNOWN)
+        !endpoint.isHttps -> ConnectionTrust(TrustKind.PLAIN_HTTP)
+        trust == null -> ConnectionTrust(TrustKind.UNKNOWN)
+        else -> {
+            val pins = (trust as? TlsTrust.Pinned)?.caSpkiSha256?.map { it.hex }?.toSet().orEmpty()
+            when ((trust as? TlsTrust.Pinned)?.base ?: trust) {
+                TlsTrust.SystemRoots -> ConnectionTrust(TrustKind.SYSTEM_ROOTS, pinnedCaSpkiSha256 = pins)
+                is TlsTrust.CustomCa -> ConnectionTrust(TrustKind.CUSTOM_CA, engine.caCertificatesSha256, pins)
+                is TlsTrust.InsecureAcknowledged -> ConnectionTrust(TrustKind.INSECURE_SKIP_VERIFY)
+                is TlsTrust.Pinned -> throw IllegalArgumentException("A pin is added to SystemRoots or CustomCa only")
+            }
+        }
     }
 }
-
-private fun ByteArray.toHex(): String = joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }

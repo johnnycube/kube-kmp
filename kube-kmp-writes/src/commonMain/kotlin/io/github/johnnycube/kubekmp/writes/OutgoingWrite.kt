@@ -58,13 +58,15 @@ public class OutgoingWrite(
     /**
      * The TLS server name the client's connection is configured with (`TlsConfig.serverName`, a kubeconfig's
      * `tls-server-name`), lowercased; null when none is configured, and always null when the connection verifies no
-     * certificate. It is the configured override, not the name the engine sends: none is sent for an IP host.
+     * certificate. It is the configured override, not the name the engine sends: none is sent for an IP host. On an
+     * engine of kube-kmp's factories it is the name that engine was built with, as [trust] is that engine's.
      */
     public val tlsServerName: String?,
     /**
-     * The TLS trust this attempt goes out with, from the client's TLS configuration: system roots, the certificates
-     * of a custom CA bundle by SHA-256 (with the CA pins of a pinned trust), no verification, or plain http. See
-     * [ConnectionTrust] for exactly what is hashed.
+     * The TLS trust this attempt goes out with, from the TLS setup the client's engine was built with: system roots,
+     * the certificates of a custom CA bundle by SHA-256 (with the CA pins of a pinned trust), no verification, or
+     * plain http; [TrustKind.UNKNOWN] when the engine was not built by kube-kmp. See [ConnectionTrust] for exactly
+     * what is hashed.
      */
     public val trust: ConnectionTrust,
     /** The API group, `""` for the core group. */

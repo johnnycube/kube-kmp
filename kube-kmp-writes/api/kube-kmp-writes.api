@@ -69,6 +69,7 @@ public final class io/github/johnnycube/kubekmp/writes/TrustKind : java/lang/Enu
 	public static final field INSECURE_SKIP_VERIFY Lio/github/johnnycube/kubekmp/writes/TrustKind;
 	public static final field PLAIN_HTTP Lio/github/johnnycube/kubekmp/writes/TrustKind;
 	public static final field SYSTEM_ROOTS Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static final field UNKNOWN Lio/github/johnnycube/kubekmp/writes/TrustKind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/writes/TrustKind;
 	public static fun values ()[Lio/github/johnnycube/kubekmp/writes/TrustKind;
