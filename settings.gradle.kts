@@ -25,4 +25,6 @@ include(
     ":kube-kmp-testing",
     ":kube-kmp-crypto",
     ":kube-kmp-yaml",
+    // Not published: a consumer of the client, whose test compiles code that writes and must fail.
+    ":consumer-check",
 )
