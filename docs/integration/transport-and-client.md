@@ -961,12 +961,17 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   whose engine was built for other TLS settings reports the engine's (`tlsServerName` too). `TrustKind.SYSTEM_ROOTS`,
   `CUSTOM_CA` with `caCertificatesSha256`, `INSECURE_SKIP_VERIFY` or `PLAIN_HTTP` (an `http` endpoint), and
   `pinnedCaSpkiSha256` with the CA pins of a pinned trust (the kind is then the pin's base). `UNKNOWN` (from 0.3.1) when
-  kube-kmp does not know: an engine none of its factories built (a consumer's own, a `MockEngine` in a test), or an
-  `https` server through the plain http engine, which accepts no certificate. A check that binds writes to a
+  kube-kmp does not know: an engine none of its factories built (a consumer's own, a `MockEngine` in a test, or one
+  a consumer's `EngineFactory` wraps or decorates instead of returning the factory's engine itself), or an `https`
+  server through the plain http engine, which accepts no certificate. A check that binds writes to a
   confirmed trust must treat `UNKNOWN` as matching nothing; comparing the whole value, as below, does. A `when` over
   `TrustKind` without `else` needs a branch for it. `caCertificatesSha256` is the SHA-256 of the DER of each
   certificate the engine took as an anchor from the CA bundle (on the JVM as the JDK reads the bundle, on iOS each
-  `CERTIFICATE` block), in the bundle's order, as lowercase hex without colons: per certificate what `openssl x509 -noout -fingerprint -sha256` prints, and what poctos stores for a Talos
+  `CERTIFICATE` block), in the bundle's order. The JDK also takes blocks that `Spki.certificatesFromPem` skips
+  (`X509 CERTIFICATE` or `TRUSTED CERTIFICATE` labels, a `PKCS7` block): their certificates are anchors of the JVM
+  engine and are listed, so an app that hashes the confirmed PEM with `Spki` gets a shorter list and refuses, as it
+  must. Each digest is lowercase hex without colons: per certificate what
+  `openssl x509 -noout -fingerprint -sha256` prints, and what poctos stores for a Talos
   CA. The PEM text is not hashed, so comments and line breaks do not change it. Every certificate of a bundle is a
   trust anchor, so a check that binds a write to the CA the user confirmed compares the whole list:
 
@@ -1014,6 +1019,14 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   only kube-kmp's own clients; a consumer that sends its own requests through them is refused. Darwin, the CIO engine
   of plain http clusters and engines built elsewhere have no fence: there the check before the engine, the client's
   source rules (`ClientWritesApiTest`) and its tests are all there is.
+- The fence and the trust a write reports hold for an engine as the factory returned it. A Ktor engine's
+  configuration is public and mutable (`engine.config`), and Ktor builds the engine's OkHttp clients from it lazily,
+  at the first request of each timeout setting. Code that changes it afterwards (`OkHttpConfig.preconfigured`,
+  `webSocketFactory`, `config { }` with another socket factory, trust manager or hostname verifier) gets clients
+  without the interceptor, so nothing is fenced, and verifying something else, while the engine's recorded trust
+  (`EngineTrust`) and so `OutgoingWrite.trust` still name what the factory built. kube-kmp does not detect this:
+  Ktor keeps `config { }` in an internal field, so no check could see every change. Never reconfigure an engine of
+  kube-kmp's factories; build another one.
 - False, or a check that throws an `Exception`, ends the call with `KubeException.NotSent` (`REFUSED`, `CHECK_FAILED`, the attempt):
   nothing of that attempt was sent, it is not tried again, and the failures of the attempts before (a 429, a 401, a
   failed connect, none of which applied anything) are its suppressed exceptions. A cancellation thrown by the check

@@ -60,6 +60,11 @@ import java.util.concurrent.TimeUnit
  *     the SHA-256 of the DER of each certificate its trust manager holds as an anchor, as the JDK read them from the
  *     bundle. A client reports that as the trust of its writes, whatever connection it was given with the engine.
  *
+ * Points 1 to 14 hold for the engine as this factory returns it. Ktor builds the engine's OkHttp clients lazily from
+ * `engine.config`, which is public and mutable: setting `preconfigured`, `webSocketFactory` or adding `config { }`
+ * afterwards changes what the engine verifies and removes the fence of points 12 and 13, and the [EngineTrust] record
+ * then describes the engine as it was built. Never reconfigure an engine of this factory.
+ *
  * A WebSocket upgrade that the server refuses (403 without `create` on `pods/exec`, 404 for a missing pod) fails
  * inside OkHttp, which drops the server's answer. [UpgradeRefusalInterceptor] keeps its start for the client, so the
  * failure carries the server's `Status` as a REST call's does (see `EngineErrors.upgradeRefusal`).

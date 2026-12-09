@@ -1,13 +1,18 @@
 package io.github.johnnycube.kubekmp.transport
 
 import io.github.johnnycube.kubekmp.core.Sha256Fingerprint
+import io.github.johnnycube.kubekmp.crypto.Spki
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.engine.okhttp.OkHttpConfig
 import okhttp3.tls.HeldCertificate
+import java.lang.reflect.InvocationTargetException
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -82,6 +87,55 @@ class EngineTrustTest {
                 assertEquals(listOf(sha256(new.certificate.encoded)), EngineTrust.of(second)?.caCertificatesSha256)
             }
         }
+    }
+
+    @Test
+    fun aBlockTheJdkReadsButSpkiDoesNotIsAnAnchorAndIsRecorded() {
+        // The JDK takes any `BEGIN <label>` block as a certificate; Spki, which an app may hash its confirmed PEM with,
+        // reads `CERTIFICATE` blocks only. The engine trusts both certificates, so it must report both: a record of
+        // the Spki blocks would let a check admit a write while the engine also trusts `new`.
+        val labelled = new.certificatePem().replace(
+            "BEGIN CERTIFICATE",
+            "BEGIN X509 CERTIFICATE",
+        ).replace("END CERTIFICATE", "END X509 CERTIFICATE")
+        val mixed = old.certificatePem() + labelled
+        val jdk = CertificateFactory.getInstance("X.509").generateCertificates(mixed.byteInputStream()).map {
+            sha256((it as X509Certificate).encoded)
+        }
+        val spki = Spki.certificatesFromPem(mixed).map { sha256(it) }
+        assertEquals(listOf(sha256(old.certificate.encoded), sha256(new.certificate.encoded)), jdk)
+        assertEquals(listOf(sha256(old.certificate.encoded)), spki, "the two parsers disagree on this bundle")
+
+        OkHttpEngineFactory().create(spec(TlsConfig(TlsTrust.CustomCa(mixed)))).use { engine ->
+            val recorded = assertNotNull(EngineTrust.of(engine))
+            assertEquals(jdk, recorded.caCertificatesSha256)
+            val issuers = (engine.config as OkHttpConfig).preconfigured!!.x509TrustManager!!.acceptedIssuers
+            assertEquals(jdk.toSet(), issuers.map { sha256(it.encoded) }.toSet(), "what the trust manager holds")
+        }
+    }
+
+    @Test
+    fun aRecordCannotBeChangedThroughItsList() {
+        OkHttpEngineFactory().create(spec(TlsConfig(TlsTrust.CustomCa(bundle)))).use { engine ->
+            val anchors = assertNotNull(EngineTrust.of(engine)).caCertificatesSha256
+            val before = anchors.toList()
+            assertFailsWith<ClassCastException> {
+                @Suppress("UNCHECKED_CAST")
+                (anchors as MutableList<String>)[0] = "00".repeat(32)
+            }
+            val list = java.util.List::class.java
+            assertRefused { list.getMethod("set", Int::class.javaPrimitiveType, Any::class.java).invoke(anchors, 0, "00".repeat(32)) }
+            assertRefused { list.getMethod("add", Any::class.java).invoke(anchors, "00".repeat(32)) }
+            assertRefused { list.getMethod("clear").invoke(anchors) }
+            val iterator = anchors.iterator().also { it.next() }
+            assertRefused { java.util.Iterator::class.java.getMethod("remove").invoke(iterator) }
+            assertEquals(before, EngineTrust.of(engine)?.caCertificatesSha256)
+        }
+    }
+
+    private fun assertRefused(mutation: () -> Unit) {
+        val thrown = assertFailsWith<InvocationTargetException> { mutation() }
+        assertIs<UnsupportedOperationException>(thrown.cause)
     }
 
     private fun sha256(der: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(der).joinToString("") { "%02x".format(it) }

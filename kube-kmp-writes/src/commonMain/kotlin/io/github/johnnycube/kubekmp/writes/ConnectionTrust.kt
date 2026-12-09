@@ -34,11 +34,13 @@ public enum class TrustKind {
  * [TrustKind.INSECURE_SKIP_VERIFY] and [TrustKind.PLAIN_HTTP] are kube-kmp's only, and talos-kmp has no
  * [pinnedCaSpkiSha256].
  *
- * What is hashed. [caCertificatesSha256] has the SHA-256 of the DER encoding of each certificate of a custom CA
- * bundle, one per `CERTIFICATE` block, in the bundle's order, as lowercase hex without separators: the value
- * `openssl x509 -noout -fingerprint -sha256` prints for that certificate, without its colons. The PEM text itself is
- * not hashed, so line breaks, comments and other blocks around the certificates do not change it. Every certificate of
- * the bundle is a trust anchor, so a check that binds to a confirmed CA compares the whole list, not its first entry.
+ * What is hashed. [caCertificatesSha256] has the SHA-256 of the DER encoding of each certificate the engine took as a
+ * trust anchor from a custom CA bundle, in the bundle's order, as lowercase hex without separators: the value
+ * `openssl x509 -noout -fingerprint -sha256` prints for that certificate, without its colons. On iOS that is one per
+ * `CERTIFICATE` block; on the JVM every certificate the JDK reads from the bundle, which also takes blocks with other
+ * labels (`X509 CERTIFICATE`, `TRUSTED CERTIFICATE`, `PKCS7`). The PEM text itself is not hashed, so line breaks and
+ * comments do not change it. Every certificate listed is a trust anchor, so a check that binds to a confirmed CA
+ * compares the whole list, not its first entry.
  *
  * [pinnedCaSpkiSha256] has the CA pins of a pinned trust (`TlsTrust.Pinned`): SHA-256 of a CA certificate's
  * SubjectPublicKeyInfo, lowercase hex. The verified chain must also contain a CA with one of them. [kind] is then the

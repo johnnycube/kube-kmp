@@ -28,7 +28,9 @@ import kotlin.concurrent.atomics.update
  * the fence holds against what code outside the reviewed lines of the client does, not against those lines, and the
  * client's source rules keep the OIDC mark out of the client.
  *
- * The OkHttp engines of [OkHttpEngineFactory] are covered (on the JVM and Android). Darwin, the CIO engine of plain
+ * The OkHttp engines of [OkHttpEngineFactory] are covered (on the JVM and Android), as the factory returns them: code
+ * that changes such an engine's Ktor configuration afterwards (`preconfigured`, `config { }`) can build its clients
+ * without the interceptor, and then nothing is fenced. Darwin, the CIO engine of plain
  * http clusters and any engine built elsewhere are not: there the check before the engine is the last word on a write,
  * the client's source rules and its tests the only fence against a write outside the writer, and none of these
  * headers may be sent through them.

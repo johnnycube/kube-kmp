@@ -11,6 +11,14 @@ import kotlin.concurrent.atomics.update
  * write (`OutgoingWrite.trust`) instead of working it out from the connection it was given with the engine, so a client
  * paired with an engine built for other TLS settings reports the engine's. [of] is null for an engine none of kube-kmp's
  * factories built: its TLS setup is its builder's, and kube-kmp does not know it.
+ *
+ * A snapshot of what the factory built, not a live view. A Ktor engine's configuration is public and mutable
+ * (`engine.config`), and Ktor builds its OkHttp clients from it lazily, at the first request of each timeout setting:
+ * code that changes it after the factory returned (`OkHttpConfig.preconfigured`, `config { }` with another socket
+ * factory, trust manager or hostname verifier, `webSocketFactory`) makes the engine verify something else, and drops
+ * the fence of [SendGates] with the interceptor, while this record still names what the factory built. kube-kmp does
+ * not detect it: `config { }` is kept in an internal field of Ktor, so no check of the engine could see every change.
+ * Never reconfigure an engine of kube-kmp's factories; build another one.
  */
 @InternalKubeKmpApi
 public class EngineTrust internal constructor(
@@ -25,9 +33,20 @@ public class EngineTrust internal constructor(
 ) {
     /**
      * For a custom CA bundle, pinned or not, the SHA-256 of the DER of each certificate the engine took as a trust
-     * anchor, in the bundle's order, lowercase hex; empty for any other trust.
+     * anchor, in the bundle's order, lowercase hex; empty for any other trust. Read-only, also through a cast to a
+     * mutable list or the `java.util.List` methods.
      */
-    public val caCertificatesSha256: List<String> = caCertificatesSha256.toList()
+    public val caCertificatesSha256: List<String> = ReadOnlyList(caCertificatesSha256)
+
+    // Read-only on every platform: kotlin.collections.AbstractList has no mutators and the array behind it is private,
+    // as in ConnectionTrust. The record is shared by every client of the engine, so none may change it for the others.
+    private class ReadOnlyList(items: List<String>) : AbstractList<String>() {
+        private val items: Array<String> = items.toTypedArray()
+
+        override val size: Int get() = items.size
+
+        override fun get(index: Int): String = items[index]
+    }
 
     @InternalKubeKmpApi
     public companion object {
