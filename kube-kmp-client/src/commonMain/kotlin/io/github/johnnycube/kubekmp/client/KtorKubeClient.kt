@@ -31,6 +31,7 @@ import io.github.johnnycube.kubekmp.transport.HttpMethod
 import io.github.johnnycube.kubekmp.transport.RetryDecision
 import io.github.johnnycube.kubekmp.transport.SendGates
 import io.github.johnnycube.kubekmp.transport.TlsTrust
+import io.github.johnnycube.kubekmp.writes.KubeWriteApi
 import io.github.johnnycube.kubekmp.writes.KubeWriter
 import io.github.johnnycube.kubekmp.writes.OutgoingWrite
 import io.github.johnnycube.kubekmp.writes.SendCheck
@@ -240,6 +241,7 @@ public class KtorKubeClient(
     override fun toString(): String = "KtorKubeClient($endpoint)"
 
     /** The writer of `writer(check)`: this client, asking [check] before every attempt. */
+    @OptIn(KubeWriteApi::class)
     internal fun newWriter(check: SendCheck): KubeWriter = Writer(check)
 
     /**
@@ -247,6 +249,7 @@ public class KtorKubeClient(
      * executor, retry policy, timeouts and limits as every read. Each request is built before any I/O, as before, and
      * each attempt asks [check] (see [askCheck]). Private: no public class of the client has a writes supertype.
      */
+    @OptIn(KubeWriteApi::class)
     private inner class Writer(private val check: SendCheck) : KubeWriter {
         override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject {
             val spec = KubeRequests.create(target, obj, options, config.defaultFieldManager)

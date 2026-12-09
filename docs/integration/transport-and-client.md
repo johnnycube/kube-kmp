@@ -79,7 +79,7 @@ suspend fun KubeClient.listAll(target: CollectionRef, options: ListOptions = Lis
     suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R
     suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R
 }
-suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
+@KubeWriteApi suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
 ```
 
 Per-verb options:
@@ -392,7 +392,7 @@ val KubeException.execFailureReason: ExecFailureReason?
 suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R
 // kube-kmp-client
 class ExecResult(val exit: ExecExit, val stdout: ByteArray, val stderr: ByteArray, val truncated: Boolean)
-suspend fun KubeWriter.execAndCollect(pod: ObjectRef, options: ExecOptions, input: ByteArray? = null, maxOutputBytes: Int = 1 MiB): ExecResult
+@KubeWriteApi suspend fun KubeWriter.execAndCollect(pod: ObjectRef, options: ExecOptions, input: ByteArray? = null, maxOutputBytes: Int = 1 MiB): ExecResult
 
 // port-forward, kube-kmp-stream
 data class PortForwardOptions(val port: Int, val maxBufferedBytes: Int = 4 MiB) // one port per connection
@@ -415,7 +415,7 @@ data class LocalPortForwardOptions(
 )
 interface LocalPortForward { val pod; val podPort; val address; val localPort; val state: StateFlow<LocalPortForwardState> }
 data class LocalPortForwardState(val activeConnections: Int, val acceptedConnections: Long, val failedConnections: Long, val lastFailure: KubeException?)
-suspend fun <R> KubeWriter.forwardLocalPort(pod: ObjectRef, options: LocalPortForwardOptions, block: suspend (LocalPortForward) -> R): R // JVM, Android; asks the check per connection
+@KubeWriteApi suspend fun <R> KubeWriter.forwardLocalPort(pod: ObjectRef, options: LocalPortForwardOptions, block: suspend (LocalPortForward) -> R): R // JVM, Android; asks the check per connection
 class LocalBindException(val address: LoopbackAddress, val port: Int, detail: String)
 
 // transport additions
@@ -935,7 +935,11 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   pool, credential source with its refresh and its one retry after a 401, retry policy, timeouts and limits.
   `writer` takes nothing but the check. Closing the client ends its writers.
 - kube-kmp-client depends on kube-kmp-writes with `implementation`: a module that does not declare kube-kmp-writes
-  itself cannot name `KubeWriter` and so cannot write. The marker `KubeWriteApi` makes every use an explicit opt-in.
+  itself cannot name `KubeWriter` and so cannot write. The marker `KubeWriteApi` makes every use an explicit opt-in:
+  `writer`, the provider's `writer`, `KubeWriter` and the writer's extensions (`serverSideApply`, `execAndCollect`,
+  `forwardLocalPort`) carry it. The client itself opts in only on the two declarations of `KtorKubeClient` that
+  build its writer, so a new file of the client that writes does not compile without an opt-in of its own, and
+  `ClientWritesApiTest` refuses that opt-in.
 - The check (`SendCheck.allows(OutgoingWrite)`) is asked once per attempt: after its credentials were resolved and
   after every wait of the client (a `Retry-After`, the refresh after a 401, a slow credential source), right before
   the request is handed to the engine, and before every WebSocket upgrade of an exec or port-forward, so before each
@@ -964,7 +968,7 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
 sealed interface Patch { Json(body); Merge(body); StrategicMerge(body); Apply(body, fieldManager, force = false) } // toString hides body
 fun Patch.Apply.Companion.of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Patch.Apply
 data class ApplyOptions(fieldManager: String, force: Boolean = false, dryRun: Boolean = false, fieldValidation: FieldValidation? = null)
-suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
+@KubeWriteApi suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
 sealed interface DeleteResult { Deleted(status); Object(obj) { val stillExists: Boolean } }
 sealed interface DeleteCollectionResult { Objects(items, resourceVersion); Unlisted(status) }
 

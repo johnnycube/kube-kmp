@@ -8,6 +8,7 @@ import io.github.johnnycube.kubekmp.stream.PortForwardConnection
 import io.github.johnnycube.kubekmp.stream.PortForwardFailureReason
 import io.github.johnnycube.kubekmp.stream.PortForwardOptions
 import io.github.johnnycube.kubekmp.stream.portForwardFailureReason
+import io.github.johnnycube.kubekmp.writes.KubeWriteApi
 import io.github.johnnycube.kubekmp.writes.KubeWriter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -173,6 +174,7 @@ public interface LocalSocket {
  * listener in memory.
  */
 @InternalKubeKmpApi
+@KubeWriteApi
 public suspend fun <R> KubeWriter.forwardLocalPort(
     listener: LoopbackListener,
     pod: ObjectRef,
@@ -181,6 +183,7 @@ public suspend fun <R> KubeWriter.forwardLocalPort(
 ): R = LocalPortForwards.run(this, pod, options, listener, block)
 
 /** The forwarding of [forwardLocalPort], common to every platform. */
+@KubeWriteApi
 internal object LocalPortForwards {
     suspend fun <R> run(
         writer: KubeWriter,

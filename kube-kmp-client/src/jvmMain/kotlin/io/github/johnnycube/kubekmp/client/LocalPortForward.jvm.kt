@@ -4,6 +4,7 @@ import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.stream.PortForwardFailureReason
+import io.github.johnnycube.kubekmp.writes.KubeWriteApi
 import io.github.johnnycube.kubekmp.writes.KubeWriter
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * against its limit of 64 threads, so a forward neither waits for other blocking work of the app nor makes it wait.
  * The WebSockets themselves block no thread of the forward.
  */
+@KubeWriteApi
 public suspend fun <R> KubeWriter.forwardLocalPort(
     pod: ObjectRef,
     options: LocalPortForwardOptions,

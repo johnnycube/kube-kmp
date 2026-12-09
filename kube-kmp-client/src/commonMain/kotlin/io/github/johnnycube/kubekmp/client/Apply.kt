@@ -3,6 +3,7 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.ObjectRef
+import io.github.johnnycube.kubekmp.writes.KubeWriteApi
 import io.github.johnnycube.kubekmp.writes.KubeWriter
 
 /**
@@ -34,6 +35,7 @@ import io.github.johnnycube.kubekmp.writes.KubeWriter
  *   the changes of others ([KubeException.Api.isStaleConflict]: read again, edit again). The manager takes only
  *   the fields it changed.
  */
+@KubeWriteApi
 public suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject = patch(
     target,
     Patch.Apply.of(configuration, options.fieldManager, options.force),

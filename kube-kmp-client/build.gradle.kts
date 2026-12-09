@@ -17,8 +17,12 @@ kotlin {
     iosSimulatorArm64()
 
     sourceSets {
-        // The client implements the writer and hands it out; its own code and tests opt in to the marker here, once.
-        all { languageSettings.optIn("io.github.johnnycube.kubekmp.writes.KubeWriteApi") }
+        // The main code opts in to KubeWriteApi declaration by declaration, only where KtorKubeClient builds its writer;
+        // the writer's entries carry the marker themselves. A new file that writes does not compile without an opt-in
+        // of its own, which ClientWritesApiTest refuses. The tests write freely.
+        matching { it.name.endsWith("Test") }.configureEach {
+            languageSettings.optIn("io.github.johnnycube.kubekmp.writes.KubeWriteApi")
+        }
         commonMain.dependencies {
             api(project(":kube-kmp-core"))
             api(project(":kube-kmp-transport"))

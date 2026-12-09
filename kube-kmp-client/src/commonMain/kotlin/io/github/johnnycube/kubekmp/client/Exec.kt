@@ -9,6 +9,7 @@ import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.stream.ExecOutput
 import io.github.johnnycube.kubekmp.stream.ExecSession
 import io.github.johnnycube.kubekmp.stream.execFailureReason
+import io.github.johnnycube.kubekmp.writes.KubeWriteApi
 import io.github.johnnycube.kubekmp.writes.KubeWriter
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -44,6 +45,7 @@ public class ExecResult(
  * Output past [maxOutputBytes] (stdout and stderr together) is read and dropped, and the result says so. Throws what
  * [KubeWriter.exec] and [ExecSession.awaitExit] throw; [execFailureReason] names the known cases.
  */
+@KubeWriteApi
 public suspend fun KubeWriter.execAndCollect(
     pod: ObjectRef,
     options: ExecOptions,
