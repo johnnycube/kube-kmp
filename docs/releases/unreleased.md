@@ -2,6 +2,12 @@
   Draft for the next release. Rename to v<version>.md when the release is cut.
 -->
 
+## Changed
+
+- **A close by the owner while the loopback receiver waits now fails the wait with `IllegalStateException`.** As
+  `AppLinkRedirects` does, `LoopbackRedirectReceiver.awaitCallback` ends with `IllegalStateException("The redirect
+  receiver was closed")`, no longer with an internal `IOException`. The `RedirectReceiver` contract now says so.
+
 ## Fixed
 
 - **A write is no longer sent twice when its connection breaks.** The OkHttp engines kept OkHttp's

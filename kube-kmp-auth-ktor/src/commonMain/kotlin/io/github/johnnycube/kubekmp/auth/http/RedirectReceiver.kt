@@ -24,6 +24,7 @@ import kotlin.time.Duration
  * - `validate` may be called on the thread that hands the callback in (the app's main thread for an app link). It
  *   is `PendingAuthorization.validateCallback`: quick, non-blocking and safe to call from any thread.
  * - [awaitCallback] throws [RedirectTimeoutException] after the receiver's timeout and honours cancellation.
+ * - [awaitCallback] fails with [IllegalStateException] when the owner's [close] ends the wait, on every receiver.
  * - [close] releases everything and is idempotent. [awaitCallback] closes the receiver when it returns or fails.
  */
 public interface RedirectReceiver : AutoCloseable {

@@ -5,14 +5,17 @@ import io.github.johnnycube.kubekmp.auth.oidc.CallbackResult
 import io.github.johnnycube.kubekmp.auth.oidc.PendingAuthorization
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.crypto.PlatformCrypto
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -26,6 +29,7 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import kotlin.test.Test
@@ -349,8 +353,9 @@ class LoopbackRedirectReceiverTest {
     fun aClientThatDripsBytesIsCutOffAtTheReadTimeoutInTotal(): Unit = runBlocking {
         val receiver = receiver()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var waiting: Job? = null
         try {
-            scope.launch { receiver.awaitCallback { error("never called") } }
+            waiting = scope.launch { receiver.awaitCallback { error("never called") } }
             val elapsedMillis = withTimeout(LoopbackRedirectReceiver.READ_TIMEOUT + 8.seconds) {
                 withContext(Dispatchers.IO) {
                     Socket(loopback, receiver.port).use { client ->
@@ -382,8 +387,60 @@ class LoopbackRedirectReceiverTest {
             val limit = LoopbackRedirectReceiver.READ_TIMEOUT.inWholeMilliseconds
             assertTrue(elapsedMillis in (limit - 500)..(limit + 3000), "cut off after $elapsedMillis ms, expected about $limit")
         } finally {
+            // Cancel and wait before closing: closing first would end the wait with the "closed" failure in a coroutine
+            // nobody observes, and that leaked into whichever test ran next (kotlinx-coroutines-test reports it there).
+            waiting?.cancelAndJoin()
             receiver.close()
             scope.cancel()
         }
+    }
+
+    @Test
+    fun closingTheReceiverWhileWaitingFailsTheWaitWithIllegalState(): Unit = runBlocking {
+        val receiver = receiver()
+        val wait = async(Dispatchers.IO) {
+            runCatching { receiver.awaitCallback { error("never called") } }
+        }
+        // Whether close() lands before or after accept() blocks, the wait must end the same way.
+        receiver.close()
+        val failure = withTimeout(10.seconds) { wait.await() }.exceptionOrNull()
+        assertIs<IllegalStateException>(failure)
+    }
+
+    /** A wait that has answered one refused request, so it is past its first accept() and back in the loop. */
+    private suspend fun CoroutineScope.startedWait(receiver: LoopbackRedirectReceiver): Job {
+        val waiting = launch { receiver.awaitCallback { error("never called") } }
+        assertTrue(send(receiver.port, "BAD\r\n\r\n").startsWith("HTTP/1.1 400"))
+        return waiting
+    }
+
+    @Test
+    fun aCancelledWaitLeavesNothingUncaught(): Unit = runBlocking {
+        val receiver = receiver()
+        val uncaught = CopyOnWriteArrayList<Throwable>()
+        val handler = CoroutineExceptionHandler { _, e -> uncaught += e }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + handler)
+        val waiting = scope.startedWait(receiver)
+        // Cancel first, then close: the order that keeps the wait's end a cancellation.
+        waiting.cancelAndJoin()
+        receiver.close()
+        scope.cancel()
+        assertTrue(uncaught.isEmpty(), "uncaught: $uncaught")
+    }
+
+    @Test
+    fun aCloseBeforeTheCancelReachesTheOwnerOfTheWaitAsIllegalStateOnly(): Unit = runBlocking {
+        val receiver = receiver()
+        val uncaught = CopyOnWriteArrayList<Throwable>()
+        val handler = CoroutineExceptionHandler { _, e -> uncaught += e }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + handler)
+        val waiting = scope.startedWait(receiver)
+        // The order that leaked (close, then cancel). The wait is still active when accept() fails, so the owner of
+        // the wait gets the documented failure and never the internal IOException.
+        receiver.close()
+        waiting.join()
+        scope.cancel()
+        assertEquals(1, uncaught.size, "uncaught: $uncaught")
+        assertIs<IllegalStateException>(uncaught.single())
     }
 }

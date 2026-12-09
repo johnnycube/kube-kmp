@@ -72,6 +72,8 @@ public sealed interface LoopbackPort {
  *   before the code is used), answers with a static page that reflects nothing of the request, and closes.
  *   Other requests (another path or method, a foreign `Host`, malformed HTTP) get a static error and do not
  *   count; after the callback nothing more is accepted.
+ * - [awaitCallback] fails with [IllegalStateException] when [close] ends the wait, as `AppLinkRedirects` does. It is
+ *   the failure goes to the caller of [awaitCallback] only, never to a thread's uncaught handler.
  * - Request heads are limited to [MAX_HEAD_BYTES] and must arrive within [READ_TIMEOUT] in total; the whole wait ends
  *   after the receiver's timeout (5 minutes by default) with [RedirectTimeoutException]. Cancellation and the timeout close the
  *   listener and the connection being served at once, on the cancelling thread. Sockets are closed in `finally` (requirement 24).
@@ -103,8 +105,12 @@ public class LoopbackRedirectReceiver private constructor(
                     val closer = currentCoroutineContext().job.invokeOnCompletion(onCancelling = true) { close() }
                     try {
                         runInterruptible(Dispatchers.IO) { serve(validate) }
-                    } catch (e: IOException) {
+                    } catch (e: ListenerClosedException) {
                         // Closed because of the timeout or cancellation: report that, not the socket error.
+                        currentCoroutineContext().ensureActive()
+                        // Closed by its owner while waiting: the same failure as AppLinkRedirects, not a socket error.
+                        throw IllegalStateException("The redirect receiver was closed", e)
+                    } catch (e: IOException) {
                         currentCoroutineContext().ensureActive()
                         throw e
                     } finally {
@@ -133,6 +139,9 @@ public class LoopbackRedirectReceiver private constructor(
         }
     }
 
+    /** [close] ended the wait; internal, never reaches the caller of [awaitCallback]. */
+    private class ListenerClosedException(cause: Throwable?) : IOException("The redirect listener was closed", cause)
+
     override fun toString(): String = "LoopbackRedirectReceiver($redirectUri)"
 
     /** Accepts connections until the callback arrived. Runs on an IO thread. */
@@ -141,13 +150,14 @@ public class LoopbackRedirectReceiver private constructor(
             val socket = try {
                 server.accept()
             } catch (e: SocketException) {
-                // The socket was closed by cancellation or timeout; the coroutine machinery reports which.
-                throw IOException("The redirect listener was closed", e)
+                // The socket was closed by cancellation, timeout or the owner; awaitCallback reports which.
+                if (closed.get()) throw ListenerClosedException(e)
+                throw e
             }
             accepted.set(socket)
             socket.use { connection ->
                 // close() may have run between accept() and the set above and not seen this socket.
-                if (closed.get()) throw IOException("The redirect listener was closed")
+                if (closed.get()) throw ListenerClosedException(null)
                 handle(connection, validate)?.let { return it }
             }
         }
