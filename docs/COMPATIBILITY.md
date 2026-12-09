@@ -1,6 +1,6 @@
 # Compatibility
 
-Which kube-kmp version can talk to which Kubernetes version. As of 7 December 2026.
+Which kube-kmp version can talk to which Kubernetes version. As of 9 December 2026.
 
 A cell has one of three states:
 
@@ -25,7 +25,7 @@ the tested window, and nothing is promised for them. Below the floor the state i
 | 0.1.3 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
 | 0.1.4 | best effort (expected down to the floor below) | expected (4) | expected (4) | expected (4) | expected (3, 4) |
 | 0.2.0 | best effort (expected down to the floor below) | expected (6) | expected (6) | expected (6) | expected (3, 5, 6) |
-| next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected (3, 5, 7) |
+| next (`main`) | best effort (expected down to the floor below) | expected (8) | expected | expected | expected (3, 5, 7, 8) |
 
 No cell is "tested": no results of a live run have been committed so far.
 
@@ -76,6 +76,19 @@ repository); the workflow warns when a newer one appears.
    1000 as a lost connection, the listener's own threads, `open()` for Android 30) ran against local test servers
    only, not against a cluster yet. The first two apply to exec too (the same WebSocket), and `LiveExecTest` has not
    run with them either.
+8. The live suite of the workflow (`LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest`,
+   `LiveInformerTest`, `LiveWriteContractTest`) was run by hand on 9 December 2026 on the library code of commit
+   dd05eb7, against k3d clusters, each run recorded with `compatibility/results.py record`:
+   - 1.34: server `v1.34.11+k3s1`, image `rancher/k3s:v1.34.11-k3s1`, a throwaway cluster;
+   - 1.37: server `v1.37.3+k3s1`, image `rancher/k3s:v1.37.3-k3s1`, the throwaway cluster `k3d-test`.
+
+   53 of 53 passed per minor, run by hand on k3s, not kind; 1.35 and 1.36 were not run. It is the first run of
+   `LiveInformerTest` against a cluster, and the first of `LiveExecTest` and `LivePortForwardTest` with the changes
+   that footnote 7 names. The run before it, on d5617bd against `k3d-test`, failed 4 of 53: two tests that held
+   only on a fresh cluster (the informer's comparison did not allow for `kube-root-ca.crt`, and the sample pods had
+   restarted with their node; 60d026e), the end of a WatchList in Table form, which the informer never saw
+   (b61adbb), and an exec after a refused one, which went out on a connection the server had closed (dd05eb7). The
+   result files are not committed, so the cells say "expected", see "Plan", part 2.
 
 `ci.yml` sets neither `KUBEKMP_IT_KUBECONFIG` nor `KUBEKMP_IT_DEX_ISSUER`, so the build skips the live tests. The
 workflow `compatibility.yml` runs them against every supported minor, see "The test matrix".
@@ -165,6 +178,10 @@ KUBEKMP_IT_KUBECONFIG=/tmp/matrix-1-37.yaml ./gradlew --no-build-cache \
 kind delete cluster --name matrix-1-37
 ```
 
+With k3d, `k3d kubeconfig write` puts `https://0.0.0.0:<port>` in the `server` field. Change it to
+`https://127.0.0.1:<port>` before you set `KUBEKMP_IT_KUBECONFIG`, or `LiveInformerTest`'s `KillingProxy` rejects the
+file as "not a loopback server".
+
 ## What decides compatibility
 
 The server features the library uses, and since when Kubernetes has them. "Since" is the release in which the
@@ -191,7 +208,7 @@ feature is on by default.
 | Exec over WebSocket, `v5.channel.k8s.io` | `KubeClient.exec` offers `v5.channel.k8s.io` and `v4.channel.k8s.io` and takes what the server picks; attach is not built yet | Answered by default from 1.30 (?); kubectl uses it by default since 1.31 | `v4.channel.k8s.io`, without the half-close of input (`closeStdin` answers false) |
 | `get` and `create` on `pods/exec` for a WebSocket exec | The RBAC a user needs; a 403 is `ExecFailureReason.FORBIDDEN` | `get` alone before 1.35; from 1.35 `get` and `create` (`AuthorizePodWebsocketUpgradeCreatePermission`, beta and on by default). Measured with curl on k3s 1.34.11 (`get` alone works, `create` alone is 403 "cannot get") and 1.37 (both needed) | A role with `get` only fails with 403 from 1.35 |
 | Port-forward over WebSocket, `v4.channel.k8s.io` | `KubeClient.portForward` and `forwardLocalPort` offer `v4.channel.k8s.io` alone, one WebSocket per connection. The API server passes that subprotocol through to the kubelet, which speaks port-forward over it (port frames first, a data and an error channel per port) | The kubelet's WebSocket port-forward is old (it predates the window by years (?)); measured on k3s 1.37.3. From 1.30 (`PortForwardWebsockets`, on by default from 1.31) the API server also accepts `SPDY/3.1+portforward.k8s.io`, SPDY tunnelled in WebSocket messages, which kubectl uses; it still passes every other subprotocol to the kubelet | No fallback. A server or proxy that refuses it fails with `PROTOCOL_NOT_SUPPORTED` |
-| `get` and `create` on `pods/portforward` for a WebSocket port-forward | The RBAC a user needs; a 403 is `PortForwardFailureReason.FORBIDDEN` | As for exec: `get` alone before 1.35 (?), `get` and `create` from 1.35 (`AuthorizePodWebsocketUpgradeCreatePermission`). Measured on k3s 1.37.3: `get` alone is 403 `pods "p" is forbidden: `, `create` alone 403 "cannot get", both work. Not measured on 1.34 yet | A role with `create` only, which was enough for kubectl's SPDY port-forward, fails with 403 |
+| `get` and `create` on `pods/portforward` for a WebSocket port-forward | The RBAC a user needs; a 403 is `PortForwardFailureReason.FORBIDDEN` | As for exec: `get` alone before 1.35, `get` and `create` from 1.35 (`AuthorizePodWebsocketUpgradeCreatePermission`). Measured on k3s 1.37.3: `get` alone is 403 `pods "p" is forbidden: `, `create` alone 403 "cannot get", both work. On k3s 1.34.11 (`LivePortForwardTest`, 9 December 2026): `get` alone works, `create` alone is 403 | A role with `create` only, which was enough for kubectl's SPDY port-forward, fails with 403 |
 
 **The floor.** Nothing the released versions call is newer than Kubernetes 1.28 without a fallback: the newest such
 feature is `SelfSubjectReview`, which pock8s uses through the library. The library's own calls reach further back,

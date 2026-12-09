@@ -27,8 +27,8 @@ import kotlin.time.Duration.Companion.seconds
 @InternalKubeKmpApi
 public object PortForwardSessions {
     /**
-     * The one subprotocol of port-forward over WebSocket: the API server passes it to the kubelet. Measured on 1.37;
-     * expected from 1.34 on, not measured there (?).
+     * The one subprotocol of port-forward over WebSocket: the API server passes it to the kubelet. Measured on 1.37
+     * and on k3s 1.34.11; expected on 1.35 and 1.36.
      */
     public const val SUBPROTOCOL: String = "v4.channel.k8s.io"
 

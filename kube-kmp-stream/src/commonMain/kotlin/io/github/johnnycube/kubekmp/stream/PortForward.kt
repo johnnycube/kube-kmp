@@ -91,8 +91,8 @@ public enum class PortForwardFailureReason {
     /**
      * 403: the caller may not open `pods/portforward` of this pod. A WebSocket port-forward is a GET, which the API
      * server authorizes as `get` on `pods/portforward`, and from Kubernetes 1.35 also as `create`
-     * (`AuthorizePodWebsocketUpgradeCreatePermission`): measured on 1.37; `get` alone before 1.35 is expected, not
-     * measured (?), see `docs/COMPATIBILITY.md`.
+     * (`AuthorizePodWebsocketUpgradeCreatePermission`): measured on 1.37; `get` alone works on k3s 1.34.11, see
+     * `docs/COMPATIBILITY.md`.
      */
     FORBIDDEN,
 
