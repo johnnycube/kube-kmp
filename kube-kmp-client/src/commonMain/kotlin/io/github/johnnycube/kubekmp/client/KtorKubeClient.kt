@@ -44,6 +44,7 @@ import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
@@ -163,6 +164,16 @@ public class KtorKubeClient(
             channels {
                 outgoing = bounded(KtorFrameSocket.OUTGOING_FRAMES)
             }
+        }
+        // On an engine that fences, every request of this client is marked: it leaves only as a read, or through the
+        // writer with a gate (SendGates). Installed on the client, so no request of it goes without.
+        if (asksWhereItLeaves) {
+            val mark = SendGates.apiMark(endpoint.basePath)
+            install(
+                createClientPlugin("KubeKmpApiMark") {
+                    onRequest { request, _ -> request.headers[SendGates.API_HEADER] = mark }
+                },
+            )
         }
     }
 
@@ -421,9 +432,16 @@ public class KtorKubeClient(
         }
     }
 
-    /** The headers of a request as sent, for the listener: without the gate's, which never leaves the engine. */
+    /** The headers of a request as sent, for the listener: without the gate's and the mark, which never leave the engine. */
     private fun sent(entries: Set<Map.Entry<String, List<String>>>): List<Pair<String, String>> =
-        entries.filterNot { it.key.equals(SendGates.HEADER, ignoreCase = true) }.flatMap { (name, values) -> values.map { name to it } }
+        entries.filterNot {
+            it.key.equals(SendGates.HEADER, ignoreCase = true) || it.key.equals(SendGates.API_HEADER, ignoreCase = true)
+        }.flatMap { (name, values) ->
+            values.map {
+                name to
+                    it
+            }
+        }
 
     private fun notSent(reason: NotSentReason, attempt: Int, cause: Throwable?, earlier: List<KubeException>): KubeException.NotSent =
         KubeException.NotSent(reason, attempt, cause).apply { earlier.forEach(::addSuppressed) }

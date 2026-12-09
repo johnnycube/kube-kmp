@@ -15,14 +15,53 @@ import kotlin.concurrent.atomics.update
  * the gate when the request leaves its queue, fails the request without sending anything when the gate says no, and
  * removes the header in either case, so it never reaches the server.
  *
- * The OkHttp engines of [OkHttpEngineFactory] are covered (on the JVM and Android); Darwin and the CIO engine of plain
- * http clusters are not, and the header must never be sent through them.
+ * A covered engine is also a fence at run time. The client marks every request it sends with [API_HEADER]; the
+ * engine lets a marked request leave only when it is a read ([isRead]: a GET without `Upgrade`, or a POST of one of
+ * the three self-subject reviews) or when it carries a gate that says yes, and only the writer opens gates. Anything
+ * else fails before it leaves, whatever code built it, so a write that dodges the source rules of the client (an
+ * alias of a request type, a method or path built at run time, a branch no test takes) still cannot leave without
+ * the writer. Requests without the mark, such as the OIDC client's on the same engines, pass untouched.
+ *
+ * The OkHttp engines of [OkHttpEngineFactory] are covered (on the JVM and Android). Darwin, the CIO engine of plain
+ * http clusters and any engine built elsewhere are not: there the check before the engine is the last word on a write,
+ * the client's source rules and its tests the only fence against a write outside the writer, and neither header may
+ * be sent through them.
  */
 @InternalKubeKmpApi
 @OptIn(ExperimentalAtomicApi::class)
 public object SendGates {
     /** The request header that carries the id of a gate. Never sent to a server. */
     public const val HEADER: String = "X-Kube-Kmp-Send-Gate"
+
+    /**
+     * The request header that marks a request of a Kubernetes client for the fence, with [apiMark] of the server's base
+     * path as its value. Never sent to a server.
+     */
+    public const val API_HEADER: String = "X-Kube-Kmp-Api"
+
+    /** The value of [API_HEADER] for a server whose paths start with [basePath] (empty, or starting with `/`). */
+    public fun apiMark(basePath: String): String = "base=$basePath"
+
+    /** The paths of the self-subject reviews, after the base path: the only POSTs a read sends. */
+    private val REVIEW_PATHS = setOf(
+        "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews",
+        "/apis/authorization.k8s.io/v1/selfsubjectrulesreviews",
+        "/apis/authentication.k8s.io/v1/selfsubjectreviews",
+    )
+
+    /**
+     * Whether a request marked with [mark] (the value of [API_HEADER]) may leave without a gate: a GET without an
+     * `Upgrade` header, or a POST without query to exactly one of the self-subject review paths of the marked server.
+     */
+    public fun isRead(mark: String, method: String, encodedPath: String, query: String?, upgrade: Boolean): Boolean {
+        if (!mark.startsWith("base=")) return false
+        val base = mark.removePrefix("base=")
+        return when (method) {
+            "GET" -> !upgrade
+            "POST" -> !upgrade && query == null && encodedPath.startsWith(base) && encodedPath.removePrefix(base) in REVIEW_PATHS
+            else -> false
+        }
+    }
 
     private val next = AtomicLong(1)
     private val open = AtomicReference(emptyMap<String, () -> Boolean>())

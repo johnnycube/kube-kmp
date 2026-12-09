@@ -15,6 +15,9 @@
   engines, which queue calls past 256 per host, the check is asked once more where the write leaves the queue, so a
   write never leaves after its check turned false while it waited. A check that throws an `Error` is not a refusal:
   the error propagates, and nothing is sent.
+- **A run-time fence on the OkHttp engines**: a request of a `KtorKubeClient` leaves them only as a read (a GET
+  without `Upgrade`, or a POST of a self-subject review) or through the writer, whatever code built it. Darwin, the
+  CIO engine of plain http clusters and other engines have none.
 - **`KubeClient.review(resource, body)`** with `ReviewResource`: the three self-subject reviews (access, rules, who
   am I) that a read-only client needs, the one POST of a read.
 - **`KubeException.NotSent`** with `NotSentReason`: the caller's check stopped a write, and nothing was sent; the

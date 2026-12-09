@@ -952,6 +952,14 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   behind other calls. Darwin, the CIO engine of plain http clusters and other engines have no such hook. What is left
   after the last asking: the DNS lookup (bounded only by the call's timeout), a connect per resolved address, a new
   connection when the HTTP/2 stream limit is reached, and the TLS handshake.
+- The same interceptor is a fence at run time. `KtorKubeClient` marks every request it sends on an OkHttp engine, and a
+  marked request leaves only as a read (a GET without `Upgrade`, or a POST of one of the three self-subject reviews)
+  or with a gate of the writer that says yes; anything else fails before it leaves, whatever code built it. So a
+  write that dodges the client's source rules (an alias of a request type, a method or path built at run time, a
+  branch no test takes) still cannot leave without the writer and its check. Requests without the mark, such as the
+  OIDC client's on the same engines, pass untouched. Darwin, the CIO engine of plain http clusters and engines built
+  elsewhere have no fence: there the check before the engine, the client's source rules (`ClientWritesApiTest`) and
+  its tests are all there is.
 - False, or a check that throws an `Exception`, ends the call with `KubeException.NotSent` (`REFUSED`, `CHECK_FAILED`, the attempt):
   nothing of that attempt was sent, it is not tried again, and the failures of the attempts before (a 429, a 401, a
   failed connect, none of which applied anything) are its suppressed exceptions. A cancellation thrown by the check
