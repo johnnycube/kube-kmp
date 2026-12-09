@@ -35,14 +35,14 @@ class KtorWritesTest {
         val api = MockApi(this).json(DEPLOYMENT, 201).json(DEPLOYMENT).json(DEPLOYMENT)
         val client = api.client(MockApi.fastConfig().copy(defaultFieldManager = "default-manager"))
         val configuration = KubeObject.parse(DEPLOYMENT)
-        val applied = client.serverSideApply(web, configuration, ApplyOptions("pock8s"))
+        val applied = client.writer().serverSideApply(web, configuration, ApplyOptions("pock8s"))
         assertEquals("web", applied.name)
-        client.serverSideApply(
+        client.writer().serverSideApply(
             web,
             configuration,
             ApplyOptions("pock8s", force = true, dryRun = true, fieldValidation = FieldValidation.STRICT),
         )
-        client.patch(web, Patch.Apply("kind: Deployment\n", "pock8s"), PatchOptions(WriteOptions(dryRun = true)))
+        client.writer().patch(web, Patch.Apply("kind: Deployment\n", "pock8s"), PatchOptions(WriteOptions(dryRun = true)))
         val (plain, forcedDryRun, yaml) = api.seen
         assertEquals("PATCH", plain.method)
         assertEquals("$BASE/apis/apps/v1/namespaces/shop/deployments/web", plain.path)
@@ -59,10 +59,10 @@ class KtorWritesTest {
     fun applyReachesTheStatusAndScaleSubresources() = runTest {
         val api = MockApi(this).json(SCALE).json(DEPLOYMENT)
         val client = api.client()
-        val scale = client.serverSideApply(web.subresource("scale"), KubeObject.parse(SCALE), ApplyOptions("hpa", force = true))
+        val scale = client.writer().serverSideApply(web.subresource("scale"), KubeObject.parse(SCALE), ApplyOptions("hpa", force = true))
         assertEquals("Scale", scale.kind)
         assertEquals(3L, scale.long("spec", "replicas"))
-        client.serverSideApply(web.subresource("status"), KubeObject.parse(DEPLOYMENT), ApplyOptions("status-writer"))
+        client.writer().serverSideApply(web.subresource("status"), KubeObject.parse(DEPLOYMENT), ApplyOptions("status-writer"))
         assertEquals(
             "$BASE/apis/apps/v1/namespaces/shop/deployments/web/scale?fieldManager=hpa&force=true",
             api.seen[0].toString().substringAfter(' '),
@@ -95,9 +95,9 @@ class KtorWritesTest {
         val api = MockApi(this)
         val client = api.client()
         val refused = listOf<suspend () -> Any>(
-            { client.create(deployments.inNamespace("shop"), truncated) },
-            { client.update(web, truncated) },
-            { client.serverSideApply(web, truncated, ApplyOptions("pock8s")) },
+            { client.writer().create(deployments.inNamespace("shop"), truncated) },
+            { client.writer().update(web, truncated) },
+            { client.writer().serverSideApply(web, truncated, ApplyOptions("pock8s")) },
             { Patch.Apply.of(truncated, "pock8s") },
         )
         for (write in refused) {
@@ -172,7 +172,10 @@ class KtorWritesTest {
         """.trimIndent()
         val api = MockApi(this).json(body, 409).json(DEPLOYMENT)
         val client = api.client()
-        val error = assertFailsWith<KubeException.Api> { client.serverSideApply(web, KubeObject.parse(DEPLOYMENT), ApplyOptions("pock8s")) }
+        val error =
+            assertFailsWith<KubeException.Api> {
+                client.writer().serverSideApply(web, KubeObject.parse(DEPLOYMENT), ApplyOptions("pock8s"))
+            }
         assertTrue(error.isFieldManagerConflict)
         assertTrue(error.isConflict)
         assertEquals(
@@ -194,7 +197,7 @@ class KtorWritesTest {
         )
         assertEquals(1, api.seen.size)
         // The way out the conflict view offers: the same configuration with force.
-        client.serverSideApply(web, KubeObject.parse(DEPLOYMENT), ApplyOptions("pock8s", force = true))
+        client.writer().serverSideApply(web, KubeObject.parse(DEPLOYMENT), ApplyOptions("pock8s", force = true))
         assertEquals("fieldManager=pock8s&force=true", api.seen[1].query)
     }
 
@@ -208,7 +211,7 @@ class KtorWritesTest {
         """.trimIndent()
         val api = MockApi(this).json(body, 422)
         val error = assertFailsWith<KubeException.Api> {
-            api.client().serverSideApply(web, KubeObject.parse(DEPLOYMENT), ApplyOptions("pock8s", dryRun = true))
+            api.client().writer().serverSideApply(web, KubeObject.parse(DEPLOYMENT), ApplyOptions("pock8s", dryRun = true))
         }
         assertTrue(error.isInvalid)
         assertFalse(error.isApplySchemaError)
@@ -226,12 +229,17 @@ class KtorWritesTest {
             .json("""{"kind":"Status","status":"Failure","message":"etcdserver: request timed out","code":500}""", 500)
         val client = api.client()
         val schema =
-            assertFailsWith<KubeException.Api> { client.serverSideApply(web, KubeObject.parse(DEPLOYMENT), ApplyOptions("pock8s")) }
+            assertFailsWith<KubeException.Api> {
+                client.writer().serverSideApply(web, KubeObject.parse(DEPLOYMENT), ApplyOptions("pock8s"))
+            }
         assertTrue(schema.isApplySchemaError)
         assertEquals(500, schema.code)
         assertNull(schema.status.reason)
         assertEquals(message, schema.status.message)
-        val other = assertFailsWith<KubeException.Api> { client.serverSideApply(web, KubeObject.parse(DEPLOYMENT), ApplyOptions("pock8s")) }
+        val other =
+            assertFailsWith<KubeException.Api> {
+                client.writer().serverSideApply(web, KubeObject.parse(DEPLOYMENT), ApplyOptions("pock8s"))
+            }
         assertFalse(other.isApplySchemaError)
         // A PATCH is never repeated after the server answered: one request per call.
         assertEquals(2, api.seen.size)
@@ -245,7 +253,7 @@ class KtorWritesTest {
              "details":{"name":"web","group":"apps","kind":"deployments"}}
         """.trimIndent()
         val api = MockApi(this).json(body, 409)
-        val error = assertFailsWith<KubeException.Api> { api.client().update(web, KubeObject.parse(DEPLOYMENT)) }
+        val error = assertFailsWith<KubeException.Api> { api.client().writer().update(web, KubeObject.parse(DEPLOYMENT)) }
         assertTrue(error.isConflict)
         assertFalse(error.isFieldManagerConflict)
         assertTrue(error.causes.isEmpty())
@@ -264,12 +272,12 @@ class KtorWritesTest {
         val client = api.client()
         val dry = WriteOptions(dryRun = true, fieldValidation = FieldValidation.STRICT)
         val target = pods.obj("a", "shop")
-        client.create(pods.inNamespace("shop"), KubeObject.parse(pod("a")), CreateOptions(dry))
-        client.update(target, KubeObject.parse(pod("a")), UpdateOptions(dry))
-        client.patch(target, Patch.StrategicMerge("""{"metadata":{"labels":{"x":"y"}}}"""), PatchOptions(dry))
-        client.patch(target, Patch.Json("""[{"op":"remove","path":"/metadata/labels/x"}]"""), PatchOptions(dry))
-        val deleted = client.delete(target, DeleteOptions(dryRun = true))
-        val wouldGo = client.deleteCollection(
+        client.writer().create(pods.inNamespace("shop"), KubeObject.parse(pod("a")), CreateOptions(dry))
+        client.writer().update(target, KubeObject.parse(pod("a")), UpdateOptions(dry))
+        client.writer().patch(target, Patch.StrategicMerge("""{"metadata":{"labels":{"x":"y"}}}"""), PatchOptions(dry))
+        client.writer().patch(target, Patch.Json("""[{"op":"remove","path":"/metadata/labels/x"}]"""), PatchOptions(dry))
+        val deleted = client.writer().delete(target, DeleteOptions(dryRun = true))
+        val wouldGo = client.writer().deleteCollection(
             pods.inNamespace("shop"),
             ListOptions(labelSelector = "tmp=1", limit = null),
             DeleteOptions(dryRun = true),
@@ -296,12 +304,12 @@ class KtorWritesTest {
         // silently stops after 500 objects.
         val api = MockApi(this).json(podList("9", null)).json(podList("9", null)).json(podList("9", null))
         val client = api.client()
-        client.deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1"))
-        client.deleteCollection(
+        client.writer().deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1"))
+        client.writer().deleteCollection(
             pods.inNamespace("shop"),
             ListOptions(fieldSelector = "status.phase=Failed", limit = 5, continueToken = "next"),
         )
-        client.deleteCollection(pods.inNamespace("shop"), ListOptions(resourceVersion = "7", timeoutSeconds = 30))
+        client.writer().deleteCollection(pods.inNamespace("shop"), ListOptions(resourceVersion = "7", timeoutSeconds = 30))
         assertEquals(
             listOf("labelSelector=tmp%3D1", "fieldSelector=status.phase%3DFailed", "resourceVersion=7&timeoutSeconds=30"),
             api.seen.map { it.query },
@@ -313,8 +321,8 @@ class KtorWritesTest {
     fun aRealDeleteNamesNoDryRun() = runTest {
         val api = MockApi(this).json("""{"kind":"Status","status":"Success"}""").json(podList("9", null))
         val client = api.client()
-        client.delete(pods.obj("a", "shop"))
-        client.deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1"))
+        client.writer().delete(pods.obj("a", "shop"))
+        client.writer().deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1"))
         assertEquals(listOf("", "labelSelector=tmp%3D1"), api.seen.map { it.query })
         assertEquals(listOf(false, false), api.seen.map { "dryRun" in it.body.orEmpty() })
     }
@@ -332,10 +340,10 @@ class KtorWritesTest {
             propagationPolicy = PropagationPolicy.FOREGROUND,
             preconditions = Preconditions(uid = "u-1", resourceVersion = "7"),
         )
-        val pending = assertIs<DeleteResult.Object>(client.delete(web, options))
+        val pending = assertIs<DeleteResult.Object>(client.writer().delete(web, options))
         assertEquals(listOf("foregroundDeletion"), pending.obj.finalizers)
         assertTrue(pending.stillExists)
-        val gone = client.deleteCollection(
+        val gone = client.writer().deleteCollection(
             configMaps.inNamespace("shop"),
             options = DeleteOptions(gracePeriodSeconds = 0, propagationPolicy = PropagationPolicy.ORPHAN),
         )
@@ -359,17 +367,17 @@ class KtorWritesTest {
         val api = MockApi(this)
         repeat(6) { api.json(DEPLOYMENT) }
         val client = api.client(MockApi.fastConfig().copy(defaultFieldManager = "pock8s"))
-        client.patch(web.subresource("scale"), Patch.Merge("""{"spec":{"replicas":5}}"""))
-        client.patch(
+        client.writer().patch(web.subresource("scale"), Patch.Merge("""{"spec":{"replicas":5}}"""))
+        client.writer().patch(
             web,
             Patch.StrategicMerge(
                 """{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":"2026-12-07T10:00:00Z"}}}}}""",
             ),
         )
-        client.patch(web, Patch.Merge("""{"spec":{"paused":true}}"""))
-        client.patch(web, Patch.Json("""[{"op":"replace","path":"/spec/template","value":{}}]"""))
-        client.patch(nodes.obj("node-1"), Patch.StrategicMerge("""{"spec":{"unschedulable":true}}"""))
-        client.create(
+        client.writer().patch(web, Patch.Merge("""{"spec":{"paused":true}}"""))
+        client.writer().patch(web, Patch.Json("""[{"op":"replace","path":"/spec/template","value":{}}]"""))
+        client.writer().patch(nodes.obj("node-1"), Patch.StrategicMerge("""{"spec":{"unschedulable":true}}"""))
+        client.writer().create(
             ResourceRef(GroupVersionResource("batch", "v1", "jobs"), namespaced = true).inNamespace("shop"),
             KubeObject.parse(DEPLOYMENT),
         )

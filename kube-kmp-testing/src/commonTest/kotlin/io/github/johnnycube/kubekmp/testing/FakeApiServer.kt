@@ -20,6 +20,7 @@ import io.github.johnnycube.kubekmp.client.UpdateOptions
 import io.github.johnnycube.kubekmp.client.WatchOptions
 import io.github.johnnycube.kubekmp.client.WriteOptions
 import io.github.johnnycube.kubekmp.client.logUnavailableReason
+import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
@@ -138,7 +139,7 @@ internal class FakeApiServer(
                     else -> json(listJson(backing.list(collection, listOptions(query))))
                 }
                 "POST" -> {
-                    val created = backing.create(collection, KubeObject.parse(body), CreateOptions(writeOptions(query)))
+                    val created = backing.writer().create(collection, KubeObject.parse(body), CreateOptions(writeOptions(query)))
                     json(created.raw.toString(), CREATED)
                 }
                 "DELETE" -> json(listJson(backing.deleteCollectionAsServed(collection, listOptions(query), deleteOptions(body, query))))
@@ -149,15 +150,15 @@ internal class FakeApiServer(
         val target = resource.obj(name, namespace).let { ref -> tail.getOrNull(2)?.let { ref.subresource(it) } ?: ref }
         return when (method) {
             "GET" -> json(backing.get(target, GetOptions(query["resourceVersion"])).raw.toString())
-            "PUT" -> json(backing.update(target, KubeObject.parse(body), UpdateOptions(writeOptions(query))).raw.toString())
+            "PUT" -> json(backing.writer().update(target, KubeObject.parse(body), UpdateOptions(writeOptions(query))).raw.toString())
             "PATCH" -> {
                 val patch = patchOf(request, query, body)
                 // Apply names its manager in the patch; the fake's request builder adds it to the query again.
                 val write = writeOptions(query)
                 val options = PatchOptions(if (patch is Patch.Apply) write.copy(fieldManager = null) else write)
-                json(backing.patch(target, patch, options).raw.toString())
+                json(backing.writer().patch(target, patch, options).raw.toString())
             }
-            "DELETE" -> when (val result = backing.delete(target, deleteOptions(body, query))) {
+            "DELETE" -> when (val result = backing.writer().delete(target, deleteOptions(body, query))) {
                 is DeleteResult.Deleted -> json(statusJson(result.status).toString())
                 is DeleteResult.Object -> json(result.obj.raw.toString())
             }

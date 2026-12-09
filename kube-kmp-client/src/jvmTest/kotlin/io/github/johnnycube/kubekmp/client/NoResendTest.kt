@@ -140,11 +140,11 @@ class NoResendTest {
     private suspend fun KubeClient.send(write: Write) {
         val pod = pods.obj("a", "shop")
         when (write) {
-            Write.CREATE -> create(pods.inNamespace("shop"), KubeObject.parse(POD_JSON))
-            Write.UPDATE -> update(pod, KubeObject.parse(POD_JSON))
+            Write.CREATE -> writer().create(pods.inNamespace("shop"), KubeObject.parse(POD_JSON))
+            Write.UPDATE -> writer().update(pod, KubeObject.parse(POD_JSON))
             // Appends to a list: applied twice, the finalizer would be there twice.
-            Write.PATCH -> patch(pod, Patch.Json("""[{"op":"add","path":"/metadata/finalizers/-","value":"example.com/x"}]"""))
-            Write.DELETE -> delete(pod)
+            Write.PATCH -> writer().patch(pod, Patch.Json("""[{"op":"add","path":"/metadata/finalizers/-","value":"example.com/x"}]"""))
+            Write.DELETE -> writer().delete(pod)
         }
     }
 

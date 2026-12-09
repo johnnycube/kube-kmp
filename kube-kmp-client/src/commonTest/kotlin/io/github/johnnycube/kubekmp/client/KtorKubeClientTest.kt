@@ -81,10 +81,10 @@ class KtorKubeClientTest {
         val api = MockApi(this).json(pod("a"), 201).json(pod("a", "2")).json(pod("a", "3")).json(pod("a", "4"))
         val client = api.client(MockApi.fastConfig().copy(defaultFieldManager = "pock8s"))
         val target = pods.obj("a", "shop")
-        client.create(pods.inNamespace("shop"), KubeObject.parse(pod("a")))
-        client.update(target, KubeObject.parse(pod("a")), UpdateOptions(WriteOptions(dryRun = true)))
-        client.patch(target, Patch.Merge("""{"metadata":{"labels":{"x":"y"}}}"""))
-        client.patch(target, Patch.Apply("kind: Pod", fieldManager = "apply-manager", force = true))
+        client.writer().create(pods.inNamespace("shop"), KubeObject.parse(pod("a")))
+        client.writer().update(target, KubeObject.parse(pod("a")), UpdateOptions(WriteOptions(dryRun = true)))
+        client.writer().patch(target, Patch.Merge("""{"metadata":{"labels":{"x":"y"}}}"""))
+        client.writer().patch(target, Patch.Apply("kind: Pod", fieldManager = "apply-manager", force = true))
         val (create, update, merge, apply) = api.seen
         assertEquals("POST", create.method)
         assertEquals("$BASE/api/v1/namespaces/shop/pods", create.path)
@@ -107,11 +107,11 @@ class KtorKubeClientTest {
             .json(pod("b"), 202)
             .json("""{"kind":"Status","status":"Success"}""")
         val client = api.client()
-        val gone = client.delete(pods.obj("a", "shop"), DeleteOptions(propagationPolicy = PropagationPolicy.FOREGROUND))
+        val gone = client.writer().delete(pods.obj("a", "shop"), DeleteOptions(propagationPolicy = PropagationPolicy.FOREGROUND))
         assertIs<DeleteResult.Deleted>(gone)
         assertEquals(200, gone.status.code)
-        assertIs<DeleteResult.Object>(client.delete(pods.obj("b", "shop")))
-        client.deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1", limit = null))
+        assertIs<DeleteResult.Object>(client.writer().delete(pods.obj("b", "shop")))
+        client.writer().deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1", limit = null))
         assertEquals("DELETE", api.seen[0].method)
         assertTrue(api.seen[0].body.orEmpty().contains("Foreground"))
         assertEquals("$BASE/api/v1/namespaces/shop/pods", api.seen[2].path)
@@ -187,7 +187,7 @@ class KtorKubeClientTest {
     fun tooManyRequestsIsRetriedAfterRetryAfterEvenForWrites() = runTest {
         val api = MockApi(this).status(429, "TooManyRequests", "slow down", "Retry-After" to "3").json(pod("a"))
         val started = currentTime
-        api.client().create(pods.inNamespace("shop"), KubeObject.parse(pod("a")))
+        api.client().writer().create(pods.inNamespace("shop"), KubeObject.parse(pod("a")))
         assertEquals(2, api.seen.size)
         assertTrue(currentTime - started >= 3_000, "waited ${currentTime - started} ms")
     }
@@ -199,7 +199,7 @@ class KtorKubeClientTest {
         assertEquals(3, reads.seen.size)
 
         val writes = MockApi(this).status(503, "ServiceUnavailable")
-        assertFailsWith<KubeException.Api> { writes.client().create(pods.inNamespace("shop"), KubeObject.parse(pod("a"))) }
+        assertFailsWith<KubeException.Api> { writes.client().writer().create(pods.inNamespace("shop"), KubeObject.parse(pod("a"))) }
         assertEquals(1, writes.seen.size)
     }
 

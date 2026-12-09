@@ -83,10 +83,13 @@ class LivePortForwardTest {
         cluster = LiveCluster.load(File(path!!))
         runBlocking {
             val admin = admin()
-            admin.create(namespaces.clusterWide(), obj("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$namespace"}}"""))
+            admin.writer().create(
+                namespaces.clusterWide(),
+                obj("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$namespace"}}"""),
+            )
             val serve = "mkdir -p /www && echo hello > /www/index.html && head -c $BIG_BYTES /dev/zero > /www/big && " +
                 "exec httpd -f -p $HTTP_PORT -h /www"
-            admin.create(
+            admin.writer().create(
                 pods.inNamespace(namespace),
                 pod(
                     "web",
@@ -94,11 +97,11 @@ class LivePortForwardTest {
                     "readinessProbe":{"tcpSocket":{"port":$HTTP_PORT},"periodSeconds":1}}]""",
                 ),
             )
-            admin.create(
+            admin.writer().create(
                 pods.inNamespace(namespace),
                 pod("ended", """[{"name":"main","image":"$BUSYBOX","command":["true"]}]""", restartPolicy = "Never"),
             )
-            admin.create(
+            admin.writer().create(
                 pods.inNamespace(namespace),
                 pod("gated", """[{"name":"main","image":"$BUSYBOX","command":["sleep","3600"]}]""", gated = true),
             )
@@ -111,7 +114,7 @@ class LivePortForwardTest {
     fun tearDown() {
         if (!::cluster.isInitialized) return
         runBlocking {
-            runCatching { admin().delete(namespaces.obj(namespace)) }
+            runCatching { admin().writer().delete(namespaces.obj(namespace)) }
             engines.close()
         }
     }
@@ -123,7 +126,7 @@ class LivePortForwardTest {
 
     @Test
     fun anHttpGetThroughALocalPort() = runBlocking<Unit> {
-        admin().forwardLocalPort(webPod, LocalPortForwardOptions(podPort = HTTP_PORT)) { forward ->
+        admin().writer().forwardLocalPort(webPod, LocalPortForwardOptions(podPort = HTTP_PORT)) { forward ->
             val response = get(forward.localPort, "/")
             assertTrue(response.startsWith("HTTP/1.1 200 OK"), response)
             assertTrue(response.endsWith("\r\n\r\nhello\n"), response)
@@ -132,7 +135,7 @@ class LivePortForwardTest {
 
     @Test
     fun severalConnectionsAtOnceAndALargeAnswer() = runBlocking<Unit> {
-        admin().forwardLocalPort(webPod, LocalPortForwardOptions(podPort = HTTP_PORT)) { forward ->
+        admin().writer().forwardLocalPort(webPod, LocalPortForwardOptions(podPort = HTTP_PORT)) { forward ->
             val answers = (1..6).map { async(Dispatchers.IO) { get(forward.localPort, "/") } }.awaitAll()
             answers.forEach { assertTrue(it.endsWith("hello\n"), it) }
             val big = get(forward.localPort, "/big")
@@ -145,7 +148,7 @@ class LivePortForwardTest {
 
     @Test
     fun oneConnectionWithoutAListener() = runBlocking<Unit> {
-        val response = admin().portForward(webPod, PortForwardOptions(HTTP_PORT)) { connection ->
+        val response = admin().writer().portForward(webPod, PortForwardOptions(HTTP_PORT)) { connection ->
             connection.write("GET / HTTP/1.0\r\n\r\n".encodeToByteArray())
             buildString { while (true) append((connection.read() ?: break).decodeToString()) }
         }
@@ -155,13 +158,13 @@ class LivePortForwardTest {
     @Test
     fun aPortNobodyListensOn() = runBlocking<Unit> {
         val client = admin()
-        val error = client.portForward(webPod, PortForwardOptions(81)) { connection ->
+        val error = client.writer().portForward(webPod, PortForwardOptions(81)) { connection ->
             assertFailsWith<KubeException.Api> { connection.read() }
         }
         assertEquals(PortForwardFailureReason.PORT_NOT_LISTENING, error.portForwardFailureReason, error.toString())
 
         // Through a local port the failure is counted, the client's connection closes, and the forward goes on.
-        client.forwardLocalPort(webPod, LocalPortForwardOptions(podPort = 81)) { forward ->
+        client.writer().forwardLocalPort(webPod, LocalPortForwardOptions(podPort = 81)) { forward ->
             withContext(Dispatchers.IO) {
                 Socket(InetAddress.getByName("127.0.0.1"), forward.localPort).use { socket ->
                     socket.soTimeout = 20_000
@@ -187,7 +190,7 @@ class LivePortForwardTest {
     fun bearerTokensAndRbac() = runBlocking<Unit> {
         val admin = admin()
         for ((name, verbs) in listOf("both" to """["get","create"]""", "get-only" to """["get"]""", "create-only" to """["create"]""")) {
-            admin.create(
+            admin.writer().create(
                 roles.inNamespace(namespace),
                 obj(
                     """{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"Role","metadata":{"name":"$name"},
@@ -202,8 +205,8 @@ class LivePortForwardTest {
         val viewer = client(StaticTokenCredentialSource(Secret(token(admin, "viewer", "ClusterRole", "view"))))
         for (client in listOf(both, getOnly, createOnly, viewer)) eventually { runCatching { client.get(webPod) }.getOrNull() }
 
-        eventually { runCatching { both.portForward(webPod, PortForwardOptions(HTTP_PORT)) { "open" } }.getOrNull() }
-        val response = both.forwardLocalPort(webPod, LocalPortForwardOptions(podPort = HTTP_PORT)) { get(it.localPort, "/") }
+        eventually { runCatching { both.writer().portForward(webPod, PortForwardOptions(HTTP_PORT)) { "open" } }.getOrNull() }
+        val response = both.writer().forwardLocalPort(webPod, LocalPortForwardOptions(podPort = HTTP_PORT)) { get(it.localPort, "/") }
         assertTrue(response.endsWith("hello\n"), response)
 
         val denied = failure(viewer, webPod)
@@ -214,7 +217,7 @@ class LivePortForwardTest {
         // does for exec, but that is not measured: there either answer passes, and the output says which one came.
         val minor = admin.serverVersion().minor.trimEnd('+').toInt()
         if (minor < CREATE_NEEDED_FROM_MINOR) {
-            val getAlone = runCatching { getOnly.portForward(webPod, PortForwardOptions(HTTP_PORT)) { "open" } }
+            val getAlone = runCatching { getOnly.writer().portForward(webPod, PortForwardOptions(HTTP_PORT)) { "open" } }
             val refused = (getAlone.exceptionOrNull() as? KubeException)?.portForwardFailureReason
             assertTrue(getAlone.getOrNull() == "open" || refused == PortForwardFailureReason.FORBIDDEN, "1.$minor: $getAlone")
             println("LivePortForwardTest 1.$minor: get alone on pods/portforward ${if (refused == null) "works" else "is forbidden"}")
@@ -225,7 +228,7 @@ class LivePortForwardTest {
 
         // A forbidden forward ends at its first connection.
         val ended = assertFailsWith<KubeException.Api> {
-            viewer.forwardLocalPort(webPod, LocalPortForwardOptions(podPort = HTTP_PORT)) { forward ->
+            viewer.writer().forwardLocalPort(webPod, LocalPortForwardOptions(podPort = HTTP_PORT)) { forward ->
                 withContext(Dispatchers.IO) {
                     Socket(InetAddress.getByName("127.0.0.1"), forward.localPort).use { socket ->
                         socket.soTimeout = 10_000
@@ -238,7 +241,8 @@ class LivePortForwardTest {
         assertEquals(PortForwardFailureReason.FORBIDDEN, ended.portForwardFailureReason)
 
         val wrong = client(StaticTokenCredentialSource(Secret("not-a-valid-token")))
-        val rejected = assertFailsWith<KubeException.Unauthenticated> { wrong.portForward(webPod, PortForwardOptions(HTTP_PORT)) { } }
+        val rejected =
+            assertFailsWith<KubeException.Unauthenticated> { wrong.writer().portForward(webPod, PortForwardOptions(HTTP_PORT)) { } }
         assertEquals(UnauthenticatedReason.REJECTED, rejected.reason)
     }
 
@@ -252,7 +256,7 @@ class LivePortForwardTest {
     }
 
     private suspend fun failure(client: KubeClient, pod: ObjectRef): KubeException = try {
-        client.portForward(pod, PortForwardOptions(HTTP_PORT)) { connection -> connection.read() }
+        client.writer().portForward(pod, PortForwardOptions(HTTP_PORT)) { connection -> connection.read() }
         fail("expected a failure")
     } catch (e: KubeException) {
         e
@@ -260,11 +264,11 @@ class LivePortForwardTest {
 
     /** A service account bound to [roleKind] [role], and its token. */
     private suspend fun token(admin: KubeClient, name: String, roleKind: String, role: String): String {
-        admin.create(
+        admin.writer().create(
             serviceAccounts.inNamespace(namespace),
             obj("""{"apiVersion":"v1","kind":"ServiceAccount","metadata":{"name":"$name"}}"""),
         )
-        admin.create(
+        admin.writer().create(
             roleBindings.inNamespace(namespace),
             obj(
                 """{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"RoleBinding","metadata":{"name":"$name"},
@@ -272,7 +276,7 @@ class LivePortForwardTest {
                 "subjects":[{"kind":"ServiceAccount","name":"$name","namespace":"$namespace"}]}""",
             ),
         )
-        admin.create(
+        admin.writer().create(
             secrets.inNamespace(namespace),
             obj(
                 """{"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/service-account-token",

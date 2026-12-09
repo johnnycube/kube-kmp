@@ -3,6 +3,7 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.InvalidPathException
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.TransportFailure
@@ -26,6 +27,8 @@ import io.github.johnnycube.kubekmp.transport.Timeouts
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
 import io.github.johnnycube.kubekmp.transport.TransportConfig
+import io.github.johnnycube.kubekmp.writes.OutgoingWrite
+import io.github.johnnycube.kubekmp.writes.WriteKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -179,7 +182,7 @@ class KtorExecTest {
         server.enqueue(upgrade(exec))
         val client = client(server, StaticTokenCredentialSource(Secret("token-1")))
         val options = ExecOptions(listOf("sh", "-c", "exit 3"), container = "app", stdin = true)
-        val (output, exit) = client.exec(web, options) { session ->
+        val (output, exit) = client.writer().exec(web, options) { session ->
             assertEquals(ChannelProtocol.V5, session.protocol)
             session.write("input".encodeToByteArray())
             assertEquals("0:input", exec.next())
@@ -206,12 +209,48 @@ class KtorExecTest {
     }
 
     @Test
+    fun theCheckIsAskedBeforeTheUpgradeAndSeesItsQuery() = execTest {
+        val server = tlsServer()
+        val exec = ExecServer()
+        server.enqueue(upgrade(exec))
+        val seen = ArrayList<OutgoingWrite>()
+        val options = ExecOptions(listOf("sh", "-c", "exit 3"), container = "app", stdin = true)
+        client(server, StaticTokenCredentialSource(Secret("token-1"))).writer {
+            seen += it
+            true
+        }.exec(web, options) { session ->
+            exec.exit(0)
+            session.awaitExit()
+        }
+        val outgoing = seen.single()
+        assertEquals(WriteKind.EXEC to "GET", outgoing.kind to outgoing.method)
+        assertEquals("https://localhost:${server.port}", outgoing.server)
+        assertEquals(
+            listOf("", "v1", "pods", "exec", "shop", "web"),
+            with(outgoing) {
+                listOf(group, version, resource, subresource, namespace, name)
+            },
+        )
+        assertEquals(null to null, outgoing.contentType to outgoing.body())
+        val target = server.takeRequest().target
+        assertEquals(target.substringAfter('?'), outgoing.query.joinToString("&") { (k, v) -> "$k=${v.replace(" ", "%20")}" })
+
+        val refused = tlsServer()
+        refused.enqueue(upgrade(ExecServer()))
+        val error = assertFailsWith<KubeException.NotSent> {
+            client(refused, NoCredentialSource).writer { false }.exec(web, options) { error("the block never runs") }
+        }
+        assertEquals(NotSentReason.REFUSED, error.reason)
+        assertEquals(0, refused.requestCount, "no upgrade was sent")
+    }
+
+    @Test
     fun aV4ServerHasTheTerminalButNoHalfClose() = execTest {
         val server = tlsServer()
         val exec = ExecServer()
         server.enqueue(upgrade(exec, protocol = "v4.channel.k8s.io"))
         val options = ExecOptions(listOf("sh"), stdin = true, tty = true, terminalSize = TerminalSize(80, 24))
-        val exit = client(server, NoCredentialSource).exec(web, options) { session ->
+        val exit = client(server, NoCredentialSource).writer().exec(web, options) { session ->
             assertEquals(ChannelProtocol.V4, session.protocol)
             assertEquals("4:{\"Width\":80,\"Height\":24}", exec.next())
             session.resize(TerminalSize(132, 43))
@@ -229,7 +268,10 @@ class KtorExecTest {
         val server = tlsServer()
         val exec = ExecServer()
         server.enqueue(upgrade(exec, protocol = "v4.channel.k8s.io"))
-        client(server, NoCredentialSource).exec(web, ExecOptions(listOf("ls"), protocols = listOf(ChannelProtocol.V4))) { session ->
+        client(
+            server,
+            NoCredentialSource,
+        ).writer().exec(web, ExecOptions(listOf("ls"), protocols = listOf(ChannelProtocol.V4))) { session ->
             exec.exit(0)
             session.awaitExit()
         }
@@ -251,14 +293,16 @@ class KtorExecTest {
             refusal(400, """{"kind":"Status","status":"Failure","message":"container nope is not valid for pod web","code":400}"""),
         )
         val client = client(server, StaticTokenCredentialSource(Secret("token")))
-        val denied = assertFailsWith<KubeException.Api> { client.exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
+        val denied = assertFailsWith<KubeException.Api> { client.writer().exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
         assertEquals(403, denied.code)
         assertEquals(ExecFailureReason.FORBIDDEN, denied.execFailureReason)
         assertTrue("pods/exec" in denied.status.message.orEmpty())
-        val missing = assertFailsWith<KubeException.Api> { client.exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
+        val missing = assertFailsWith<KubeException.Api> { client.writer().exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
         assertEquals(ExecFailureReason.POD_NOT_FOUND, missing.execFailureReason)
         val unknown =
-            assertFailsWith<KubeException.Api> { client.exec(web, ExecOptions(listOf("ls"), container = "nope")) { error("no session") } }
+            assertFailsWith<KubeException.Api> {
+                client.writer().exec(web, ExecOptions(listOf("ls"), container = "nope")) { error("no session") }
+            }
         assertEquals(ExecFailureReason.UNKNOWN_CONTAINER, unknown.execFailureReason)
     }
 
@@ -269,7 +313,8 @@ class KtorExecTest {
         val client = client(server, StaticTokenCredentialSource(Secret("token")))
         for (code in listOf(301, 302, 307, 308)) {
             server.enqueue(MockResponse.Builder().code(code).addHeader("Location", "https://localhost:${other.port}/elsewhere").build())
-            val error = assertFailsWith<KubeException.Transport> { client.exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
+            val error =
+                assertFailsWith<KubeException.Transport> { client.writer().exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
             assertEquals(TransportFailure.RedirectRefused, error.failure, "$code")
         }
         assertEquals(4, server.requestCount)
@@ -281,7 +326,7 @@ class KtorExecTest {
         val server = tlsServer()
         server.enqueue(MockResponse.Builder().code(403).build())
         val error = assertFailsWith<KubeException.Transport> {
-            client(server, NoCredentialSource).exec(web, ExecOptions(listOf("ls"))) { error("no session") }
+            client(server, NoCredentialSource).writer().exec(web, ExecOptions(listOf("ls"))) { error("no session") }
         }
         assertIs<TransportFailure.Protocol>(error.failure)
         assertEquals(ExecFailureReason.PROTOCOL_NOT_SUPPORTED, error.execFailureReason)
@@ -292,7 +337,7 @@ class KtorExecTest {
         val server = tlsServer()
         server.enqueue(upgrade(ExecServer(), protocol = null))
         val error = assertFailsWith<KubeException.Transport> {
-            client(server, NoCredentialSource).exec(web, ExecOptions(listOf("ls"))) { error("no session") }
+            client(server, NoCredentialSource).writer().exec(web, ExecOptions(listOf("ls"))) { error("no session") }
         }
         assertEquals(ExecFailureReason.PROTOCOL_NOT_SUPPORTED, error.execFailureReason)
     }
@@ -304,7 +349,7 @@ class KtorExecTest {
             MockResponse.Builder().code(500).addHeader("Content-Type", "text/plain").body("container not found (\"app\")").build(),
         )
         val error = assertFailsWith<KubeException.Api> {
-            client(server, NoCredentialSource).exec(web, ExecOptions(listOf("ls"), protocols = listOf(ChannelProtocol.V4))) {
+            client(server, NoCredentialSource).writer().exec(web, ExecOptions(listOf("ls"), protocols = listOf(ChannelProtocol.V4))) {
                 error("no session")
             }
         }
@@ -327,9 +372,9 @@ class KtorExecTest {
         val exec = ExecServer()
         server.enqueue(upgrade(exec))
         val client = client(server, NoCredentialSource)
-        val ended = assertFailsWith<KubeException.Api> { client.exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
+        val ended = assertFailsWith<KubeException.Api> { client.writer().exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
         assertEquals(ExecFailureReason.CONTAINER_NOT_RUNNING, ended.execFailureReason)
-        val exit = client.exec(web, ExecOptions(listOf("true"))) { session ->
+        val exit = client.writer().exec(web, ExecOptions(listOf("true"))) { session ->
             exec.exit(0)
             session.awaitExit()
         }
@@ -342,7 +387,9 @@ class KtorExecTest {
         val server = tlsServer()
         server.enqueue(MockResponse.Builder().code(500).body("secret: hunter2").build())
         val error =
-            assertFailsWith<KubeException.Api> { client(server, NoCredentialSource).exec(web, ExecOptions(listOf("ls"))) { error("no") } }
+            assertFailsWith<KubeException.Api> {
+                client(server, NoCredentialSource).writer().exec(web, ExecOptions(listOf("ls"))) { error("no") }
+            }
         assertEquals(null, error.status.message)
         assertTrue("hunter2" !in error.toString())
     }
@@ -363,7 +410,7 @@ class KtorExecTest {
                 return credentials()
             }
         }
-        val exit = client(server, rotating).exec(web, ExecOptions(listOf("ls"))) { session ->
+        val exit = client(server, rotating).writer().exec(web, ExecOptions(listOf("ls"))) { session ->
             exec.exit(0)
             session.awaitExit()
         }
@@ -373,7 +420,9 @@ class KtorExecTest {
 
         server.enqueue(refusal(401, """{"kind":"Status","status":"Failure","reason":"Unauthorized","code":401}"""))
         val rejected = assertFailsWith<KubeException.Unauthenticated> {
-            client(server, StaticTokenCredentialSource(Secret("static"))).exec(web, ExecOptions(listOf("ls"))) { error("no session") }
+            client(server, StaticTokenCredentialSource(Secret("static"))).writer().exec(web, ExecOptions(listOf("ls"))) {
+                error("no session")
+            }
         }
         assertEquals(UnauthenticatedReason.REJECTED, rejected.reason)
     }
@@ -383,7 +432,7 @@ class KtorExecTest {
         val server = tlsServer()
         val exec = ExecServer()
         server.enqueue(upgrade(exec))
-        val error = client(server, NoCredentialSource).exec(web, ExecOptions(listOf("sh"), stdin = true, tty = true)) { session ->
+        val error = client(server, NoCredentialSource).writer().exec(web, ExecOptions(listOf("sh"), stdin = true, tty = true)) { session ->
             exec.send(1, "$ ")
             exec.opened.await().close(1011, "gone")
             assertFailsWith<KubeException.Transport> { session.awaitExit() }
@@ -397,7 +446,7 @@ class KtorExecTest {
         val exec = ExecServer()
         server.enqueue(upgrade(exec))
         val client = client(server, NoCredentialSource)
-        val running = async { client.exec(web, ExecOptions(listOf("sh"), stdin = true, tty = true)) { awaitCancellation() } }
+        val running = async { client.writer().exec(web, ExecOptions(listOf("sh"), stdin = true, tty = true)) { awaitCancellation() } }
         exec.opened.await()
         running.cancel()
         withTimeout(5.seconds) { exec.closed.await() }
@@ -408,7 +457,7 @@ class KtorExecTest {
         val server = tlsServer()
         server.enqueue(upgrade(ExecServer()))
         val error = assertFailsWith<IllegalArgumentException> {
-            client(server, NoCredentialSource).exec(web, ExecOptions(listOf("ls"))) { throw IllegalArgumentException("mine") }
+            client(server, NoCredentialSource).writer().exec(web, ExecOptions(listOf("ls"))) { throw IllegalArgumentException("mine") }
         }
         assertEquals("mine", error.message)
     }
@@ -416,9 +465,11 @@ class KtorExecTest {
     @Test
     fun aPodReferenceIsRequired() = execTest {
         val client = client(tlsServer(), NoCredentialSource)
-        assertFailsWith<InvalidPathException> { client.exec(pods.obj("web", "shop").subresource("log"), ExecOptions(listOf("ls"))) { } }
+        assertFailsWith<InvalidPathException> {
+            client.writer().exec(pods.obj("web", "shop").subresource("log"), ExecOptions(listOf("ls"))) { }
+        }
         val deployments = ResourceRef(GroupVersionResource("apps", "v1", "deployments"), namespaced = true)
-        assertFailsWith<InvalidPathException> { client.exec(deployments.obj("web", "shop"), ExecOptions(listOf("ls"))) { } }
+        assertFailsWith<InvalidPathException> { client.writer().exec(deployments.obj("web", "shop"), ExecOptions(listOf("ls"))) { } }
     }
 
     @Test
@@ -437,17 +488,17 @@ class KtorExecTest {
             exec.send(1, "hello")
             exec.exit(0)
         }
-        val result = client.execAndCollect(web, ExecOptions(listOf("cat"), stdin = true), input = "hello".encodeToByteArray())
+        val result = client.writer().execAndCollect(web, ExecOptions(listOf("cat"), stdin = true), input = "hello".encodeToByteArray())
         command.await()
         assertEquals(0, result.exit.code)
         assertEquals("hello", result.stdout.decodeToString())
         assertEquals("websocket", server.takeRequest().headers["Upgrade"])
-        val missing = assertFailsWith<KubeException.Api> { client.exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
+        val missing = assertFailsWith<KubeException.Api> { client.writer().exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
         assertEquals(ExecFailureReason.POD_NOT_FOUND, missing.execFailureReason)
         assertEquals(null, missing.status.message)
         // Ktor hands out no body of a refused upgrade on this engine: the status is all there is, so a bare 403 cannot
         // be told from a denial.
-        val bare = assertFailsWith<KubeException.Api> { client.exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
+        val bare = assertFailsWith<KubeException.Api> { client.writer().exec(web, ExecOptions(listOf("ls"))) { error("no session") } }
         assertEquals(403, bare.code)
     }
 
@@ -482,7 +533,7 @@ class KtorExecTest {
             val endpoint = ServerEndpoint.parse("http://127.0.0.1:${silent.localPort}", allowInsecureHttp = true)
             val client = KtorKubeClient(ClusterConnection(endpoint, TlsConfig(), NoCredentialSource), engine, config)
             val error = withTimeout(5.seconds) {
-                client.exec(web, ExecOptions(listOf("sh"), stdin = true, tty = true)) { session ->
+                client.writer().exec(web, ExecOptions(listOf("sh"), stdin = true, tty = true)) { session ->
                     assertFailsWith<KubeException.Transport> { session.awaitExit() }
                 }
             }
@@ -499,7 +550,7 @@ class KtorExecTest {
         val exec = ExecServer()
         server.enqueue(upgrade(exec))
         val big = "y".repeat(200_000)
-        val result = client(server, NoCredentialSource).exec(web, ExecOptions(listOf("yes"))) { session ->
+        val result = client(server, NoCredentialSource).writer().exec(web, ExecOptions(listOf("yes"))) { session ->
             exec.send(1, big)
             exec.exit(0)
             session.output.toList().fold(ByteArray(0)) { all, piece -> all + piece.data }

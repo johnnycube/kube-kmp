@@ -4,17 +4,32 @@
 
 ## Added
 
-- **`kube-kmp-writes`, the write API of 0.3.0, ahead of its use.** A new artifact with `KubeWriter` (the seven
-  writes of `KubeClient`, with the same signatures), `SendCheck`, `OutgoingWrite`, `WriteKind` and the opt-in marker
-  `KubeWriteApi`. In 0.3.0 the client hands out a writer with `client.writer(check)`, over the same session, the same
-  credentials and their refresh and the same TLS settings as its reads; no second login and no second client. The
-  check is asked right before each attempt of a write leaves, also after the client's own waits, and a refusal ends
-  the call with nothing sent. Nothing uses the artifact yet; the writes are still members of `KubeClient`.
-- **`KubeException.NotSent`** with `NotSentReason`: the caller's check stopped a write, and nothing was sent. Nothing
-  throws it yet. A fifth case of the sealed class: an exhaustive `when` over `KubeException` needs a branch for it.
-  `RetryPolicy` never retries it.
+- **`kube-kmp-writes`, the write API.** A new artifact with `KubeWriter` (the seven writes that were members of
+  `KubeClient`, with the same signatures), `SendCheck`, `OutgoingWrite`, `WriteKind` and the opt-in marker
+  `KubeWriteApi`.
+- **`client.writer(check)`**: the writes of a client, over the same session, the same credentials and their refresh
+  and the same TLS settings as its reads; no second login and no second client. The check is asked right before each
+  attempt of a write leaves, after the client's own waits and before every WebSocket upgrade, with exactly what is
+  about to leave, and a refusal ends the call with nothing sent. `writer()` without a check allows every attempt, as
+  0.2.0 did. A `KubeClient` of its own writes as a `KubeWriterProvider` (`@InternalKubeKmpApi`).
+- **`KubeClient.review(resource, body)`** with `ReviewResource`: the three self-subject reviews (access, rules, who
+  am I) that a read-only client needs, the one POST of a read.
+- **`KubeException.NotSent`** with `NotSentReason`: the caller's check stopped a write, and nothing was sent; the
+  failures of the attempts before are its suppressed exceptions. A fifth case of the sealed class: an exhaustive
+  `when` over `KubeException` needs a branch for it. `RetryPolicy` never retries it, and a local port forward ends
+  with it.
+- **`FakeKubeClient` writes through its writer**, which asks the check once per write before anything is recorded;
+  `server` names the server its checks see, `setReview` scripts `review`, and `Verb.REVIEW` records it.
 
 ## Changed
+
+- **Breaking: `KubeClient` reads only.** `create`, `update`, `patch`, `delete`, `deleteCollection`, `exec` and
+  `portForward` moved to `KubeWriter`: `client.create(...)` becomes `client.writer().create(...)`, or
+  `client.writer(check).create(...)` with a check. `serverSideApply`, `execAndCollect` and `forwardLocalPort` are
+  extensions of `KubeWriter` now. kube-kmp-client depends on kube-kmp-writes with `implementation`, so a module that
+  writes declares kube-kmp-writes itself and opts in to `KubeWriteApi`; a module that only reads needs neither.
+- **The body of a request is sent as the exact bytes a write's check saw**, a byte array instead of Ktor's text
+  content; the bytes and the `Content-Type` header are the same as before.
 
 - **The option and result types of the writes are in `kube-kmp-core` now**, with their package and names:
   `Patch`, `DeleteResult`, `DeleteCollectionResult`, `ListOptions`, `WriteOptions`, `CreateOptions`, `UpdateOptions`,

@@ -4,6 +4,7 @@ import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.stream.PortForwardFailureReason
+import io.github.johnnycube.kubekmp.writes.KubeWriter
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -27,7 +28,8 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * Forwards a local port on a loopback address to a port of [pod] while [block] runs, the way `kubectl port-forward`
  * does: every connection a local client opens becomes its own WebSocket and its own connection in the pod
- * ([KubeClient.portForward]). Returns what [block] returns; when [block] returns, throws or is cancelled, the listener
+ * ([KubeWriter.portForward]), and each asks this writer's `SendCheck` before its upgrade: a connection the check
+ * refuses ends the forward with [KubeException.NotSent]. Returns what [block] returns; when [block] returns, throws or is cancelled, the listener
  * and every connection are closed. For a forward that runs until it is stopped, let [block] wait
  * (`awaitCancellation()`) and cancel the coroutine.
  *
@@ -52,14 +54,13 @@ import kotlin.coroutines.cancellation.CancellationException
  * against its limit of 64 threads, so a forward neither waits for other blocking work of the app nor makes it wait.
  * The WebSockets themselves block no thread of the forward.
  */
-public suspend fun <R> KubeClient.forwardLocalPort(
+public suspend fun <R> KubeWriter.forwardLocalPort(
     pod: ObjectRef,
     options: LocalPortForwardOptions,
     block: suspend (LocalPortForward) -> R,
 ): R {
     val io = Dispatchers.IO.limitedParallelism(2 * options.maxConnections + 1)
     val listener = JvmLoopbackListener.bind(options.address, options.localPort, backlog = options.maxConnections, io)
-    @OptIn(InternalKubeKmpApi::class)
     return LocalPortForwards.run(this, pod, options, listener, block)
 }
 

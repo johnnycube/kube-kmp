@@ -219,6 +219,20 @@ public object KubeRequests {
         )
     }
 
+    /**
+     * POST of a self-subject review: a question about the caller that the server answers and stores nothing of. The
+     * one POST of a read. A truncated body is refused.
+     */
+    public fun review(resource: ReviewResource, body: KubeObject): RequestSpec {
+        requireComplete(body)
+        return RequestSpec(
+            HttpMethod.POST,
+            ResourcePaths.raw(listOf("apis", resource.group, resource.version, resource.resource)),
+            contentType = KubeMediaTypes.JSON,
+            body = body.raw.toString(),
+        )
+    }
+
     /** GET `/version`. */
     public fun serverVersion(): RequestSpec = RequestSpec(HttpMethod.GET, "/version")
 

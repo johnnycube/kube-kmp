@@ -79,13 +79,19 @@ class LiveExecTest {
         cluster = LiveCluster.load(File(path!!))
         runBlocking {
             val admin = admin()
-            admin.create(namespaces.clusterWide(), obj("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$namespace"}}"""))
-            admin.create(pods.inNamespace(namespace), pod("shell", """[{"name":"main","image":"$BUSYBOX","command":["sleep","3600"]}]"""))
-            admin.create(
+            admin.writer().create(
+                namespaces.clusterWide(),
+                obj("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$namespace"}}"""),
+            )
+            admin.writer().create(
+                pods.inNamespace(namespace),
+                pod("shell", """[{"name":"main","image":"$BUSYBOX","command":["sleep","3600"]}]"""),
+            )
+            admin.writer().create(
                 pods.inNamespace(namespace),
                 pod("ended", """[{"name":"main","image":"$BUSYBOX","command":["true"]}]""", restartPolicy = "Never"),
             )
-            admin.create(
+            admin.writer().create(
                 pods.inNamespace(namespace),
                 pod(
                     "pair",
@@ -102,7 +108,7 @@ class LiveExecTest {
     fun tearDown() {
         if (!::cluster.isInitialized) return
         runBlocking {
-            runCatching { admin().delete(namespaces.obj(namespace)) }
+            runCatching { admin().writer().delete(namespaces.obj(namespace)) }
             engines.close()
         }
     }
@@ -116,27 +122,39 @@ class LiveExecTest {
     fun theExitCodeAndTheOutputOfACommand() = runBlocking<Unit> {
         val client = admin()
         for (offered in protocols) {
-            val failed = client.execAndCollect(shellPod, ExecOptions(listOf("sh", "-c", "exit 3"), protocols = offered))
+            val failed = client.writer().execAndCollect(shellPod, ExecOptions(listOf("sh", "-c", "exit 3"), protocols = offered))
             assertEquals(3, failed.exit.code, "$offered")
             assertEquals("NonZeroExitCode", failed.exit.status.reason)
-            val both = client.execAndCollect(shellPod, ExecOptions(listOf("sh", "-c", "echo out; echo err >&2"), protocols = offered))
+            val both = client.writer().execAndCollect(
+                shellPod,
+                ExecOptions(listOf("sh", "-c", "echo out; echo err >&2"), protocols = offered),
+            )
             assertEquals(0, both.exit.code)
             assertEquals("out\n", both.stdout.decodeToString())
             assertEquals("err\n", both.stderr.decodeToString())
         }
         // Every supported minor (1.34 and newer) answers v5 when it is offered.
-        assertEquals(ChannelProtocol.V5, client.exec(shellPod, ExecOptions(listOf("true"))) { it.protocol.also { _ -> it.awaitExit() } })
+        assertEquals(
+            ChannelProtocol.V5,
+            client.writer().exec(shellPod, ExecOptions(listOf("true"))) {
+                it.protocol.also { _ -> it.awaitExit() }
+            },
+        )
     }
 
     @Test
     fun inputIsEchoedAndItsEndReachesTheCommandUnderV5() = runBlocking<Unit> {
         val client = admin()
-        val result = client.execAndCollect(shellPod, ExecOptions(listOf("cat"), stdin = true), input = "hello\nworld\n".encodeToByteArray())
+        val result = client.writer().execAndCollect(
+            shellPod,
+            ExecOptions(listOf("cat"), stdin = true),
+            input = "hello\nworld\n".encodeToByteArray(),
+        )
         assertEquals(0, result.exit.code)
         assertEquals("hello\nworld\n", result.stdout.decodeToString())
 
         // v4 has no end of input: the command must not wait for it.
-        val v4 = client.exec(
+        val v4 = client.writer().exec(
             shellPod,
             ExecOptions(listOf("head", "-n", "1"), stdin = true, protocols = listOf(ChannelProtocol.V4)),
         ) { session ->
@@ -154,7 +172,7 @@ class LiveExecTest {
         val client = admin()
         for (offered in protocols) {
             val options = ExecOptions(listOf("sh"), stdin = true, tty = true, terminalSize = TerminalSize(100, 30), protocols = offered)
-            val exit = client.exec(shellPod, options) { session ->
+            val exit = client.writer().exec(shellPod, options) { session ->
                 val output = Transcript(this, session)
                 output.await("# ")
                 output.await("30 100", typing = "stty size\n")
@@ -170,11 +188,11 @@ class LiveExecTest {
     @Test
     fun leavingTheBlockEndsTheSession() = runBlocking<Unit> {
         val client = admin()
-        client.exec(shellPod, ExecOptions(listOf("sh"), stdin = true, tty = true)) { session ->
+        client.writer().exec(shellPod, ExecOptions(listOf("sh"), stdin = true, tty = true)) { session ->
             session.write("echo ready\n".encodeToByteArray())
             Transcript(this, session).await("ready")
         }
-        assertEquals(0, client.execAndCollect(shellPod, ExecOptions(listOf("true"))).exit.code)
+        assertEquals(0, client.writer().execAndCollect(shellPod, ExecOptions(listOf("true"))).exit.code)
     }
 
     @Test
@@ -198,7 +216,7 @@ class LiveExecTest {
     @Test
     fun bearerTokensAndRbac() = runBlocking<Unit> {
         val admin = admin()
-        admin.create(
+        admin.writer().create(
             roles.inNamespace(namespace),
             obj(
                 """{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"Role","metadata":{"name":"exec"},
@@ -207,7 +225,7 @@ class LiveExecTest {
             ),
         )
         for ((name, verbs) in listOf("get-only" to """["get"]""", "create-only" to """["create"]""")) {
-            admin.create(
+            admin.writer().create(
                 roles.inNamespace(namespace),
                 obj(
                     """{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"Role","metadata":{"name":"$name"},
@@ -222,8 +240,8 @@ class LiveExecTest {
         val createOnly = client(StaticTokenCredentialSource(Secret(token(admin, "create-only", "Role", "create-only"))))
 
         val allowed = client(StaticTokenCredentialSource(Secret(operator)))
-        eventually { runCatching { allowed.execAndCollect(shellPod, ExecOptions(listOf("true"))) }.getOrNull() }
-        assertEquals(5, allowed.execAndCollect(shellPod, ExecOptions(listOf("sh", "-c", "exit 5"))).exit.code)
+        eventually { runCatching { allowed.writer().execAndCollect(shellPod, ExecOptions(listOf("true"))) }.getOrNull() }
+        assertEquals(5, allowed.writer().execAndCollect(shellPod, ExecOptions(listOf("sh", "-c", "exit 5"))).exit.code)
 
         val denied = client(StaticTokenCredentialSource(Secret(viewer)))
         eventually { runCatching { denied.get(shellPod) }.getOrNull() }
@@ -237,7 +255,11 @@ class LiveExecTest {
         eventually { runCatching { getOnly.get(shellPod) }.getOrNull() }
         eventually { runCatching { createOnly.get(shellPod) }.getOrNull() }
         if (minor < CREATE_NEEDED_FROM_MINOR) {
-            assertEquals(0, getOnly.execAndCollect(shellPod, ExecOptions(listOf("true"))).exit.code, "1.$minor: get alone suffices")
+            assertEquals(
+                0,
+                getOnly.writer().execAndCollect(shellPod, ExecOptions(listOf("true"))).exit.code,
+                "1.$minor: get alone suffices",
+            )
         } else {
             assertEquals(ExecFailureReason.FORBIDDEN, failure(getOnly, shellPod, ExecOptions(listOf("true"))).execFailureReason, "1.$minor")
         }
@@ -245,13 +267,13 @@ class LiveExecTest {
 
         val wrong = client(StaticTokenCredentialSource(Secret("not-a-valid-token")))
         val rejected =
-            assertFailsWith<KubeException.Unauthenticated> { wrong.exec(shellPod, ExecOptions(listOf("true"))) { it.awaitExit() } }
+            assertFailsWith<KubeException.Unauthenticated> { wrong.writer().exec(shellPod, ExecOptions(listOf("true"))) { it.awaitExit() } }
         assertEquals(UnauthenticatedReason.REJECTED, rejected.reason)
     }
 
     /** The failure of an exec, before the session or from [ExecSession.awaitExit]: where it comes depends on the protocol. */
     private suspend fun failure(client: KubeClient, pod: ObjectRef, options: ExecOptions): KubeException = try {
-        val exit = client.exec(pod, options) { it.awaitExit() }
+        val exit = client.writer().exec(pod, options) { it.awaitExit() }
         fail("expected a failure, got exit ${exit.code}")
     } catch (e: KubeException) {
         e
@@ -259,11 +281,11 @@ class LiveExecTest {
 
     /** A service account bound to [roleKind] [role], and its token. */
     private suspend fun token(admin: KubeClient, name: String, roleKind: String, role: String): String {
-        admin.create(
+        admin.writer().create(
             serviceAccounts.inNamespace(namespace),
             obj("""{"apiVersion":"v1","kind":"ServiceAccount","metadata":{"name":"$name"}}"""),
         )
-        admin.create(
+        admin.writer().create(
             roleBindings.inNamespace(namespace),
             obj(
                 """{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"RoleBinding","metadata":{"name":"$name"},
@@ -271,7 +293,7 @@ class LiveExecTest {
                 "subjects":[{"kind":"ServiceAccount","name":"$name","namespace":"$namespace"}]}""",
             ),
         )
-        admin.create(
+        admin.writer().create(
             secrets.inNamespace(namespace),
             obj(
                 """{"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/service-account-token",

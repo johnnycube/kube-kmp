@@ -1,10 +1,11 @@
 package io.github.johnnycube.kubekmp.testing
 
 import io.github.johnnycube.kubekmp.client.LocalPortForwardOptions
-import io.github.johnnycube.kubekmp.client.LocalPortForwards
 import io.github.johnnycube.kubekmp.client.LocalSocket
 import io.github.johnnycube.kubekmp.client.LoopbackAddress
 import io.github.johnnycube.kubekmp.client.LoopbackListener
+import io.github.johnnycube.kubekmp.client.forwardLocalPort
+import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.ResourceRef
@@ -100,7 +101,7 @@ class FakePortForwardTest {
             connection.write("HTTP/1.0 200 OK\r\n\r\nhello")
             connection.close()
         }
-        val answer = client.portForward(web, PortForwardOptions(8080)) { connection ->
+        val answer = client.writer().portForward(web, PortForwardOptions(8080)) { connection ->
             connection.write("GET / HTTP/1.0\r\n\r\n".encodeToByteArray())
             buildString { while (true) append((connection.read() ?: break).decodeToString()) }
         }
@@ -116,13 +117,13 @@ class FakePortForwardTest {
     fun failuresAreTypedLikeTheServers() = runTest {
         val client = FakeKubeClient()
         launch { client.awaitPortForward().refuse() }
-        val refused = client.portForward(web, PortForwardOptions(81)) { connection ->
+        val refused = client.writer().portForward(web, PortForwardOptions(81)) { connection ->
             assertFailsWith<KubeException.Api> { connection.read() }
         }
         assertEquals(PortForwardFailureReason.PORT_NOT_LISTENING, refused.portForwardFailureReason)
 
         launch { client.awaitPortForward().disconnect() }
-        val lost = client.portForward(web, PortForwardOptions(81)) { connection ->
+        val lost = client.writer().portForward(web, PortForwardOptions(81)) { connection ->
             assertFailsWith<KubeException.Transport> { connection.read() }
         }
         assertEquals(PortForwardFailureReason.CONNECTION_LOST, lost.portForwardFailureReason)
@@ -136,12 +137,14 @@ class FakePortForwardTest {
         )
         for ((error, reason) in scripted) {
             client.failPortForward(web, error)
-            val thrown = assertFailsWith<KubeException> { client.portForward(web, PortForwardOptions(80)) { error("no connection") } }
+            val thrown =
+                assertFailsWith<KubeException> { client.writer().portForward(web, PortForwardOptions(80)) { error("no connection") } }
             assertEquals(reason, thrown.portForwardFailureReason)
         }
         // A script for one port wins over the one for every port.
         client.failPortForward(web, FakePortForwardErrors.forbidden("web", "shop"), port = 9090)
-        val forbidden = assertFailsWith<KubeException> { client.portForward(web, PortForwardOptions(9090)) { error("no connection") } }
+        val forbidden =
+            assertFailsWith<KubeException> { client.writer().portForward(web, PortForwardOptions(9090)) { error("no connection") } }
         assertEquals(PortForwardFailureReason.FORBIDDEN, forbidden.portForwardFailureReason)
     }
 
@@ -159,7 +162,7 @@ class FakePortForwardTest {
                 }
             }
         }
-        LocalPortForwards.run(client, web, LocalPortForwardOptions(podPort = 8080), listener) { forward ->
+        client.writer().forwardLocalPort(listener, web, LocalPortForwardOptions(podPort = 8080)) { forward ->
             assertEquals(41_000, forward.localPort)
             val one = listener.connect().apply { send("one?") }
             val two = listener.connect().apply { send("two?") }
@@ -178,7 +181,7 @@ class FakePortForwardTest {
         val client = FakeKubeClient()
         val listener = MemoryListener()
         val options = LocalPortForwardOptions(podPort = 8080, inputEndGrace = 5.seconds)
-        LocalPortForwards.run(client, web, options, listener) {
+        client.writer().forwardLocalPort(listener, web, options) {
             val local = listener.connect()
             local.send("request")
             local.endInput()
@@ -197,7 +200,7 @@ class FakePortForwardTest {
     fun aPortNobodyListensOnIsCountedAndTheForwardGoesOn() = runTest {
         val client = FakeKubeClient()
         val listener = MemoryListener()
-        LocalPortForwards.run(client, web, LocalPortForwardOptions(podPort = 81), listener) { forward ->
+        client.writer().forwardLocalPort(listener, web, LocalPortForwardOptions(podPort = 81)) { forward ->
             val local = listener.connect()
             client.awaitPortForward().refuse()
             assertEquals("", local.received())
@@ -218,7 +221,7 @@ class FakePortForwardTest {
         val listener = MemoryListener()
         client.failPortForward(web, FakePortForwardErrors.podNotFound("web"))
         val error = assertFailsWith<KubeException.Api> {
-            LocalPortForwards.run(client, web, LocalPortForwardOptions(podPort = 80), listener) {
+            client.writer().forwardLocalPort(listener, web, LocalPortForwardOptions(podPort = 80)) {
                 listener.connect()
                 awaitCancellation()
             }

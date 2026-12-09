@@ -7,6 +7,7 @@ import io.github.johnnycube.kubekmp.client.KubeEngines
 import io.github.johnnycube.kubekmp.client.LiveCluster
 import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.PropagationPolicy
+import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
@@ -49,7 +50,7 @@ class LiveWriteContractTest : WriteContract() {
             try {
                 withTimeout(4.minutes) {
                     val client = KubeClients.create(cluster.adminConnection(), engines)
-                    client.create(
+                    client.writer().create(
                         namespaces.clusterWide(),
                         KubeObject.parse("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$namespace"}}"""),
                     )
@@ -77,9 +78,11 @@ class LiveWriteContractTest : WriteContract() {
             .filter { it == namespace || it.startsWith("$namespace-") }
         for (name in mine) {
             for (held in client.list(configMaps.inNamespace(name)).items.filter { it.finalizers.isNotEmpty() }) {
-                ignoringNotFound { client.patch(configMaps.of(held), Patch.Merge("""{"metadata":{"finalizers":null}}""")) }
+                ignoringNotFound { client.writer().patch(configMaps.of(held), Patch.Merge("""{"metadata":{"finalizers":null}}""")) }
             }
-            ignoringNotFound { client.delete(namespaces.obj(name), DeleteOptions(propagationPolicy = PropagationPolicy.BACKGROUND)) }
+            ignoringNotFound {
+                client.writer().delete(namespaces.obj(name), DeleteOptions(propagationPolicy = PropagationPolicy.BACKGROUND))
+            }
         }
     }
 

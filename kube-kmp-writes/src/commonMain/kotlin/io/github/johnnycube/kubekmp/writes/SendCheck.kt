@@ -16,8 +16,10 @@ package io.github.johnnycube.kubekmp.writes
  * [allows] gets exactly what is about to leave, see [OutgoingWrite]. False ends the call with `KubeException.NotSent`
  * (`REFUSED`): nothing of that attempt is sent, no earlier attempt was applied (the client tries again only after an
  * attempt that failed to connect, or that the server refused with a 401 or a 429 before it applied anything), and the
- * client neither tries again nor turns to the credential source. A check that throws counts as false
- * (`CHECK_FAILED`); a cancellation it throws stays a cancellation. There is no grace: a check that turns false while
+ * client neither tries again nor turns to the credential source. A check that throws an `Exception` counts as false
+ * (`CHECK_FAILED`, with what it threw as the cause); a cancellation it throws stays a cancellation, and an `Error`
+ * (an `AssertionError`, the `NotImplementedError` of `TODO()`) propagates unchanged: in both cases nothing of the
+ * attempt is sent either. There is no grace: a check that turns false while
  * the client waits stops the write, also when it was true for the first attempt.
  *
  * It runs on the request's coroutine, synchronously, so it must be quick and must not block. It is not `suspend` on

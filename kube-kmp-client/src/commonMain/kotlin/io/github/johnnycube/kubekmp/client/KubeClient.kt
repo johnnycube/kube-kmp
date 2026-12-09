@@ -10,14 +10,7 @@ import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.PathComponent
 import io.github.johnnycube.kubekmp.core.ResourcePaths
 import io.github.johnnycube.kubekmp.core.TableWatchEvent
-import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.WatchEvent
-import io.github.johnnycube.kubekmp.stream.ExecOptions
-import io.github.johnnycube.kubekmp.stream.ExecSession
-import io.github.johnnycube.kubekmp.stream.PortForwardConnection
-import io.github.johnnycube.kubekmp.stream.PortForwardOptions
-import io.github.johnnycube.kubekmp.stream.execFailureReason
-import io.github.johnnycube.kubekmp.stream.portForwardFailureReason
 import io.github.johnnycube.kubekmp.transport.TransportConfig
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration
@@ -115,6 +108,25 @@ public data class KubeClientConfig(
     }
 }
 
+/** The self-subject reviews of [KubeClient.review]: questions about the caller that the API server stores nothing of. */
+public enum class ReviewResource(
+    /** API group. */
+    public val group: String,
+    /** API version. */
+    public val version: String,
+    /** Plural resource name, the last segment of the path. */
+    public val resource: String,
+) {
+    /** "May I": `authorization.k8s.io/v1` `selfsubjectaccessreviews`, for one verb on one resource. */
+    SELF_SUBJECT_ACCESS_REVIEWS("authorization.k8s.io", "v1", "selfsubjectaccessreviews"),
+
+    /** "What may I": `authorization.k8s.io/v1` `selfsubjectrulesreviews`, the rules in one namespace. */
+    SELF_SUBJECT_RULES_REVIEWS("authorization.k8s.io", "v1", "selfsubjectrulesreviews"),
+
+    /** "Who am I": `authentication.k8s.io/v1` `selfsubjectreviews`, the user and groups the server sees. */
+    SELF_SUBJECT_REVIEWS("authentication.k8s.io", "v1", "selfsubjectreviews"),
+}
+
 /**
  * The dynamic client for one cluster.
  *
@@ -144,20 +156,13 @@ public data class KubeClientConfig(
  * - Limits: bodies larger than the body limit fail with `ResponseTooLarge`; JSON depth and element limits are
  *   applied before objects are built.
  * - Lists use [KubeLimits.DEFAULT_PAGE_LIMIT] per page unless the options say otherwise.
- * - Writes: [create], [update], [patch] and [delete] return what the server answered, so a dry run
- *   (`WriteOptions.dryRun`, `DeleteOptions.dryRun`, sent as `dryRun=All`) gives the object to compare with the live
- *   one. A dry run passes admission and validation and reports the same errors as the real call, and persists
- *   nothing. A write is sent at most once per attempt, and a new attempt follows only a failure to connect, a 401
- *   (once, see Credentials) or a 429, each before the server applied anything. When the connection breaks after a
- *   write was sent, the call fails with `TransportFailure.ConnectionLost` and the write is not sent again: the server
- *   may or may not have applied it, so read the object before you repeat it.
+ * - Reads only: every call is a `GET`, except [review], a `POST` the server stores nothing of. The writes (create,
+ *   update, patch, delete, exec, port-forward) are on the client's writer, [writer], which needs kube-kmp-writes and
+ *   asks the caller's `SendCheck` before each attempt; it goes through this client, its credentials and its TLS
+ *   settings, and these guarantees hold for it unchanged.
  * - Write errors are data on [KubeException.Api]: `isInvalid` with `causes` per field (422), `isFieldManagerConflict`
  *   with `fieldManagerConflicts` per field and owner (409 of a server-side apply), `isConflict` without them for a
  *   stale resource version or a failed delete precondition, `isAlreadyExists` on create.
- * - Exec: [exec] is one WebSocket per call, open while its block runs, never retried after the upgrade. See
- *   [ExecSession] for its backpressure and errors.
- * - Port-forward: [portForward] is one WebSocket and one TCP connection in the pod per call, open while its block
- *   runs, never retried after the upgrade. See [PortForwardConnection].
  * - [close] releases the client's resources; calls after it fail with [IllegalStateException].
  */
 public interface KubeClient : AutoCloseable {
@@ -252,100 +257,16 @@ public interface KubeClient : AutoCloseable {
     public fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine>
 
     /**
-     * Runs a command in a container of [pod] and hands the open session to [block]:
-     * `GET /api/v1/namespaces/{ns}/pods/{name}/exec`, upgraded to a WebSocket with `v5.channel.k8s.io` or, from an
-     * older server, `v4.channel.k8s.io` (see [ExecOptions.protocols]). Returns what [block] returns.
+     * Asks the API server one of the questions it answers without storing anything: may I ([ReviewResource]
+     * `SELF_SUBJECT_ACCESS_REVIEWS`), what may I (`SELF_SUBJECT_RULES_REVIEWS`), who am I (`SELF_SUBJECT_REVIEWS`).
+     * [body] is the review object to send, with `apiVersion`, `kind` and `spec`; the answer is that object with the
+     * server's `status`. A `POST` to the review's collection, the only `POST` a [KubeClient] sends: the server keeps
+     * nothing of it, so it is a read, and no `SendCheck` is asked.
      *
-     * [pod] must be the pod itself, as for [logs]; anything else throws [InvalidPathException] before any I/O. The
-     * upgrade uses the connection's credentials, TLS settings and engine, exactly as every other call: a 401 leads to
-     * one `onUnauthorized` and one retry, redirects are refused, nothing is retried otherwise.
-     *
-     * The session lives while [block] runs: when it returns, throws or is cancelled, the connection is closed, and a
-     * command still running loses its input and output. [block] typically writes input, collects
-     * [ExecSession.output] and waits with [ExecSession.awaitExit]; for a command without interaction
-     * [execAndCollect] does that. See [ExecSession] for backpressure and for what each call does after the end.
-     *
-     * Errors before [block] runs, thrown by this call: [KubeException.Api] when the server refused the upgrade
-     * (403 without `get` on `pods/exec`, and from Kubernetes 1.35 also `create`, 404 for a missing pod, 400 for a missing or unknown container or a pod
-     * without node, 500 `container not found ("c")` from the kubelet for a container that does not run),
-     * [KubeException.Transport] with [TransportFailure.Protocol] when the server accepts none of the offered
-     * subprotocols, the usual `Unauthenticated` and `Transport` failures. Errors after the upgrade come from
-     * [ExecSession.awaitExit], for example a command that cannot start (500 from the container runtime).
-     * [execFailureReason] names the known cases. No exception carries output of the command.
+     * A [KubeObject.truncated] body is refused with [IllegalArgumentException] before any request. The errors are
+     * those of every call; a server without the API answers 404.
      */
-    public suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R
-
-    /**
-     * Opens one TCP connection to a port of [pod] and hands it to [block]:
-     * `GET /api/v1/namespaces/{ns}/pods/{name}/portforward?ports={port}`, upgraded to a WebSocket with
-     * `v4.channel.k8s.io`. Returns what [block] returns. For a local port that forwards every connection, see
-     * `forwardLocalPort` (JVM and Android).
-     *
-     * One call is one connection: the protocol carries one connection per port and WebSocket, so a caller that needs
-     * several opens several. [pod] must be the pod itself, as for [logs]; anything else throws [InvalidPathException]
-     * before any I/O. The upgrade uses the connection's credentials, TLS settings and engine, exactly as [exec]: a 401
-     * leads to one `onUnauthorized` and one retry, redirects are refused, nothing is retried otherwise.
-     *
-     * The connection lives while [block] runs: when it returns, throws or is cancelled, the WebSocket is closed, and
-     * the kubelet closes the connection in the pod. See [PortForwardConnection] for backpressure and the end of the
-     * stream.
-     *
-     * Errors before [block] runs, thrown by this call: [KubeException.Api] when the server refused the upgrade (403
-     * without `get` on `pods/portforward`, and from Kubernetes 1.35 also `create`; 404 for a missing pod; 400 for a pod
-     * without node; 500 `pod not found ("p_ns")` from the kubelet for a pod that ended), [KubeException.Transport]
-     * with [TransportFailure.Protocol] when the server does not accept `v4.channel.k8s.io`, the usual
-     * `Unauthenticated` and `Transport` failures. A port nobody listens on is reported after the upgrade, by
-     * [PortForwardConnection.read]. [portForwardFailureReason] names the known cases.
-     */
-    public suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R
-
-    /**
-     * Creates [obj] in [target], which must be one namespace or cluster scope, never all namespaces. Returns the
-     * object as stored; with dry run, as it would be stored, with a uid but without resource version.
-     *
-     * A [KubeObject.truncated] object is refused with [IllegalArgumentException] before any request, here and in
-     * [update]: it is incomplete, and writing it would delete what was cut when it was read.
-     */
-    public suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions = CreateOptions()): KubeObject
-
-    /**
-     * Replaces the object or the subresource of [target] (PUT). Fails with [KubeException.Api.isConflict] when
-     * `metadata.resourceVersion` of [obj] is stale. Returns the object as stored, or as it would be with dry run.
-     */
-    public suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions = UpdateOptions()): KubeObject
-
-    /**
-     * Patches the object or the subresource of [target] and returns the patched object, or what it would be with
-     * dry run. [Patch.Apply] is server-side apply, see there and [serverSideApply].
-     */
-    public suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions = PatchOptions()): KubeObject
-
-    /**
-     * Deletes one object. [DeleteOptions] carry grace period, propagation policy, preconditions and dry run. Pass a
-     * [DeleteOptions.propagationPolicy]: without one, what happens to dependents depends on the resource.
-     *
-     * The answer is a `Status` or the object, see [DeleteResult]; an answer with the object does not mean that the
-     * object still exists.
-     */
-    public suspend fun delete(target: ObjectRef, options: DeleteOptions = DeleteOptions()): DeleteResult
-
-    /**
-     * Deletes every object of [target] that matches the selectors of [list]. [target] must not be all namespaces.
-     *
-     * [ListOptions.limit] and [ListOptions.continueToken] are never sent, whatever [list] holds: a server that gets
-     * a page size with a delete deletes that one page and stops, and a bulk delete would silently end after the
-     * first 500 objects. One call deletes every match.
-     *
-     * Returns the objects the server reports as deleted, in one answer bounded by the body limit; with dry run,
-     * the objects that would be deleted, which is the preview and the count of a bulk delete. See
-     * [DeleteCollectionResult] for a server that does not list them. An answer over the body limit fails with
-     * `ResponseTooLarge` after the delete has happened: the error is about the answer, the objects are gone.
-     */
-    public suspend fun deleteCollection(
-        target: CollectionRef,
-        list: ListOptions = ListOptions(limit = null),
-        options: DeleteOptions = DeleteOptions(),
-    ): DeleteCollectionResult
+    public suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject
 
     /** A raw GET. Errors are thrown like for every other call. */
     public suspend fun getRaw(request: RawGet): RawResponse

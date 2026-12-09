@@ -24,6 +24,7 @@ import io.github.johnnycube.kubekmp.client.informer.informer
 import io.github.johnnycube.kubekmp.client.informer.tableInformer
 import io.github.johnnycube.kubekmp.client.listAll
 import io.github.johnnycube.kubekmp.client.logUnavailableReason
+import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.InvalidPathException
 import io.github.johnnycube.kubekmp.core.KubeException
@@ -85,23 +86,23 @@ abstract class KubeClientContract {
     fun crudRoundTrip() = runTest {
         val backing = FakeKubeClient()
         val client = connect(backing)
-        val created = client.create(pods.inNamespace("shop"), pod("a"))
+        val created = client.writer().create(pods.inNamespace("shop"), pod("a"))
         assertEquals("a", created.name)
         assertTrue(created.uid != null)
         assertEquals(created.uid, client.get(pods.obj("a", "shop")).uid)
-        assertTrue(assertFailsWith<KubeException.Api> { client.create(pods.inNamespace("shop"), pod("a")) }.isAlreadyExists)
+        assertTrue(assertFailsWith<KubeException.Api> { client.writer().create(pods.inNamespace("shop"), pod("a")) }.isAlreadyExists)
 
-        val patched = client.patch(pods.obj("a", "shop"), Patch.Merge("""{"metadata":{"labels":{"x":"y"}}}"""))
+        val patched = client.writer().patch(pods.obj("a", "shop"), Patch.Merge("""{"metadata":{"labels":{"x":"y"}}}"""))
         assertEquals(mapOf("x" to "y"), patched.labels)
-        assertTrue(assertFailsWith<KubeException.Api> { client.update(pods.obj("a", "shop"), created) }.isConflict)
+        assertTrue(assertFailsWith<KubeException.Api> { client.writer().update(pods.obj("a", "shop"), created) }.isConflict)
         // An update that changes nothing is not a write: the resource version stays.
-        assertEquals(patched.resourceVersion, client.update(pods.obj("a", "shop"), patched).resourceVersion)
+        assertEquals(patched.resourceVersion, client.writer().update(pods.obj("a", "shop"), patched).resourceVersion)
         val relabelled = KubeObject.parse(patched.raw.toString().replace(""""x":"y"""", """"x":"z""""))
-        assertTrue(client.update(pods.obj("a", "shop"), relabelled).resourceVersion != patched.resourceVersion)
+        assertTrue(client.writer().update(pods.obj("a", "shop"), relabelled).resourceVersion != patched.resourceVersion)
 
         // The answer to the delete of a pod is the pod. This one was never on a node, so it has no grace period to
         // wait for and is gone; WriteContract has the pod that waits.
-        val deleted = assertIs<DeleteResult.Object>(client.delete(pods.obj("a", "shop")))
+        val deleted = assertIs<DeleteResult.Object>(client.writer().delete(pods.obj("a", "shop")))
         assertTrue(deleted.obj.isTerminating)
         assertFalse(deleted.stillExists)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(pods.obj("a", "shop")) }.isNotFound)
@@ -113,7 +114,7 @@ abstract class KubeClientContract {
         backing.put(podsGvr, pod("a"))
         val client = connect(backing)
         val before = client.get(pods.obj("a", "shop"))
-        client.update(pods.obj("a", "shop"), pod("a", labels = """{"dry":"run"}"""), UpdateOptions(WriteOptions(dryRun = true)))
+        client.writer().update(pods.obj("a", "shop"), pod("a", labels = """{"dry":"run"}"""), UpdateOptions(WriteOptions(dryRun = true)))
         assertEquals(before.resourceVersion, client.get(pods.obj("a", "shop")).resourceVersion)
     }
 
@@ -123,10 +124,10 @@ abstract class KubeClientContract {
         backing.put(podsGvr, pod("held", extra = ""","finalizers":["x/y"]"""))
         val client = connect(backing)
         val conflict = assertFailsWith<KubeException.Api> {
-            client.delete(pods.obj("held", "shop"), DeleteOptions(preconditions = Preconditions(uid = "other")))
+            client.writer().delete(pods.obj("held", "shop"), DeleteOptions(preconditions = Preconditions(uid = "other")))
         }
         assertEquals(409, conflict.code)
-        val pending = assertIs<DeleteResult.Object>(client.delete(pods.obj("held", "shop")))
+        val pending = assertIs<DeleteResult.Object>(client.writer().delete(pods.obj("held", "shop")))
         assertTrue(pending.stillExists)
         assertTrue(client.get(pods.obj("held", "shop")).isTerminating)
     }
@@ -154,7 +155,7 @@ abstract class KubeClientContract {
         backing.put(podsGvr, pod("a", labels = """{"tmp":"1"}"""), pod("b"))
         val client = connect(backing)
         val selected = ListOptions(labelSelector = "tmp=1", limit = null)
-        val gone = client.deleteCollection(pods.inNamespace("shop"), selected, DeleteOptions(gracePeriodSeconds = 0))
+        val gone = client.writer().deleteCollection(pods.inNamespace("shop"), selected, DeleteOptions(gracePeriodSeconds = 0))
         assertEquals(listOf("a"), assertIs<DeleteCollectionResult.Objects>(gone).items.map { it.name })
         assertEquals(listOf("b"), backing.objects(podsGvr).map { it.name })
     }
@@ -236,12 +237,12 @@ abstract class KubeClientContract {
         runCurrent()
         assertEquals(listOf("a", "b"), snapshots.last().items.map { it.name })
 
-        val created = backing.create(pods.inNamespace("shop"), pod("c"))
+        val created = backing.writer().create(pods.inNamespace("shop"), pod("c"))
         first.send(WatchEvent.Added(created))
         runCurrent()
         assertEquals(listOf("a", "b", "c"), snapshots.last().items.map { it.name })
 
-        backing.delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0))
+        backing.writer().delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0))
         first.sendError(KubeStatus(code = 410, reason = "Expired"))
         val second = backing.awaitWatch()
         runCurrent()

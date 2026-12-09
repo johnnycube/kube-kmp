@@ -17,12 +17,16 @@ kotlin {
     iosSimulatorArm64()
 
     sourceSets {
+        // The client implements the writer and hands it out; its own code and tests opt in to the marker here, once.
+        all { languageSettings.optIn("io.github.johnnycube.kubekmp.writes.KubeWriteApi") }
         commonMain.dependencies {
             api(project(":kube-kmp-core"))
             api(project(":kube-kmp-transport"))
             api(project(":kube-kmp-stream"))
             api(libs.kotlinx.coroutines.core)
             api(libs.ktor.client.core)
+            // Not api: a module that does not declare kube-kmp-writes itself cannot name the writer, so it cannot write.
+            implementation(project(":kube-kmp-writes"))
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

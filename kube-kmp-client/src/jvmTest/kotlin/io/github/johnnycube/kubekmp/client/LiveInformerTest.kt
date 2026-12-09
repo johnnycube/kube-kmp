@@ -74,7 +74,7 @@ class LiveInformerTest {
         cluster = LiveCluster.load(File(path!!))
         runBlocking {
             val ns = obj("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$namespace"}}""")
-            admin().use { it.create(namespaces.clusterWide(), ns) }
+            admin().use { it.writer().create(namespaces.clusterWide(), ns) }
         }
     }
 
@@ -82,7 +82,7 @@ class LiveInformerTest {
     fun tearDown() {
         if (!::cluster.isInitialized) return
         runBlocking {
-            runCatching { admin().use { it.delete(namespaces.obj(namespace)) } }
+            runCatching { admin().use { it.writer().delete(namespaces.obj(namespace)) } }
             engines.close()
         }
     }
@@ -124,9 +124,9 @@ class LiveInformerTest {
         val random = Random(seed)
         val names = (0 until 30).map { "cm-$it" }
         val live = HashSet<String>()
-        admin().use { writer ->
+        admin().use { writing ->
             for (name in names.take(12)) {
-                create(writer, name)
+                create(writing, name)
                 live += name
             }
             KillingProxy(cluster.endpoint.host, cluster.endpoint.port).use { proxy ->
@@ -153,9 +153,9 @@ class LiveInformerTest {
                             while (started.elapsedNow() < 30.seconds) {
                                 val name = names.random(random)
                                 when {
-                                    name !in live -> create(writer, name).also { live += name }
-                                    random.nextInt(3) == 0 -> writer.delete(configMaps.obj(name, namespace)).also { live -= name }
-                                    else -> update(writer, name, random.nextInt())
+                                    name !in live -> create(writing, name).also { live += name }
+                                    random.nextInt(3) == 0 -> writing.writer().delete(configMaps.obj(name, namespace)).also { live -= name }
+                                    else -> update(writing, name, random.nextInt())
                                 }
                                 if (started.elapsedNow() >= nextKill) {
                                     proxy.killAll()
@@ -165,7 +165,7 @@ class LiveInformerTest {
                             }
                             assertTrue(proxy.killed > 10, "only ${proxy.killed} connections were reset")
                             // The informer catches up: it shows exactly what a fresh list shows.
-                            val fresh = writer.listAll(target).items
+                            val fresh = writing.listAll(target).items
                                 .associate { it.name.orEmpty() to (it.uid to it.resourceVersion) }
                             val caughtUp = withTimeout(60.seconds) {
                                 while (true) {
@@ -177,7 +177,7 @@ class LiveInformerTest {
                             }
                             assertEquals(fresh, caughtUp?.first)
                             // The controller manager puts kube-root-ca.crt into every namespace; the informer
-                            // shows it like any other, the writer never made it.
+                            // shows it like any other, the writes never made it.
                             assertEquals(live, fresh.keys - ROOT_CA_CONFIG_MAP)
                             println("LiveInformerTest: ${proxy.killed} resets, ${fresh.size} objects, useWatchList=$useWatchList")
                         } finally {
@@ -190,14 +190,14 @@ class LiveInformerTest {
     }
 
     private suspend fun create(client: KubeClient, name: String) {
-        client.create(
+        client.writer().create(
             configMaps.inNamespace(namespace),
             obj("""{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"$name"},"data":{"v":"0"}}"""),
         )
     }
 
     private suspend fun update(client: KubeClient, name: String, value: Int) {
-        client.patch(configMaps.obj(name, namespace), Patch.Merge("""{"data":{"v":"$value"}}"""))
+        client.writer().patch(configMaps.obj(name, namespace), Patch.Merge("""{"data":{"v":"$value"}}"""))
     }
 
     private fun <T> InformerSnapshot<T>.shown(obj: (T) -> KubeObject?): Pair<Map<String, Pair<String?, String?>>, InformerState> =

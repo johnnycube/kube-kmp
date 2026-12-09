@@ -97,7 +97,10 @@ class LiveConformanceTest {
         assumeTrue("KUBEKMP_IT_KUBECONFIG is not set", !path.isNullOrBlank())
         cluster = LiveCluster.load(File(path!!))
         runBlocking {
-            admin().create(namespaces.clusterWide(), obj("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$namespace"}}"""))
+            admin().writer().create(
+                namespaces.clusterWide(),
+                obj("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$namespace"}}"""),
+            )
         }
     }
 
@@ -105,7 +108,7 @@ class LiveConformanceTest {
     fun tearDown() {
         if (!::cluster.isInitialized) return
         runBlocking {
-            runCatching { admin().delete(namespaces.obj(namespace)) }
+            runCatching { admin().writer().delete(namespaces.obj(namespace)) }
             engines.close()
         }
     }
@@ -176,7 +179,7 @@ class LiveConformanceTest {
                 val created: KubeObject = eventually {
                     runCatching {
                         val widget = obj("""{"apiVersion":"$group/v1","kind":"Widget","metadata":{"name":"w$index"}}""")
-                        client.create(widgets.inNamespace(namespace), widget)
+                        client.writer().create(widgets.inNamespace(namespace), widget)
                     }.getOrNull() ?: runCatching { client.get(widgets.obj("w$index", namespace)) }.getOrNull()
                 }
                 assertEquals("w$index", created.name)
@@ -185,7 +188,7 @@ class LiveConformanceTest {
             assertEquals((0..4).map { "w$it" }, all.items.map { it.name })
             assertTrue(client.listTable(widgets.inNamespace(namespace)).rows.size == 5)
         } finally {
-            runCatching { client.delete(crds.obj("widgets.$group")) }
+            runCatching { client.writer().delete(crds.obj("widgets.$group")) }
         }
     }
 
@@ -202,7 +205,7 @@ class LiveConformanceTest {
         delay(1_500)
         val started = TimeSource.Monotonic.markNow()
         val probe = obj("""{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"probe"},"data":{"a":"b"}}""")
-        client.create(configMaps.inNamespace(namespace), probe)
+        client.writer().create(configMaps.inNamespace(namespace), probe)
         seen.await()
         val elapsed = started.elapsedNow()
         assertTrue(elapsed < 1.seconds, "the informer saw the change after $elapsed")
@@ -234,7 +237,7 @@ class LiveConformanceTest {
                 }
             }
         } finally {
-            runCatching { client.delete(crds.obj("ancients.$group")) }
+            runCatching { client.writer().delete(crds.obj("ancients.$group")) }
         }
         assertTrue(error.isGone, error.toString())
         // A watch from the current version works and sees a write.
@@ -246,7 +249,10 @@ class LiveConformanceTest {
             }
         }
         delay(500)
-        client.create(configMaps.inNamespace(namespace), obj("""{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"after-gone"}}"""))
+        client.writer().create(
+            configMaps.inNamespace(namespace),
+            obj("""{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"after-gone"}}"""),
+        )
         assertIs<WatchEvent.Added<KubeObject>>(event.await())
     }
 
@@ -254,8 +260,8 @@ class LiveConformanceTest {
     fun serviceAccountTokensAuthenticateAndRbacApplies() = runBlocking<Unit> {
         val admin = admin()
         val account = obj("""{"apiVersion":"v1","kind":"ServiceAccount","metadata":{"name":"reader"}}""")
-        admin.create(serviceAccounts.inNamespace(namespace), account)
-        admin.create(
+        admin.writer().create(serviceAccounts.inNamespace(namespace), account)
+        admin.writer().create(
             roleBindings.inNamespace(namespace),
             obj(
                 """{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"RoleBinding","metadata":{"name":"reader-view"},
@@ -263,7 +269,7 @@ class LiveConformanceTest {
                 "subjects":[{"kind":"ServiceAccount","name":"reader","namespace":"$namespace"}]}""",
             ),
         )
-        admin.create(
+        admin.writer().create(
             secrets.inNamespace(namespace),
             obj(
                 """{"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/service-account-token",
@@ -339,7 +345,7 @@ class LiveConformanceTest {
         val crasher = pods.obj("crasher", namespace)
         val script = "if [ -e /state/crashed ]; then echo recovered; exec sleep 3600; fi; " +
             "touch /state/crashed; echo starting; sleep 3; echo 'database unreachable' >&2; exit 1"
-        client.create(
+        client.writer().create(
             pods.inNamespace(namespace),
             obj(
                 """{"apiVersion":"v1","kind":"Pod","metadata":{"name":"crasher"},"spec":{"terminationGracePeriodSeconds":0,
@@ -361,7 +367,7 @@ class LiveConformanceTest {
             val current = eventually { client.logs(crasher, LogOptions(container = "app")).toList().takeIf { it.isNotEmpty() } }
             assertEquals(listOf("recovered"), current.map { it.text })
         } finally {
-            runCatching { client.delete(crasher) }
+            runCatching { client.writer().delete(crasher) }
         }
     }
 
@@ -378,7 +384,7 @@ class LiveConformanceTest {
         // LOG_NOT_RETRIEVABLE within the time, or another answer), not a bug in the library: read the kubelet's
         // GetContainerLogs of that minor before changing anything here.
         val looper = pods.obj("looper", namespace)
-        client.create(
+        client.writer().create(
             pods.inNamespace(namespace),
             obj(
                 """{"apiVersion":"v1","kind":"Pod","metadata":{"name":"looper"},"spec":{"terminationGracePeriodSeconds":0,
@@ -412,7 +418,7 @@ class LiveConformanceTest {
                 }
             }
         } finally {
-            runCatching { client.delete(looper) }
+            runCatching { client.writer().delete(looper) }
         }
     }
 
@@ -421,7 +427,7 @@ class LiveConformanceTest {
         val client = admin()
         // A container that never restarted has no previous log. A pod of its own: the sample pods of a long-lived
         // cluster restart with their node and then have one.
-        client.create(
+        client.writer().create(
             pods.inNamespace(namespace),
             obj(
                 """{"apiVersion":"v1","kind":"Pod","metadata":{"name":"steady"},"spec":{"terminationGracePeriodSeconds":0,
@@ -439,7 +445,7 @@ class LiveConformanceTest {
         assertEquals(emptyList(), withTimeout(15.seconds) { client.logs(batch, LogOptions(follow = true)).toList() })
 
         // Held by its init container, the containers of this pod wait to start.
-        client.create(
+        client.writer().create(
             pods.inNamespace(namespace),
             obj(
                 """{"apiVersion":"v1","kind":"Pod","metadata":{"name":"held"},"spec":{"terminationGracePeriodSeconds":0,
@@ -468,7 +474,7 @@ class LiveConformanceTest {
     /** Creates [crd]. Only a definition that is already there, from an earlier try, is no failure. */
     private suspend fun createDefinition(client: KubeClient, crd: KubeObject) {
         try {
-            client.create(crds.clusterWide(), crd)
+            client.writer().create(crds.clusterWide(), crd)
         } catch (e: KubeException.Api) {
             if (!e.isAlreadyExists) throw e
         }

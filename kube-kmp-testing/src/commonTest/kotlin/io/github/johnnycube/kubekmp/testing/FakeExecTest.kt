@@ -1,6 +1,7 @@
 package io.github.johnnycube.kubekmp.testing
 
 import io.github.johnnycube.kubekmp.client.execAndCollect
+import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.ResourceRef
@@ -38,7 +39,11 @@ class FakeExecTest {
             process.writeStderr("note")
             process.exit(3)
         }
-        val result = client.execAndCollect(web, ExecOptions(listOf("sh", "-c", "cat"), stdin = true), input = "hello".encodeToByteArray())
+        val result = client.writer().execAndCollect(
+            web,
+            ExecOptions(listOf("sh", "-c", "cat"), stdin = true),
+            input = "hello".encodeToByteArray(),
+        )
         command.await()
         assertEquals(3, result.exit.code)
         assertEquals("NonZeroExitCode", result.exit.status.reason)
@@ -63,7 +68,7 @@ class FakeExecTest {
             assertEquals(TerminalSize(100, 30), process.awaitResize())
             process.exit(0)
         }
-        val (output, exit) = client.exec(web, shell) { session ->
+        val (output, exit) = client.writer().exec(web, shell) { session ->
             val collected = async { session.output.toList() }
             session.write("stty size\n".encodeToByteArray())
             session.resize(TerminalSize(100, 30))
@@ -82,10 +87,10 @@ class FakeExecTest {
         client.failExec(other, FakeExecErrors.unknownContainer("db", "nope"), container = "nope")
         client.failNext(Verb.EXEC, FakeExecErrors.protocolNotSupported())
         val reasons = listOf(
-            assertFailsWith<KubeException.Transport> { client.exec(other, ExecOptions(listOf("ls"))) { error("no session") } },
-            assertFailsWith<KubeException.Api> { client.exec(web, ExecOptions(listOf("ls"))) { error("no session") } },
+            assertFailsWith<KubeException.Transport> { client.writer().exec(other, ExecOptions(listOf("ls"))) { error("no session") } },
+            assertFailsWith<KubeException.Api> { client.writer().exec(web, ExecOptions(listOf("ls"))) { error("no session") } },
             assertFailsWith<KubeException.Api> {
-                client.exec(other, ExecOptions(listOf("ls"), container = "nope")) { error("no session") }
+                client.writer().exec(other, ExecOptions(listOf("ls"), container = "nope")) { error("no session") }
             },
         ).map { it.execFailureReason }
         assertEquals(
@@ -101,11 +106,13 @@ class FakeExecTest {
         val client = FakeKubeClient()
         val stopped = pods.obj("stopped", "shop")
         client.failExec(stopped, FakeExecErrors.containerNotRunning("app"))
-        val notRunning = assertFailsWith<KubeException.Api> { client.exec(stopped, shell) { error("no session") } }
+        val notRunning = assertFailsWith<KubeException.Api> { client.writer().exec(stopped, shell) { error("no session") } }
         assertEquals(ExecFailureReason.CONTAINER_NOT_RUNNING, notRunning.execFailureReason)
 
         launch { client.awaitExec().fail(FakeExecErrors.commandNotFound("bash")) }
-        val noBash = client.exec(web, ExecOptions(listOf("bash"))) { session -> assertFailsWith<KubeException.Api> { session.awaitExit() } }
+        val noBash = client.writer().exec(web, ExecOptions(listOf("bash"))) { session ->
+            assertFailsWith<KubeException.Api> { session.awaitExit() }
+        }
         assertEquals(ExecFailureReason.COMMAND_NOT_FOUND, noBash.execFailureReason)
 
         launch {
@@ -113,7 +120,7 @@ class FakeExecTest {
             process.writeStdout("$ ")
             process.disconnect()
         }
-        val lost = client.exec(web, shell) { session ->
+        val lost = client.writer().exec(web, shell) { session ->
             assertEquals("$ ", session.output.toList().single().data.decodeToString())
             assertFailsWith<KubeException.Transport> { session.awaitExit() }
         }
@@ -129,13 +136,13 @@ class FakeExecTest {
             assertEquals("data", process.readStdin()?.decodeToString())
             process.exit(0)
         }
-        client.exec(web, ExecOptions(listOf("cat"), stdin = true)) { session ->
+        client.writer().exec(web, ExecOptions(listOf("cat"), stdin = true)) { session ->
             assertFalse(session.closeStdin())
             session.write("data".encodeToByteArray())
             session.awaitExit()
         }
         val v5Only = ExecOptions(listOf("ls"), protocols = listOf(ChannelProtocol.V5))
-        val refused = assertFailsWith<KubeException.Transport> { client.exec(web, v5Only) { error("no session") } }
+        val refused = assertFailsWith<KubeException.Transport> { client.writer().exec(web, v5Only) { error("no session") } }
         assertEquals(ExecFailureReason.PROTOCOL_NOT_SUPPORTED, refused.execFailureReason)
     }
 
@@ -143,16 +150,16 @@ class FakeExecTest {
     fun collectingWithInputNeedsTheEndOfInput() = runTest {
         val client = FakeKubeClient().apply { execProtocol = ChannelProtocol.V4 }
         val cat = ExecOptions(listOf("cat"), stdin = true)
-        val v4 = assertFailsWith<KubeException.Transport> { client.execAndCollect(web, cat, input = "x".encodeToByteArray()) }
+        val v4 = assertFailsWith<KubeException.Transport> { client.writer().execAndCollect(web, cat, input = "x".encodeToByteArray()) }
         assertEquals(ExecFailureReason.PROTOCOL_NOT_SUPPORTED, v4.execFailureReason)
         assertFalse(client.openedExecs.single().isOpen, "the session is closed at once")
 
         val tooMuch = ByteArray(1024 * 1024 + 1)
-        assertFailsWith<IllegalArgumentException> { client.execAndCollect(web, cat, input = tooMuch) }
+        assertFailsWith<IllegalArgumentException> { client.writer().execAndCollect(web, cat, input = tooMuch) }
         assertEquals(1, client.openedExecs.size, "nothing is opened for input over the limit")
 
         launch { client.awaitExec { it.options.command == listOf("true") }.exit(0) }
-        assertEquals(0, client.execAndCollect(web, ExecOptions(listOf("true"))).exit.code, "without input v4 is fine")
+        assertEquals(0, client.writer().execAndCollect(web, ExecOptions(listOf("true"))).exit.code, "without input v4 is fine")
     }
 
     @Test
@@ -167,14 +174,14 @@ class FakeExecTest {
             process.writeStdout(received.toString())
             process.exit(0)
         }
-        val result = client.execAndCollect(web, ExecOptions(listOf("wc", "-c"), stdin = true), input = ByteArray(limit))
+        val result = client.writer().execAndCollect(web, ExecOptions(listOf("wc", "-c"), stdin = true), input = ByteArray(limit))
         assertEquals(limit.toString(), result.stdout.decodeToString())
     }
 
     @Test
     fun aSessionLeftEarlyClosesTheProcessSide() = runTest {
         val client = FakeKubeClient()
-        client.exec(web, shell) { }
+        client.writer().exec(web, shell) { }
         val process = client.awaitExec()
         assertFalse(process.isOpen)
         assertEquals(TerminalSize(80, 24), process.awaitResize())

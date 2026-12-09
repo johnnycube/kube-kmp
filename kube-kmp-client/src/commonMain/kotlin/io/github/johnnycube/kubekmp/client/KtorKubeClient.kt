@@ -7,6 +7,7 @@ import io.github.johnnycube.kubekmp.core.KubeMediaTypes
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.KubeTable
+import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.TableWatchDecoder
 import io.github.johnnycube.kubekmp.core.TableWatchEvent
@@ -28,6 +29,11 @@ import io.github.johnnycube.kubekmp.transport.Credentials
 import io.github.johnnycube.kubekmp.transport.EngineErrors
 import io.github.johnnycube.kubekmp.transport.HttpMethod
 import io.github.johnnycube.kubekmp.transport.RetryDecision
+import io.github.johnnycube.kubekmp.transport.TlsTrust
+import io.github.johnnycube.kubekmp.writes.KubeWriter
+import io.github.johnnycube.kubekmp.writes.OutgoingWrite
+import io.github.johnnycube.kubekmp.writes.SendCheck
+import io.github.johnnycube.kubekmp.writes.WriteKind
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
@@ -48,7 +54,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
-import io.ktor.http.content.TextContent
+import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.contentLength
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
@@ -98,13 +104,18 @@ import kotlin.time.TimeSource
  * a plain cold flow, so a slow collector suspends reading from the network. When no byte arrives for
  * `Timeouts.watchIdle` the flow fails with `Timeout(WATCH_IDLE)`.
  *
- * Exec ([exec]) upgrades one GET to a WebSocket through the same engine, credential executor and checks as every
- * other call (origin, redirects, a 401 retried once), and runs the session of `ExecSessions` over it. A refused
- * upgrade becomes the same `KubeException.Api` as a REST answer with that status; 403 with an empty body is the
- * server refusing every offered subprotocol and becomes `TransportFailure.Protocol`.
+ * The writes are this client's writer (`writer(check)`), an inner object over the same [exchange] flow, which adds one
+ * step to it: right before each attempt is handed to the engine, after its credentials and after every wait, the
+ * writer asks the caller's `SendCheck` about exactly what is about to leave, and a refusal ends the call with
+ * `KubeException.NotSent`. Reads never ask it. The body a check sees is the byte array that is sent.
  *
- * Port-forward ([portForward]) opens one WebSocket per connection the same way and runs the connection of
- * `PortForwardSessions` over it.
+ * Exec upgrades one GET to a WebSocket through the same engine, credential executor and checks as every other call
+ * (origin, redirects, a 401 retried once, the writer's check before each upgrade), and runs the session of
+ * `ExecSessions` over it. A refused upgrade becomes the same `KubeException.Api` as a REST answer with that status;
+ * 403 with an empty body is the server refusing every offered subprotocol and becomes `TransportFailure.Protocol`.
+ *
+ * Port-forward opens one WebSocket per connection the same way and runs the connection of `PortForwardSessions`
+ * over it.
  *
  * Logs ([logs]) stream the same way, framed by `LogLineFramer` with the log line limit. Without follow, silence
  * longer than `Timeouts.read` fails with `Timeout(READ)`; a followed log has no timeout after the connection is
@@ -127,6 +138,9 @@ public class KtorKubeClient(
     private val limits = transport.limits
     private val executor = CredentialExecutor(endpoint, connection.credentials)
     private val lifecycle = SupervisorJob()
+
+    /** `OutgoingWrite.tlsServerName`: the configured override, lowercased; none when no certificate is verified. */
+    private val tlsServerName = connection.tls.serverName?.lowercase()?.takeUnless { connection.tls.trust is TlsTrust.InsecureAcknowledged }
 
     @Volatile
     private var closed = false
@@ -205,36 +219,8 @@ public class KtorKubeClient(
         }
     }
 
-    override suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R {
-        // Built now, so a wrong reference fails before any I/O.
-        val spec = KubeRequests.exec(pod, options)
-        return webSocket(spec, options.protocols.map { it.header }) { socket -> ExecSessions.run(socket, options, limits, block) }
-    }
-
-    override suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R {
-        // Built now, so a wrong reference fails before any I/O.
-        val spec = KubeRequests.portForward(pod, options)
-        return webSocket(spec, listOf(PortForwardSessions.SUBPROTOCOL)) { socket ->
-            PortForwardSessions.run(socket, options, limits, block)
-        }
-    }
-
-    override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
-        exchange(KubeRequests.create(target, obj, options, config.defaultFieldManager)) { KubeResponses.obj(bodyText(it), limits.json) }
-
-    override suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions): KubeObject =
-        exchange(KubeRequests.update(target, obj, options, config.defaultFieldManager)) { KubeResponses.obj(bodyText(it), limits.json) }
-
-    override suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions): KubeObject =
-        exchange(KubeRequests.patch(target, patch, options, config.defaultFieldManager)) { KubeResponses.obj(bodyText(it), limits.json) }
-
-    override suspend fun delete(target: ObjectRef, options: DeleteOptions): DeleteResult =
-        exchange(KubeRequests.delete(target, options)) { KubeResponses.delete(it.status.value, bodyText(it), limits.json) }
-
-    override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): DeleteCollectionResult =
-        exchange(KubeRequests.deleteCollection(target, list, options)) {
-            KubeResponses.deletedCollection(it.status.value, bodyText(it), limits.json)
-        }
+    override suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject =
+        exchange(KubeRequests.review(resource, body)) { KubeResponses.obj(bodyText(it), limits.json) }
 
     override suspend fun getRaw(request: RawGet): RawResponse =
         exchange(KubeRequests.raw(request)) { RawResponse(it.status.value, it.headers[HttpHeaders.ContentType], bodyBytes(it)) }
@@ -246,6 +232,136 @@ public class KtorKubeClient(
     }
 
     override fun toString(): String = "KtorKubeClient($endpoint)"
+
+    /** The writer of `writer(check)`: this client, asking [check] before every attempt. */
+    internal fun newWriter(check: SendCheck): KubeWriter = Writer(check)
+
+    /**
+     * The writes, over this client's own [exchange] and [webSocket]: the same server, TLS settings, engine, credential
+     * executor, retry policy, timeouts and limits as every read. Each request is built before any I/O, as before, and
+     * each attempt asks [check] (see [askCheck]). Private: no public class of the client has a writes supertype.
+     */
+    private inner class Writer(private val check: SendCheck) : KubeWriter {
+        override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject {
+            val spec = KubeRequests.create(target, obj, options, config.defaultFieldManager)
+            return exchange(spec, write = WriteIntent.of(WriteKind.CREATE, target, check)) { KubeResponses.obj(bodyText(it), limits.json) }
+        }
+
+        override suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions): KubeObject {
+            val spec = KubeRequests.update(target, obj, options, config.defaultFieldManager)
+            return exchange(spec, write = WriteIntent.of(WriteKind.UPDATE, target, check)) { KubeResponses.obj(bodyText(it), limits.json) }
+        }
+
+        override suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions): KubeObject {
+            val spec = KubeRequests.patch(target, patch, options, config.defaultFieldManager)
+            return exchange(spec, write = WriteIntent.of(WriteKind.PATCH, target, check)) { KubeResponses.obj(bodyText(it), limits.json) }
+        }
+
+        override suspend fun delete(target: ObjectRef, options: DeleteOptions): DeleteResult {
+            val spec = KubeRequests.delete(target, options)
+            return exchange(spec, write = WriteIntent.of(WriteKind.DELETE, target, check)) {
+                KubeResponses.delete(it.status.value, bodyText(it), limits.json)
+            }
+        }
+
+        override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): DeleteCollectionResult {
+            val spec = KubeRequests.deleteCollection(target, list, options)
+            return exchange(spec, write = WriteIntent.of(WriteKind.DELETE_COLLECTION, target, check)) {
+                KubeResponses.deletedCollection(it.status.value, bodyText(it), limits.json)
+            }
+        }
+
+        override suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R {
+            // Built now, so a wrong reference fails before any I/O.
+            val spec = KubeRequests.exec(pod, options)
+            val write = WriteIntent.of(WriteKind.EXEC, pod.subresource(EXEC), check)
+            return webSocket(
+                spec,
+                options.protocols.map {
+                    it.header
+                },
+                write,
+            ) { socket -> ExecSessions.run(socket, options, limits, block) }
+        }
+
+        override suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R {
+            // Built now, so a wrong reference fails before any I/O.
+            val spec = KubeRequests.portForward(pod, options)
+            val write = WriteIntent.of(WriteKind.PORT_FORWARD, pod.subresource(PORT_FORWARD), check)
+            return webSocket(spec, listOf(PortForwardSessions.SUBPROTOCOL), write) { socket ->
+                PortForwardSessions.run(socket, options, limits, block)
+            }
+        }
+
+        override fun toString(): String = "KubeWriter($endpoint)"
+    }
+
+    /** What a write is, besides its request and its attempt: the call, its target and the caller's check. */
+    private class WriteIntent(
+        val kind: WriteKind,
+        val check: SendCheck,
+        val group: String,
+        val version: String,
+        val resource: String,
+        val subresource: String?,
+        val namespace: String?,
+        val name: String?,
+    ) {
+        companion object {
+            fun of(kind: WriteKind, target: ObjectRef, check: SendCheck): WriteIntent {
+                val gvr = target.resource.resource
+                return WriteIntent(kind, check, gvr.group, gvr.version, gvr.resource, target.subresource, target.namespace, target.name)
+            }
+
+            fun of(kind: WriteKind, target: CollectionRef, check: SendCheck): WriteIntent {
+                val gvr = target.resource.resource
+                return WriteIntent(kind, check, gvr.group, gvr.version, gvr.resource, null, target.namespace, null)
+            }
+        }
+    }
+
+    /**
+     * Asks the check of [write] about attempt [attempt] of [spec], right before it is handed to the engine: after the
+     * credentials of the attempt were resolved and after every wait of the client. A refusal, or a check that throws,
+     * is [KubeException.NotSent] with the failures of the attempts before as its suppressed exceptions; a cancellation
+     * stays a cancellation. Returns what the check saw.
+     */
+    private fun askCheck(
+        write: WriteIntent,
+        spec: RequestSpec,
+        body: ByteArray?,
+        attempt: Int,
+        earlier: List<KubeException>,
+    ): OutgoingWrite {
+        val outgoing = OutgoingWrite(
+            kind = write.kind,
+            method = spec.method.name,
+            server = endpoint.toString(),
+            tlsServerName = tlsServerName,
+            group = write.group,
+            version = write.version,
+            resource = write.resource,
+            subresource = write.subresource,
+            namespace = write.namespace,
+            name = write.name,
+            query = spec.query,
+            contentType = spec.contentType.takeIf { body != null },
+            body = body,
+            attempt = attempt,
+        )
+        val allowed = try {
+            write.check.allows(outgoing)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw notSent(NotSentReason.CHECK_FAILED, attempt, e, earlier)
+        }
+        if (!allowed) throw notSent(NotSentReason.REFUSED, attempt, null, earlier)
+        return outgoing
+    }
+
+    private fun notSent(reason: NotSentReason, attempt: Int, cause: Throwable?, earlier: List<KubeException>): KubeException.NotSent =
+        KubeException.NotSent(reason, attempt, cause).apply { earlier.forEach(::addSuppressed) }
 
     private suspend fun fetchDiscovery(path: String, accept: String, etag: String?): DiscoveryFetch {
         val spec = RequestSpec(HttpMethod.GET, path, accept = accept)
@@ -268,17 +384,25 @@ public class KtorKubeClient(
         spec: RequestSpec,
         headers: List<Pair<String, String>> = emptyList(),
         allowNotModified: Boolean = false,
+        write: WriteIntent? = null,
         handle: suspend (HttpResponse) -> R,
     ): R = guarded {
         var attempt = 1
         var result: Result<R>? = null
         val progress = AttemptProgress()
+        val body = spec.body?.encodeToByteArray()
+        // Every HTTP attempt counts, the one retry after a 401 included: that is the attempt the check is told.
+        var sent = 0
+        val earlier = ArrayList<KubeException>()
         while (result == null) {
             try {
                 result = Result.success(
                     executor.execute { credentials ->
                         progress.reset()
-                        attempt(spec, credentials, headers, allowNotModified, progress, handle)
+                        sent++
+                        if (write != null) askCheck(write, spec, body, sent, earlier)
+                        attempt(spec, body, credentials, headers, allowNotModified, progress, handle)
+                            .also { if (it is AttemptOutcome.Unauthorized) earlier += it.error }
                     },
                 )
             } catch (e: KubeException) {
@@ -295,6 +419,7 @@ public class KtorKubeClient(
                 }
                 when (decision) {
                     is RetryDecision.Retry -> {
+                        earlier += e
                         delay(decision.delay)
                         attempt++
                     }
@@ -307,6 +432,7 @@ public class KtorKubeClient(
 
     private suspend fun <R> attempt(
         spec: RequestSpec,
+        body: ByteArray?,
         credentials: Credentials,
         headers: List<Pair<String, String>>,
         allowNotModified: Boolean,
@@ -319,7 +445,7 @@ public class KtorKubeClient(
         var sentHeaders: List<Pair<String, String>> = emptyList()
         try {
             val statement = http.prepareRequest {
-                build(spec, url, credentials, headers)
+                build(spec, body, url, credentials, headers)
                 sentHeaders = this.headers.entries().flatMap { (name, values) -> values.map { name to it } }
             }
             return untilHeaders(spec, progress) {
@@ -358,8 +484,19 @@ public class KtorKubeClient(
      * executor (a 401 of the upgrade is retried once), one upgrade attempt, never retried otherwise. Exec and
      * port-forward run their sessions here, over the same [FrameSocket].
      */
-    private suspend fun <R> webSocket(spec: RequestSpec, subprotocols: List<String>, session: suspend (FrameSocket) -> R): R = guarded {
-        executor.execute { credentials -> webSocketAttempt(spec, credentials, subprotocols, session) }
+    private suspend fun <R> webSocket(
+        spec: RequestSpec,
+        subprotocols: List<String>,
+        write: WriteIntent,
+        session: suspend (FrameSocket) -> R,
+    ): R = guarded {
+        var sent = 0
+        val earlier = ArrayList<KubeException>()
+        executor.execute { credentials ->
+            sent++
+            askCheck(write, spec, null, sent, earlier)
+            webSocketAttempt(spec, credentials, subprotocols, session).also { if (it is AttemptOutcome.Unauthorized) earlier += it.error }
+        }
     }
 
     private suspend fun <R> webSocketAttempt(
@@ -380,7 +517,7 @@ public class KtorKubeClient(
         var sentHeaders: List<Pair<String, String>> = emptyList()
         try {
             val statement = http.prepareRequest {
-                build(spec, webSocketUrl, credentials, listOf(HttpHeaders.SecWebSocketProtocol to subprotocols.joinToString(", ")))
+                build(spec, null, webSocketUrl, credentials, listOf(HttpHeaders.SecWebSocketProtocol to subprotocols.joinToString(", ")))
                 sentHeaders = this.headers.entries().flatMap { (name, values) -> values.map { name to it } }
             }
             return statement.execute { response ->
@@ -457,7 +594,13 @@ public class KtorKubeClient(
         else -> throw KubeException.Api.fromResponse(status, body)
     }
 
-    private fun HttpRequestBuilder.build(spec: RequestSpec, url: String, credentials: Credentials, extra: List<Pair<String, String>>) {
+    private fun HttpRequestBuilder.build(
+        spec: RequestSpec,
+        body: ByteArray?,
+        url: String,
+        credentials: Credentials,
+        extra: List<Pair<String, String>>,
+    ) {
         method = io.ktor.http.HttpMethod.parse(spec.method.name)
         url(url)
         // An upgrade carries no Accept: the API server answers `Accept: application/json` with 406 there (seen on 1.37),
@@ -467,8 +610,8 @@ public class KtorKubeClient(
         if (!transport.gzip) header(HttpHeaders.AcceptEncoding, "identity")
         if (credentials is Credentials.Bearer) header(HttpHeaders.Authorization, "Bearer ${credentials.token.reveal()}")
         for ((name, value) in extra) header(name, value)
-        val body = spec.body
-        if (body != null) setBody(TextContent(body, ContentType.parse(spec.contentType ?: KubeMediaTypes.JSON)))
+        // The exact bytes a write's check saw (OutgoingWrite.body), sent as they are.
+        if (body != null) setBody(ByteArrayContent(body, ContentType.parse(spec.contentType ?: KubeMediaTypes.JSON)))
         val timeouts = transport.timeouts
         timeout {
             connectTimeoutMillis = timeouts.connect.inWholeMilliseconds
@@ -656,6 +799,8 @@ public class KtorKubeClient(
     private class DownstreamFailure(val original: Throwable) : RuntimeException()
 
     private companion object {
+        const val EXEC = "exec"
+        const val PORT_FORWARD = "portforward"
         const val SWITCHING_PROTOCOLS = 101
         const val UNAUTHORIZED = 401
         const val FORBIDDEN = 403

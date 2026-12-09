@@ -17,8 +17,12 @@ kotlin {
     iosSimulatorArm64()
 
     sourceSets {
+        // The fake implements the client's writer; its code and tests opt in to the marker here.
+        all { languageSettings.optIn("io.github.johnnycube.kubekmp.writes.KubeWriteApi") }
         commonMain.dependencies {
             api(project(":kube-kmp-client"))
+            // Not api, as in the client: a test set without kube-kmp-writes uses the fake for reads only.
+            implementation(project(":kube-kmp-writes"))
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

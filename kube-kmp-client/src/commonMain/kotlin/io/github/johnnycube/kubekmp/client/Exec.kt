@@ -9,6 +9,7 @@ import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.stream.ExecOutput
 import io.github.johnnycube.kubekmp.stream.ExecSession
 import io.github.johnnycube.kubekmp.stream.execFailureReason
+import io.github.johnnycube.kubekmp.writes.KubeWriter
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -31,19 +32,19 @@ public class ExecResult(
 }
 
 /**
- * Runs a command to its end and collects its output: [KubeClient.exec] for a command without interaction, such as
+ * Runs a command to its end and collects its output: [KubeWriter.exec] for a command without interaction, such as
  * `listOf("sh", "-c", "command -v bash")` to find a shell. [input], if given, is written to the command's input,
  * which is then closed; that needs [ExecOptions.stdin]. [input] is at most 1 MiB: it waits in memory until the
- * network takes it (see "Backpressure" at [ExecSession]), and a command fed more belongs in [KubeClient.exec] with
+ * network takes it (see "Backpressure" at [ExecSession]), and a command fed more belongs in [KubeWriter.exec] with
  * input in steps. The end of input reaches the command only under `v5.channel.k8s.io`: when the server speaks
  * `v4.channel.k8s.io` only, a call with [input] fails at once with [KubeException.Transport] and
  * [TransportFailure.Protocol] ([ExecFailureReason.PROTOCOL_NOT_SUPPORTED]) instead of waiting for ever for a
  * command that waits for the end of its input.
  *
  * Output past [maxOutputBytes] (stdout and stderr together) is read and dropped, and the result says so. Throws what
- * [KubeClient.exec] and [ExecSession.awaitExit] throw; [execFailureReason] names the known cases.
+ * [KubeWriter.exec] and [ExecSession.awaitExit] throw; [execFailureReason] names the known cases.
  */
-public suspend fun KubeClient.execAndCollect(
+public suspend fun KubeWriter.execAndCollect(
     pod: ObjectRef,
     options: ExecOptions,
     input: ByteArray? = null,

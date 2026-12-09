@@ -16,7 +16,9 @@ implementation has to do.
 Status:
 - `KtorKubeClient`, `KubeClients` and the engine factories exist; see "Building a client". The OkHttp engine is
   tested against a local TLS server, the Darwin engine compiles for iOS but has not run yet.
-- Exec runs over WebSocket (`KubeClient.exec`, see "Exec" below), and so does port-forward (`KubeClient.portForward`
+- `KubeClient` reads only. The writes, exec and port-forward included, are on the client's writer, `writer(check)`,
+  see "The writer and its send check" below.
+- Exec runs over WebSocket (`KubeWriter.exec`, see "Exec" below), and so does port-forward (`KubeWriter.portForward`
   and the local listener `forwardLocalPort`, see "Port-forward" below). Attach belongs to a later phase.
 
 ## Module layout
@@ -25,10 +27,10 @@ Status:
 | --- | --- | --- |
 | `kube-kmp-core` | serialization | `KubeObject`, `ResourcePaths` and its scope types, `KubeException` (with `NotSent`), the write options and results (package `io.github.johnnycube.kubekmp.client`), `KubeStatus`, watch and Table parsing, `KubeLimits` / `JsonLimits`, `ServerOrigin` / `WebUrl` (from the auth/config branch), `@InternalKubeKmpApi` |
 | `kube-kmp-transport` | core, coroutines; engines: Ktor, OkHttp, CIO, Darwin, crypto | `CredentialSource` and the 401 contract, `ServerEndpoint`, `TlsTrust` / `ClientIdentity` / `TlsConfig`, `CaPinning`, timeouts, retry, limits, `EngineFactory` / `EnginePool`, header redaction, `EngineErrors`. `commonMain` has no crypto and no Ktor; the engine factories in `jvmMain` / `iosMain` do |
-| `kube-kmp-client` | core, transport (api), stream (api), Ktor core | `KubeClient`, `KtorKubeClient`, `KubeClients`, `KubeEngines`, per-verb options, request building and response decoding, discovery and its cache, informer |
+| `kube-kmp-client` | core, transport (api), stream (api), Ktor core; writes (implementation) | `KubeClient` (reads and `review`), `writer(check)` and `KubeWriterProvider`, `KtorKubeClient` and its writer, `KubeClients`, `KubeEngines`, per-verb options, request building and response decoding, discovery and its cache, informer; the `KubeWriter` extensions `serverSideApply`, `execAndCollect`, `forwardLocalPort` |
 | `kube-kmp-stream` | core, transport (api) | Channel protocol negotiation and codec for exec and attach; the exec session and the port-forward connection over the `FrameSocket` port |
-| `kube-kmp-testing` | client | `FakeKubeClient` for consumers' tests |
-| `kube-kmp-writes` | core, stream (api) | The write API for 0.3.0: `KubeWriter`, `SendCheck`, `OutgoingWrite`, `WriteKind`, the `KubeWriteApi` marker. Not used by the client yet; the writes are still members of `KubeClient` |
+| `kube-kmp-testing` | client; writes (implementation) | `FakeKubeClient` for consumers' tests, a `KubeWriterProvider` whose writer asks the check |
+| `kube-kmp-writes` | core, stream (api) | The write API: `KubeWriter`, `SendCheck`, `OutgoingWrite`, `WriteKind`, the `KubeWriteApi` marker. No implementation; the client implements the writer and hands it out with `writer(check)` |
 
 Plumbing marked `@InternalKubeKmpApi` includes the JSON helpers, `KubeRequests` / `KubeResponses`,
 `WatchLineFramer`, `KubeJson` and `KubeMediaTypes`.
@@ -54,6 +56,17 @@ interface KubeClient : AutoCloseable {
         table: TableOptions = TableOptions(IncludeObject.OBJECT),
     ): Flow<TableWatchEvent>
     fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine> // one container of a core v1 pod
+    suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject // the one POST: a self-subject review
+    suspend fun getRaw(request: RawGet): RawResponse
+    override fun close()
+}
+enum class ReviewResource { SELF_SUBJECT_ACCESS_REVIEWS, SELF_SUBJECT_RULES_REVIEWS, SELF_SUBJECT_REVIEWS }
+suspend fun KubeClient.listAll(target: CollectionRef, options: ListOptions = ListOptions(), maxRestarts: Int = 2): KubeList
+
+// The writes: kube-kmp-writes on the compile classpath and an opt-in to KubeWriteApi.
+@KubeWriteApi fun KubeClient.writer(check: SendCheck = SendCheck.Always): KubeWriter
+@InternalKubeKmpApi interface KubeWriterProvider { @KubeWriteApi fun writer(check: SendCheck): KubeWriter }
+@KubeWriteApi interface KubeWriter { // kube-kmp-writes
     suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions = CreateOptions()): KubeObject
     suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions = UpdateOptions()): KubeObject
     suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions = PatchOptions()): KubeObject
@@ -63,11 +76,10 @@ interface KubeClient : AutoCloseable {
         list: ListOptions = ListOptions(limit = null), // selectors only: limit and continue are never sent
         options: DeleteOptions = DeleteOptions(),
     ): DeleteCollectionResult // Objects(items, resourceVersion) | Unlisted(status)
-    suspend fun getRaw(request: RawGet): RawResponse
-    override fun close()
+    suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R
+    suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R
 }
-suspend fun KubeClient.listAll(target: CollectionRef, options: ListOptions = ListOptions(), maxRestarts: Int = 2): KubeList
-suspend fun KubeClient.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
+suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
 ```
 
 Per-verb options:
@@ -376,10 +388,11 @@ enum class ExecFailureReason {
 }
 val KubeException.execFailureReason: ExecFailureReason?
 
-// kube-kmp-client, a member of KubeClient
+// kube-kmp-writes, a member of KubeWriter
 suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R
+// kube-kmp-client
 class ExecResult(val exit: ExecExit, val stdout: ByteArray, val stderr: ByteArray, val truncated: Boolean)
-suspend fun KubeClient.execAndCollect(pod: ObjectRef, options: ExecOptions, input: ByteArray? = null, maxOutputBytes: Int = 1 MiB): ExecResult
+suspend fun KubeWriter.execAndCollect(pod: ObjectRef, options: ExecOptions, input: ByteArray? = null, maxOutputBytes: Int = 1 MiB): ExecResult
 
 // port-forward, kube-kmp-stream
 data class PortForwardOptions(val port: Int, val maxBufferedBytes: Int = 4 MiB) // one port per connection
@@ -393,7 +406,7 @@ enum class PortForwardFailureReason {
 }
 val KubeException.portForwardFailureReason: PortForwardFailureReason?
 
-// kube-kmp-client: a member of KubeClient, and the local listener (commonMain types, jvmMain entry point)
+// a member of KubeWriter, and the local listener of kube-kmp-client (commonMain types, jvmMain entry point)
 suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R
 enum class LoopbackAddress(val literal: String) { IPV4, IPV6 }   // 127.0.0.1, ::1; nothing else
 data class LocalPortForwardOptions(
@@ -402,7 +415,7 @@ data class LocalPortForwardOptions(
 )
 interface LocalPortForward { val pod; val podPort; val address; val localPort; val state: StateFlow<LocalPortForwardState> }
 data class LocalPortForwardState(val activeConnections: Int, val acceptedConnections: Long, val failedConnections: Long, val lastFailure: KubeException?)
-suspend fun <R> KubeClient.forwardLocalPort(pod: ObjectRef, options: LocalPortForwardOptions, block: suspend (LocalPortForward) -> R): R // JVM, Android
+suspend fun <R> KubeWriter.forwardLocalPort(pod: ObjectRef, options: LocalPortForwardOptions, block: suspend (LocalPortForward) -> R): R // JVM, Android; asks the check per connection
 class LocalBindException(val address: LoopbackAddress, val port: Int, detail: String)
 
 // transport additions
@@ -492,7 +505,7 @@ handshake and token, never retried. kubectl multiplexes connections as streams o
 newer servers also tunnel through a WebSocket (`SPDY/3.1+portforward.k8s.io`); see `docs/COMPATIBILITY.md` for why
 this client does not speak SPDY.
 
-The connection (`KubeClient.portForward`) lives while its block runs, like exec. A reader takes the frames on its
+The connection (`KubeWriter.portForward`) lives while its block runs, like exec. A reader takes the frames on its
 own and keeps unread data up to `PortForwardOptions.maxBufferedBytes` (4 MiB, never more than
 `TransportLimits.maxStreamBacklogBytes`); past it the connection fails with `ResponseTooLarge(STREAM_BACKLOG)`. That
 is the only backpressure from the pod there is: OkHttp reads a WebSocket as fast as the network delivers and Ktor's
@@ -544,11 +557,12 @@ Security: any process on the device can connect to a loopback port, on Android e
 pod with the user's credentials while the forward runs. The app has to keep forwards visible (the foreground
 service with its notification of M5-4) and stoppable.
 
-iOS: the forwarding is common code (`LocalPortForwards.run` over the `@InternalKubeKmpApi` ports `LoopbackListener`
-and `LocalSocket`); only the JVM implements the listener. An iOS listener on POSIX sockets, or on ktor-network (a
-new dependency), is the missing piece. `KubeClient.portForward` itself is common and runs on iOS as exec does.
+iOS: the forwarding is common code (the `@InternalKubeKmpApi` `KubeWriter.forwardLocalPort(listener, ...)` over the
+ports `LoopbackListener` and `LocalSocket`); only the JVM implements the listener. An iOS listener on POSIX sockets,
+or on ktor-network (a new dependency), is the missing piece. `KubeWriter.portForward` itself is common and runs on
+iOS as exec does.
 
-The fake: `FakeKubeClient.portForward` opens a `FakePortForward` per connection, the pod's application played by
+The fake: the port-forward of `FakeKubeClient`'s writer opens a `FakePortForward` per connection, the pod's application played by
 the test (`awaitPortForward`, `read`, `write`, `close`, `refuse`, `disconnect`), with the library's real connection
 over it; `failPortForward` and `FakePortForwardErrors` script the refusals. `forwardLocalPort` runs against the fake
 too, with real loopback sockets.
@@ -905,6 +919,37 @@ describes what was built.
 11. **Tests.** Add MockEngine contract tests in `kube-kmp-testing` that run the same scenarios against
     `FakeKubeClient` and the Ktor client, so the fake stays faithful.
 
+## The writer and its send check
+
+`KubeClient` reads: every call is a GET, except `review`, a POST of a self-subject review that the server stores
+nothing of. Everything that changes the cluster or runs code in it is on the client's writer:
+
+```kotlin
+// build.gradle.kts of the module that writes: implementation("…:kube-kmp-writes"), and
+// languageSettings.optIn("io.github.johnnycube.kubekmp.writes.KubeWriteApi")
+val writer = client.writer(check)                       // the same client: one session, no second login
+writer.patch(target, Patch.Merge(body))                 // asks check right before each attempt
+```
+
+- The writer is a view of the client, not a client of its own: the same server, TLS settings, engine and connection
+  pool, credential source with its refresh and its one retry after a 401, retry policy, timeouts and limits.
+  `writer` takes nothing but the check. Closing the client ends its writers.
+- kube-kmp-client depends on kube-kmp-writes with `implementation`: a module that does not declare kube-kmp-writes
+  itself cannot name `KubeWriter` and so cannot write. The marker `KubeWriteApi` makes every use an explicit opt-in.
+- The check (`SendCheck.allows(OutgoingWrite)`) is asked once per attempt: after its credentials were resolved and
+  after every wait of the client (a `Retry-After`, the refresh after a 401, a slow credential source), right before
+  the request is handed to the engine, and before every WebSocket upgrade of an exec or port-forward, so before each
+  connection of `forwardLocalPort`. `OutgoingWrite` is exactly what is about to leave: kind, method, server, the
+  configured TLS server name, group, version, resource, subresource, namespace, name, the query as sent, the content
+  type and the body's bytes, which are the bytes sent, and the attempt (the retry after a 401 counts).
+- False, or a check that throws, ends the call with `KubeException.NotSent` (`REFUSED`, `CHECK_FAILED`, the attempt):
+  nothing of that attempt was sent, it is not tried again, and the failures of the attempts before (a 429, a 401, a
+  failed connect, none of which applied anything) are its suppressed exceptions. A cancellation thrown by the check
+  stays a cancellation. Reads never ask it. Without a check, `SendCheck.Always` allows every attempt.
+- A client of its own (a fake, a decorator) writes only as a `KubeWriterProvider` (`@InternalKubeKmpApi`); for any
+  other `writer` throws `IllegalArgumentException`. `FakeKubeClient` is one: its writer asks the check once per
+  write, before anything is recorded or changed.
+
 ## Writes: server-side apply, dry run, conflicts
 
 ### Calls
@@ -913,7 +958,7 @@ describes what was built.
 sealed interface Patch { Json(body); Merge(body); StrategicMerge(body); Apply(body, fieldManager, force = false) } // toString hides body
 fun Patch.Apply.Companion.of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Patch.Apply
 data class ApplyOptions(fieldManager: String, force: Boolean = false, dryRun: Boolean = false, fieldValidation: FieldValidation? = null)
-suspend fun KubeClient.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
+suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
 sealed interface DeleteResult { Deleted(status); Object(obj) { val stillExists: Boolean } }
 sealed interface DeleteCollectionResult { Objects(items, resourceVersion); Unlisted(status) }
 
@@ -1128,7 +1173,7 @@ fun showsPodsAndReactsToChanges() = runTest {
     runCurrent()
     assertEquals(listOf("a", "b"), snapshots.last().items.map { it.name })
 
-    val created = client.create(pods.inNamespace("shop"), KubeObject.parse(podJson("c")))
+    val created = client.writer().create(pods.inNamespace("shop"), KubeObject.parse(podJson("c")))
     watch.send(WatchEvent.Added(created)) // writes do not emit events by themselves
     runCurrent()
 

@@ -16,6 +16,7 @@ import io.github.johnnycube.kubekmp.client.PropagationPolicy
 import io.github.johnnycube.kubekmp.client.UpdateOptions
 import io.github.johnnycube.kubekmp.client.WriteOptions
 import io.github.johnnycube.kubekmp.client.serverSideApply
+import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.FieldManagerConflict
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
@@ -164,7 +165,7 @@ internal class World(val client: KubeClient, val namespace: String, val backing:
      */
     suspend fun awaitScheduled(target: ObjectRef) {
         if (backing != null) {
-            backing.patch(target, Patch.Merge("""{"spec":{"nodeName":"node-1"}}"""))
+            backing.writer().patch(target, Patch.Merge("""{"spec":{"nodeName":"node-1"}}"""))
             return
         }
         repeat(WAIT_ATTEMPTS) {
@@ -191,7 +192,7 @@ abstract class WriteContract {
     @Test
     fun applyCreatesTheObjectAndOwnsItsFields() = world {
         val configuration = configMap("""{"a":"1","b":"2"}""")
-        val applied = client.serverSideApply(settings, configuration, ApplyOptions("pock8s"))
+        val applied = client.writer().serverSideApply(settings, configuration, ApplyOptions("pock8s"))
         assertEquals("settings", applied.name)
         assertEquals(namespace, applied.namespace)
         assertTrue(applied.uid != null)
@@ -213,28 +214,28 @@ abstract class WriteContract {
 
     @Test
     fun applyUpdatesAndRemovesTheFieldsOfItsOwnManager() = world {
-        val first = client.serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("pock8s"))
+        val first = client.writer().serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("pock8s"))
         // The same manager applies again: a changes, b is no longer applied and goes, c is new.
-        val second = client.serverSideApply(settings, configMap("""{"a":"changed","c":"3"}"""), ApplyOptions("pock8s"))
+        val second = client.writer().serverSideApply(settings, configMap("""{"a":"changed","c":"3"}"""), ApplyOptions("pock8s"))
         assertEquals(mapOf("a" to "changed", "c" to "3"), second.stringMap("data"))
         assertEquals(mapOf("pock8s" to setOf("a", "c")), dataOwners(second))
         assertEquals(first.uid, second.uid)
         assertTrue(first.resourceVersion != second.resourceVersion)
         // Applying what is already there changes nothing, the resource version included.
-        val again = client.serverSideApply(settings, configMap("""{"a":"changed","c":"3"}"""), ApplyOptions("pock8s"))
+        val again = client.writer().serverSideApply(settings, configMap("""{"a":"changed","c":"3"}"""), ApplyOptions("pock8s"))
         assertEquals(second.resourceVersion, again.resourceVersion)
     }
 
     @Test
     fun anotherManagersFieldIsAConflictWithFieldAndOwner() = world {
-        client.serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("alice"))
+        client.writer().serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("alice"))
         // bob patches b: an update takes the field without asking.
-        client.patch(settings, Patch.Merge("""{"data":{"b":"bob"}}"""), PatchOptions(WriteOptions(fieldManager = "bob")))
-        client.serverSideApply(settings, configMap("""{"c":"3"}"""), ApplyOptions("carol"))
+        client.writer().patch(settings, Patch.Merge("""{"data":{"b":"bob"}}"""), PatchOptions(WriteOptions(fieldManager = "bob")))
+        client.writer().serverSideApply(settings, configMap("""{"c":"3"}"""), ApplyOptions("carol"))
         val before = client.get(settings)
 
         val error = assertFailsWith<KubeException.Api> {
-            client.serverSideApply(settings, configMap("""{"a":"mine","b":"mine","c":"mine","d":"new"}"""), ApplyOptions("pock8s"))
+            client.writer().serverSideApply(settings, configMap("""{"a":"mine","b":"mine","c":"mine","d":"new"}"""), ApplyOptions("pock8s"))
         }
         assertEquals(409, error.code)
         assertTrue(error.isFieldManagerConflict)
@@ -257,32 +258,32 @@ abstract class WriteContract {
 
     @Test
     fun theSameValueIsSharedAndNeverAConflict() = world {
-        client.serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("alice"))
-        val shared = client.serverSideApply(settings, configMap("""{"a":"1"}"""), ApplyOptions("pock8s"))
+        client.writer().serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("alice"))
+        val shared = client.writer().serverSideApply(settings, configMap("""{"a":"1"}"""), ApplyOptions("pock8s"))
         assertEquals(mapOf("alice" to setOf("a", "b"), "pock8s" to setOf("a")), dataOwners(shared))
         // alice lets go of a: the field stays, because pock8s still owns it.
-        val released = client.serverSideApply(settings, configMap("""{"b":"2"}"""), ApplyOptions("alice"))
+        val released = client.writer().serverSideApply(settings, configMap("""{"b":"2"}"""), ApplyOptions("alice"))
         assertEquals(mapOf("a" to "1", "b" to "2"), released.stringMap("data"))
         assertEquals(mapOf("alice" to setOf("b"), "pock8s" to setOf("a")), dataOwners(released))
     }
 
     @Test
     fun forceTakesTheFieldsFromTheirOwners() = world {
-        client.serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("alice"))
+        client.writer().serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("alice"))
         val configuration = configMap("""{"a":"mine"}""")
         assertTrue(
             assertFailsWith<KubeException.Api> {
-                client.serverSideApply(settings, configuration, ApplyOptions("pock8s"))
+                client.writer().serverSideApply(settings, configuration, ApplyOptions("pock8s"))
             }.isFieldManagerConflict,
         )
-        val forced = client.serverSideApply(settings, configuration, ApplyOptions("pock8s", force = true))
+        val forced = client.writer().serverSideApply(settings, configuration, ApplyOptions("pock8s", force = true))
         assertEquals(mapOf("a" to "mine", "b" to "2"), forced.stringMap("data"))
         assertEquals(mapOf("alice" to setOf("b"), "pock8s" to setOf("a")), dataOwners(forced))
         fake { assertTrue(it.calls.last().path.endsWith("?fieldManager=pock8s&force=true")) }
         // Now alice is the one who conflicts.
         val back =
             assertFailsWith<KubeException.Api> {
-                client.serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("alice"))
+                client.writer().serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("alice"))
             }
         assertEquals(listOf(".data.a" to "pock8s"), back.fieldManagerConflicts.map { it.field to it.manager })
     }
@@ -295,7 +296,7 @@ abstract class WriteContract {
     fun anEditOfSomeoneElsesObjectConflictsKeepsWhatItDroppedAndSharesWhatItSent() = world {
         // The object comes from a create, as with `kubectl create`: its creator owns every field, as an update.
         val creator = CreateOptions(WriteOptions(fieldManager = "kubectl-create"))
-        client.create(configMaps.inNamespace(namespace), configMap("""{"a":"1","b":"2","c":"3"}"""), creator)
+        client.writer().create(configMaps.inNamespace(namespace), configMap("""{"a":"1","b":"2","c":"3"}"""), creator)
         // The editor reads the object, changes one value, drops one key, and applies the whole object.
         val live = client.get(settings)
         val edited = KubeObject.parse(live.raw.toString().replace(""""a":"1"""", """"a":"edited"""").replace(""","c":"3"""", ""))
@@ -303,9 +304,9 @@ abstract class WriteContract {
         // 1. A changed value of a field somebody else wrote is a conflict, always: for an object made by another
         //    tool, force is the ordinary way to save an edit.
         val conflict =
-            assertFailsWith<KubeException.Api> { client.serverSideApply(settings, edited, ApplyOptions("pock8s", dryRun = true)) }
+            assertFailsWith<KubeException.Api> { client.writer().serverSideApply(settings, edited, ApplyOptions("pock8s", dryRun = true)) }
         assertEquals(listOf(".data.a" to "kubectl-create"), conflict.fieldManagerConflicts.map { it.field to it.manager })
-        val saved = client.serverSideApply(settings, edited, ApplyOptions("pock8s", force = true))
+        val saved = client.writer().serverSideApply(settings, edited, ApplyOptions("pock8s", force = true))
         // 2. The key the editor dropped is still there. An apply removes only what its own manager applied before;
         //    leaving out a field of somebody else removes nothing, and the apply succeeds all the same.
         assertEquals(mapOf("a" to "edited", "b" to "2", "c" to "3"), saved.stringMap("data"))
@@ -316,21 +317,21 @@ abstract class WriteContract {
         // field manager; and only the resource version protects the writes of others.
         val current = client.get(settings)
         val dropped = KubeObject.parse(current.raw.toString().replace(""","c":"3"""", ""))
-        val replaced = client.update(settings, dropped, UpdateOptions(WriteOptions(fieldManager = "pock8s")))
+        val replaced = client.writer().update(settings, dropped, UpdateOptions(WriteOptions(fieldManager = "pock8s")))
         assertEquals(mapOf("a" to "edited", "b" to "2"), replaced.stringMap("data"))
-        assertTrue(assertFailsWith<KubeException.Api> { client.update(settings, dropped) }.isStaleConflict)
+        assertTrue(assertFailsWith<KubeException.Api> { client.writer().update(settings, dropped) }.isStaleConflict)
     }
 
     /** The price of rule 3: a field an editor shares is no longer removed when its first owner stops applying it. */
     @Test
     fun aSharedFieldSurvivesItsFirstOwnerLettingGo() = world {
         // An owner that applies its manifest, as a GitOps controller does.
-        client.serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("gitops"))
+        client.writer().serverSideApply(settings, configMap("""{"a":"1","b":"2"}"""), ApplyOptions("gitops"))
         // An editor saves the live object without changing a value: no conflict, and it co-owns both keys.
-        val saved = client.serverSideApply(settings, client.get(settings), ApplyOptions("pock8s"))
+        val saved = client.writer().serverSideApply(settings, client.get(settings), ApplyOptions("pock8s"))
         assertEquals(mapOf("gitops" to setOf("a", "b"), "pock8s" to setOf("a", "b")), dataOwners(saved))
         // The manifest drops b. Without the editor that would remove the key; now it stays, owned by the editor alone.
-        val synced = client.serverSideApply(settings, configMap("""{"a":"1"}"""), ApplyOptions("gitops"))
+        val synced = client.writer().serverSideApply(settings, configMap("""{"a":"1"}"""), ApplyOptions("gitops"))
         assertEquals(mapOf("a" to "1", "b" to "2"), synced.stringMap("data"))
         assertEquals(mapOf("gitops" to setOf("a"), "pock8s" to setOf("a", "b")), dataOwners(synced))
     }
@@ -339,41 +340,45 @@ abstract class WriteContract {
     fun aDryRunReturnsTheResultAndChangesNothing() = world {
         val dry = WriteOptions(dryRun = true)
         // Create and apply of an object that does not exist: the answer has a uid and no resource version.
-        val wouldCreate = client.create(configMaps.inNamespace(namespace), configMap("""{"a":"1"}"""), CreateOptions(dry))
+        val wouldCreate = client.writer().create(configMaps.inNamespace(namespace), configMap("""{"a":"1"}"""), CreateOptions(dry))
         assertEquals(mapOf("a" to "1"), wouldCreate.stringMap("data"))
         assertTrue(wouldCreate.uid != null)
         assertNull(wouldCreate.resourceVersion)
-        val wouldApply = client.serverSideApply(settings, configMap("""{"a":"1"}"""), ApplyOptions("pock8s", dryRun = true))
+        val wouldApply = client.writer().serverSideApply(settings, configMap("""{"a":"1"}"""), ApplyOptions("pock8s", dryRun = true))
         assertEquals(mapOf("pock8s" to setOf("a")), dataOwners(wouldApply))
         assertTrue(assertFailsWith<KubeException.Api> { client.get(settings) }.isNotFound)
         fake { assertEquals("0", it.resourceVersion) }
 
-        val live = client.serverSideApply(settings, configMap("""{"a":"1","b":"2"}""", metadata = TMP), ApplyOptions("alice"))
+        val live = client.writer().serverSideApply(settings, configMap("""{"a":"1","b":"2"}""", metadata = TMP), ApplyOptions("alice"))
         val version = live.resourceVersion
         // Update, patch, apply with force, and a conflict: each answers as the real call would.
-        val updated = client.update(
+        val updated = client.writer().update(
             settings,
             configMap("""{"a":"updated"}""", metadata = ""","resourceVersion":"$version""""),
             UpdateOptions(dry),
         )
         assertEquals(mapOf("a" to "updated"), updated.stringMap("data"))
-        val patched = client.patch(settings, Patch.Merge("""{"data":{"b":null,"c":"3"}}"""), PatchOptions(dry))
+        val patched = client.writer().patch(settings, Patch.Merge("""{"data":{"b":null,"c":"3"}}"""), PatchOptions(dry))
         assertEquals(mapOf("a" to "1", "c" to "3"), patched.stringMap("data"))
-        val jsonPatched = client.patch(settings, Patch.Json("""[{"op":"remove","path":"/data/b"}]"""), PatchOptions(dry))
+        val jsonPatched = client.writer().patch(settings, Patch.Json("""[{"op":"remove","path":"/data/b"}]"""), PatchOptions(dry))
         assertEquals(mapOf("a" to "1"), jsonPatched.stringMap("data"))
         val conflict = assertFailsWith<KubeException.Api> {
-            client.serverSideApply(settings, configMap("""{"a":"mine"}"""), ApplyOptions("pock8s", dryRun = true))
+            client.writer().serverSideApply(settings, configMap("""{"a":"mine"}"""), ApplyOptions("pock8s", dryRun = true))
         }
         assertEquals(listOf(".data.a"), conflict.fieldManagerConflicts.map { it.field })
-        val forced = client.serverSideApply(settings, configMap("""{"a":"mine"}"""), ApplyOptions("pock8s", force = true, dryRun = true))
+        val forced = client.writer().serverSideApply(
+            settings,
+            configMap("""{"a":"mine"}"""),
+            ApplyOptions("pock8s", force = true, dryRun = true),
+        )
         assertEquals(mapOf("a" to "mine", "b" to "2"), forced.stringMap("data"))
         assertEquals(mapOf("alice" to setOf("b"), "pock8s" to setOf("a")), dataOwners(forced))
         assertEquals(version, forced.resourceVersion)
         // Delete and delete collection: the answer of the real call, nothing gone.
-        val deleted = assertIs<DeleteResult.Deleted>(client.delete(settings, background.copy(dryRun = true)))
+        val deleted = assertIs<DeleteResult.Deleted>(client.writer().delete(settings, background.copy(dryRun = true)))
         assertEquals(live.uid, deleted.status.details?.uid)
         val selected = ListOptions(labelSelector = "tmp=1")
-        val wouldGo = client.deleteCollection(configMaps.inNamespace(namespace), selected, background.copy(dryRun = true))
+        val wouldGo = client.writer().deleteCollection(configMaps.inNamespace(namespace), selected, background.copy(dryRun = true))
         assertEquals(listOf("settings"), assertIs<DeleteCollectionResult.Objects>(wouldGo).items.map { it.name })
 
         val after = client.get(settings)
@@ -397,10 +402,12 @@ abstract class WriteContract {
                 if (replicas >= 0) emptyList() else listOf(StatusCause(StatusCauseReasons.FIELD_VALUE_INVALID, message, "spec.replicas"))
             }
         }
-        client.serverSideApply(web, deployment(1), ApplyOptions("pock8s"))
+        client.writer().serverSideApply(web, deployment(1), ApplyOptions("pock8s"))
         for (dryRun in listOf(true, false)) {
             val error =
-                assertFailsWith<KubeException.Api> { client.serverSideApply(web, deployment(-1), ApplyOptions("pock8s", dryRun = dryRun)) }
+                assertFailsWith<KubeException.Api> {
+                    client.writer().serverSideApply(web, deployment(-1), ApplyOptions("pock8s", dryRun = dryRun))
+                }
             assertEquals(422, error.code)
             assertTrue(error.isInvalid)
             assertFalse(error.isConflict)
@@ -420,12 +427,12 @@ abstract class WriteContract {
                 error.status.message,
             )
         }
-        assertTrue(assertFailsWith<KubeException.Api> { client.update(web, deployment(-3)) }.isInvalid)
-        assertTrue(assertFailsWith<KubeException.Api> { client.patch(web, Patch.Merge("""{"spec":{"replicas":-3}}""")) }.isInvalid)
+        assertTrue(assertFailsWith<KubeException.Api> { client.writer().update(web, deployment(-3)) }.isInvalid)
+        assertTrue(assertFailsWith<KubeException.Api> { client.writer().patch(web, Patch.Merge("""{"spec":{"replicas":-3}}""")) }.isInvalid)
         assertEquals(1L, client.get(web).long("spec", "replicas"))
         // A create without a name is invalid without any rule.
         val nameless = KubeObject.parse("""{"apiVersion":"v1","kind":"ConfigMap","metadata":{}}""")
-        val required = assertFailsWith<KubeException.Api> { client.create(configMaps.inNamespace(namespace), nameless) }
+        val required = assertFailsWith<KubeException.Api> { client.writer().create(configMaps.inNamespace(namespace), nameless) }
         assertEquals(StatusCauseReasons.FIELD_VALUE_REQUIRED, required.causes.single().reason)
         assertEquals("metadata.name", required.causes.single().field)
     }
@@ -433,14 +440,16 @@ abstract class WriteContract {
     @Test
     fun aMalformedApplyConfigurationIsABadRequest() = world {
         val untyped = KubeObject.parse("""{"metadata":{"name":"settings"},"data":{}}""")
-        val typeless = assertFailsWith<KubeException.Api> { client.serverSideApply(settings, untyped, ApplyOptions("pock8s")) }
+        val typeless = assertFailsWith<KubeException.Api> { client.writer().serverSideApply(settings, untyped, ApplyOptions("pock8s")) }
         assertTrue(typeless.isBadRequest)
         assertEquals("invalid object type: /, Kind=", typeless.status.message)
         val misnamed =
-            assertFailsWith<KubeException.Api> { client.serverSideApply(settings, configMap("{}", name = "other"), ApplyOptions("pock8s")) }
+            assertFailsWith<KubeException.Api> {
+                client.writer().serverSideApply(settings, configMap("{}", name = "other"), ApplyOptions("pock8s"))
+            }
         assertEquals("the name of the object (other) does not match the name on the URL (settings)", misnamed.status.message)
         // A configuration of another version or kind than the target's.
-        client.create(deployments.inNamespace(namespace), deployment(0))
+        client.writer().create(deployments.inNamespace(namespace), deployment(0))
         fun retyped(apiVersion: String, kind: String) = KubeObject.parse(
             deployment(
                 0,
@@ -452,14 +461,17 @@ abstract class WriteContract {
             retyped("apps/v1", "ReplicaSet") to "apps/v1, Kind=ReplicaSet",
         )) {
             val mistyped =
-                assertFailsWith<KubeException.Api> { client.serverSideApply(web, configuration, ApplyOptions("pock8s", dryRun = true)) }
+                assertFailsWith<KubeException.Api> {
+                    client.writer().serverSideApply(web, configuration, ApplyOptions("pock8s", dryRun = true))
+                }
             assertTrue(mistyped.isBadRequest, "${mistyped.code} $type")
             assertEquals("invalid object type: $type", mistyped.status.message)
         }
         // A field the kind does not have. The fake has no schema, so there the server's answer is scripted.
         val bogus = KubeObject.parse(deployment(0).raw.toString().replace(""""replicas":0""", """"replicas":0,"bogus":true"""))
         fake { it.failNext(Verb.PATCH, FakeWriteErrors.applySchemaError(bogus, ".spec.bogus: field not declared in schema")) }
-        val schema = assertFailsWith<KubeException.Api> { client.serverSideApply(web, bogus, ApplyOptions("pock8s", force = true)) }
+        val schema =
+            assertFailsWith<KubeException.Api> { client.writer().serverSideApply(web, bogus, ApplyOptions("pock8s", force = true)) }
         assertTrue(schema.isApplySchemaError)
         assertFalse(schema.isRetryable)
         assertEquals(500, schema.code)
@@ -473,19 +485,19 @@ abstract class WriteContract {
         val missing = deployments.obj("missing", namespace).subresource("scale")
         assertTrue(
             assertFailsWith<KubeException.Api> {
-                client.serverSideApply(missing, scale(1, "missing"), ApplyOptions("pock8s"))
+                client.writer().serverSideApply(missing, scale(1, "missing"), ApplyOptions("pock8s"))
             }.isNotFound,
         )
     }
 
     @Test
     fun aStaleResourceVersionIsAConflictWithoutFieldManagers() = world {
-        val first = client.serverSideApply(settings, configMap("""{"a":"1"}"""), ApplyOptions("pock8s"))
-        client.patch(settings, Patch.Merge("""{"data":{"b":"2"}}"""))
+        val first = client.writer().serverSideApply(settings, configMap("""{"a":"1"}"""), ApplyOptions("pock8s"))
+        client.writer().patch(settings, Patch.Merge("""{"data":{"b":"2"}}"""))
         val stale = configMap("""{"a":"2"}""", metadata = ""","resourceVersion":"${first.resourceVersion}"""")
         val writes = listOf<suspend () -> KubeObject>(
-            { client.update(settings, stale) },
-            { client.serverSideApply(settings, stale, ApplyOptions("pock8s")) },
+            { client.writer().update(settings, stale) },
+            { client.writer().serverSideApply(settings, stale, ApplyOptions("pock8s")) },
         )
         for (write in writes) {
             val error = assertFailsWith<KubeException.Api> { write() }
@@ -500,46 +512,50 @@ abstract class WriteContract {
 
     @Test
     fun theGenerationCountsChangesOfTheSpecAndAWriteThatChangesNothingIsNone() = world {
-        val created = client.create(deployments.inNamespace(namespace), deployment(0))
+        val created = client.writer().create(deployments.inNamespace(namespace), deployment(0))
         assertEquals(1L, created.generation)
-        assertEquals(1L, client.patch(web, Patch.Merge("""{"metadata":{"labels":{"x":"y"}}}""")).generation)
-        assertEquals(2L, client.patch(web, Patch.Merge("""{"spec":{"paused":true}}""")).generation)
-        assertEquals(2L, client.patch(web, Patch.Merge("""{"spec":{"paused":true}}""")).generation)
+        assertEquals(1L, client.writer().patch(web, Patch.Merge("""{"metadata":{"labels":{"x":"y"}}}""")).generation)
+        assertEquals(2L, client.writer().patch(web, Patch.Merge("""{"spec":{"paused":true}}""")).generation)
+        assertEquals(2L, client.writer().patch(web, Patch.Merge("""{"spec":{"paused":true}}""")).generation)
         // A write through the scale subresource changes the spec.
-        client.patch(web.subresource("scale"), Patch.Merge("""{"spec":{"replicas":1}}"""))
+        client.writer().patch(web.subresource("scale"), Patch.Merge("""{"spec":{"replicas":1}}"""))
         assertEquals(3L, client.get(web).generation)
         // An object without a spec has no generation.
-        val plain = client.create(configMaps.inNamespace(namespace), configMap("""{"a":"1"}"""))
+        val plain = client.writer().create(configMaps.inNamespace(namespace), configMap("""{"a":"1"}"""))
         assertNull(plain.generation)
-        val changed = client.patch(settings, Patch.Merge("""{"data":{"a":"2"}}"""))
+        val changed = client.writer().patch(settings, Patch.Merge("""{"data":{"a":"2"}}"""))
         assertNull(changed.generation)
         assertTrue(changed.resourceVersion != plain.resourceVersion)
         // The same patch again, and the object put back as it is: nothing changes, the resource version included.
-        val again = client.patch(settings, Patch.Merge("""{"data":{"a":"2"}}"""))
+        val again = client.writer().patch(settings, Patch.Merge("""{"data":{"a":"2"}}"""))
         assertEquals(changed.resourceVersion, again.resourceVersion)
-        assertEquals(changed.resourceVersion, client.update(settings, again).resourceVersion)
+        assertEquals(changed.resourceVersion, client.writer().update(settings, again).resourceVersion)
     }
 
     @Test
     fun theMainResourceNeitherWritesNorOwnsStatus() = world {
         fun withStatus(replicas: Int) = deployment(0, extra = ""","status":{"replicas":$replicas}""")
         // Create, apply and patch: status in the body is ignored, and nobody comes to own it.
-        val created = client.create(
+        val created = client.writer().create(
             deployments.inNamespace(namespace),
             withStatus(5),
             CreateOptions(WriteOptions(fieldManager = "creator")),
         )
         assertTrue(created.long("status", "replicas") != 5L)
         assertEquals(setOf("f:spec"), owned(created, "creator"))
-        val applied = client.serverSideApply(web, withStatus(7), ApplyOptions("applier", force = true))
+        val applied = client.writer().serverSideApply(web, withStatus(7), ApplyOptions("applier", force = true))
         assertTrue(applied.long("status", "replicas") != 7L)
         assertEquals(setOf("f:spec"), owned(applied, "applier"))
-        val patched = client.patch(web, Patch.Merge("""{"status":{"replicas":9}}"""), PatchOptions(WriteOptions(fieldManager = "patcher")))
+        val patched = client.writer().patch(
+            web,
+            Patch.Merge("""{"status":{"replicas":9}}"""),
+            PatchOptions(WriteOptions(fieldManager = "patcher")),
+        )
         assertTrue(patched.long("status", "replicas") != 9L)
         assertEquals(emptySet(), owned(patched, "patcher"))
         // The status subresource is the way in, and it leaves the spec alone.
         val status = deployment(9, extra = ""","status":{"replicas":3}""")
-        val viaStatus = client.serverSideApply(web.subresource("status"), status, ApplyOptions("statuser", force = true))
+        val viaStatus = client.writer().serverSideApply(web.subresource("status"), status, ApplyOptions("statuser", force = true))
         assertEquals("Deployment", viaStatus.kind)
         assertEquals(3L, viaStatus.long("status", "replicas"))
         assertEquals(0L, viaStatus.long("spec", "replicas"))
@@ -549,7 +565,7 @@ abstract class WriteContract {
 
     @Test
     fun scaleIsReadAndWrittenThroughItsSubresource() = world {
-        val created = client.serverSideApply(web, deployment(1), ApplyOptions("kubectl"))
+        val created = client.writer().serverSideApply(web, deployment(1), ApplyOptions("kubectl"))
         val scaleRef = web.subresource("scale")
         val read = client.get(scaleRef)
         assertEquals("Scale", read.kind)
@@ -558,7 +574,7 @@ abstract class WriteContract {
         assertEquals(created.uid, read.uid)
         // The action of an app: a merge patch of the Scale.
         val scaler = WriteOptions(fieldManager = "pock8s")
-        val patched = client.patch(scaleRef, Patch.Merge("""{"spec":{"replicas":2}}"""), PatchOptions(scaler))
+        val patched = client.writer().patch(scaleRef, Patch.Merge("""{"spec":{"replicas":2}}"""), PatchOptions(scaler))
         assertEquals("Scale", patched.kind)
         assertEquals(2L, patched.long("spec", "replicas"))
         val scaled = client.get(web)
@@ -575,24 +591,24 @@ abstract class WriteContract {
             val current = client.get(scaleRef)
             val wanted = KubeObject.parse(current.raw.toString().replace(""""replicas":2""", """"replicas":3"""))
             try {
-                updated = client.update(scaleRef, wanted, UpdateOptions(scaler))
+                updated = client.writer().update(scaleRef, wanted, UpdateOptions(scaler))
             } catch (e: KubeException.Api) {
                 if (!e.isStaleConflict || ++attempts > WAIT_ATTEMPTS) throw e
             }
         }
         assertEquals(3L, updated.long("spec", "replicas"))
-        assertTrue(assertFailsWith<KubeException.Api> { client.update(scaleRef, patched) }.isStaleConflict)
+        assertTrue(assertFailsWith<KubeException.Api> { client.writer().update(scaleRef, patched) }.isStaleConflict)
         // The owner of the manifest applies its replicas again: the scaler owns them now.
-        val conflict = assertFailsWith<KubeException.Api> { client.serverSideApply(web, deployment(1), ApplyOptions("kubectl")) }
+        val conflict = assertFailsWith<KubeException.Api> { client.writer().serverSideApply(web, deployment(1), ApplyOptions("kubectl")) }
         val lost = conflict.fieldManagerConflicts.single()
         assertEquals(".spec.replicas", lost.field)
         assertEquals("pock8s", lost.manager)
         assertEquals("scale", lost.subresource)
         // Apply through the subresource, as an autoscaler does, and negative replicas.
-        val applied = client.serverSideApply(scaleRef, scale(2), ApplyOptions("hpa", force = true))
+        val applied = client.writer().serverSideApply(scaleRef, scale(2), ApplyOptions("hpa", force = true))
         assertEquals(2L, applied.long("spec", "replicas"))
         assertEquals(2L, client.get(web).long("spec", "replicas"))
-        val negative = assertFailsWith<KubeException.Api> { client.patch(scaleRef, Patch.Merge("""{"spec":{"replicas":-1}}""")) }
+        val negative = assertFailsWith<KubeException.Api> { client.writer().patch(scaleRef, Patch.Merge("""{"spec":{"replicas":-1}}""")) }
         assertTrue(negative.isInvalid)
         assertEquals("spec.replicas", negative.causes.single().field)
         fake { assertEquals("/apis/apps/v1/namespaces/$namespace/deployments/web/scale", it.calls.last().path) }
@@ -600,10 +616,10 @@ abstract class WriteContract {
 
     @Test
     fun deletePreconditionsAndOptionsReachTheServer() = world {
-        val created = client.create(configMaps.inNamespace(namespace), configMap("{}"))
+        val created = client.writer().create(configMaps.inNamespace(namespace), configMap("{}"))
         val recreated =
             assertFailsWith<KubeException.Api> {
-                client.delete(settings, DeleteOptions(preconditions = Preconditions(uid = "00000000-0000-0000-0000-000000000000")))
+                client.writer().delete(settings, DeleteOptions(preconditions = Preconditions(uid = "00000000-0000-0000-0000-000000000000")))
             }
         assertTrue(recreated.isStaleConflict)
         assertTrue(recreated.causes.isEmpty())
@@ -615,7 +631,7 @@ abstract class WriteContract {
         )
         val changed =
             assertFailsWith<KubeException.Api> {
-                client.delete(settings, DeleteOptions(preconditions = Preconditions(resourceVersion = "0")))
+                client.writer().delete(settings, DeleteOptions(preconditions = Preconditions(resourceVersion = "0")))
             }
         assertTrue(changed.isStaleConflict)
         assertTrue(changed.status.message.orEmpty().contains("The object might have been modified"), changed.status.message)
@@ -625,7 +641,7 @@ abstract class WriteContract {
             propagationPolicy = PropagationPolicy.BACKGROUND,
             preconditions = Preconditions(uid = created.uid, resourceVersion = created.resourceVersion),
         )
-        val deleted = assertIs<DeleteResult.Deleted>(client.delete(settings, options))
+        val deleted = assertIs<DeleteResult.Deleted>(client.writer().delete(settings, options))
         assertEquals("settings", deleted.status.details?.name)
         assertEquals(created.uid, deleted.status.details?.uid)
         fake { backing ->
@@ -642,14 +658,15 @@ abstract class WriteContract {
 
     @Test
     fun aDeleteCollectionDeletesEveryMatchWhateverThePageSize() = world {
-        for (i in 1..3) client.create(configMaps.inNamespace(namespace), configMap("{}", name = "tmp-$i", metadata = TMP))
-        client.create(configMaps.inNamespace(namespace), configMap("{}", name = "keep"))
+        for (i in 1..3) client.writer().create(configMaps.inNamespace(namespace), configMap("{}", name = "tmp-$i", metadata = TMP))
+        client.writer().create(configMaps.inNamespace(namespace), configMap("{}", name = "keep"))
         // A page size belongs to lists. A server that got one with a delete would delete that page and stop.
         val paged = ListOptions(labelSelector = "tmp=1", limit = 1)
-        val preview = client.deleteCollection(configMaps.inNamespace(namespace), paged, background.copy(dryRun = true))
+        val preview = client.writer().deleteCollection(configMaps.inNamespace(namespace), paged, background.copy(dryRun = true))
         assertEquals(listOf("tmp-1", "tmp-2", "tmp-3"), assertIs<DeleteCollectionResult.Objects>(preview).items.map { it.name })
         assertEquals(listOf<String?>("tmp-1", "tmp-2", "tmp-3"), temporary())
-        val gone = assertIs<DeleteCollectionResult.Objects>(client.deleteCollection(configMaps.inNamespace(namespace), paged, background))
+        val gone =
+            assertIs<DeleteCollectionResult.Objects>(client.writer().deleteCollection(configMaps.inNamespace(namespace), paged, background))
         assertEquals(listOf("tmp-1", "tmp-2", "tmp-3"), gone.items.map { it.name })
         assertEquals(emptyList(), temporary())
         assertEquals("keep", client.get(configMaps.obj("keep", namespace)).name)
@@ -661,24 +678,24 @@ abstract class WriteContract {
             )
         }
         // Nothing matches any more: still a list, an empty one. That is not the same as an answer without a list.
-        val nothing = client.deleteCollection(configMaps.inNamespace(namespace), paged, background)
+        val nothing = client.writer().deleteCollection(configMaps.inNamespace(namespace), paged, background)
         assertEquals(emptyList(), assertIs<DeleteCollectionResult.Objects>(nothing).items)
     }
 
     @Test
     fun aDeleteAnswersWithAStatusOrWithTheObject() = world {
         // A ConfigMap: a Status, and the object is gone.
-        client.create(configMaps.inNamespace(namespace), configMap("{}"))
-        assertIs<DeleteResult.Deleted>(client.delete(settings, background))
+        client.writer().create(configMaps.inNamespace(namespace), configMap("{}"))
+        assertIs<DeleteResult.Deleted>(client.writer().delete(settings, background))
         assertTrue(assertFailsWith<KubeException.Api> { client.get(settings) }.isNotFound)
 
         // A Service: the object as it was, and it is gone all the same.
         val service = services.obj("web", namespace)
-        client.create(services.inNamespace(namespace), service("web"))
-        val wouldGo = assertIs<DeleteResult.Object>(client.delete(service, background.copy(dryRun = true)))
+        client.writer().create(services.inNamespace(namespace), service("web"))
+        val wouldGo = assertIs<DeleteResult.Object>(client.writer().delete(service, background.copy(dryRun = true)))
         assertEquals("web", wouldGo.obj.name)
         assertEquals("web", client.get(service).name)
-        val gone = assertIs<DeleteResult.Object>(client.delete(service, background))
+        val gone = assertIs<DeleteResult.Object>(client.writer().delete(service, background))
         assertEquals("Service", gone.obj.kind)
         assertNull(gone.obj.deletionTimestamp)
         assertFalse(gone.stillExists)
@@ -686,16 +703,16 @@ abstract class WriteContract {
 
         // A Pod: the object with a deletion timestamp. With a grace period it terminates; with none it is gone.
         val pod = pods.obj("once", namespace)
-        client.create(pods.inNamespace(namespace), pod("once"))
+        client.writer().create(pods.inNamespace(namespace), pod("once"))
         awaitScheduled(pod)
-        val preview = assertIs<DeleteResult.Object>(client.delete(pod, background.copy(gracePeriodSeconds = 20, dryRun = true)))
+        val preview = assertIs<DeleteResult.Object>(client.writer().delete(pod, background.copy(gracePeriodSeconds = 20, dryRun = true)))
         assertEquals(20L, preview.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertTrue(preview.stillExists)
         assertNull(client.get(pod).deletionTimestamp)
-        val graceful = assertIs<DeleteResult.Object>(client.delete(pod, background.copy(gracePeriodSeconds = 20)))
+        val graceful = assertIs<DeleteResult.Object>(client.writer().delete(pod, background.copy(gracePeriodSeconds = 20)))
         assertTrue(graceful.stillExists)
         assertTrue(client.get(pod).isTerminating)
-        val killed = assertIs<DeleteResult.Object>(client.delete(pod, background.copy(gracePeriodSeconds = 0)))
+        val killed = assertIs<DeleteResult.Object>(client.writer().delete(pod, background.copy(gracePeriodSeconds = 0)))
         assertTrue(killed.obj.deletionTimestamp != null)
         assertEquals(0L, killed.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertFalse(killed.stillExists)
@@ -703,25 +720,27 @@ abstract class WriteContract {
 
         // A Pod that no node took has nothing to wait for: its grace period is 0 whatever the delete asks for.
         val nowhere = pods.obj("nowhere", namespace)
-        client.create(pods.inNamespace(namespace), pod("nowhere", schedulable = false))
-        val unbound = assertIs<DeleteResult.Object>(client.delete(nowhere, background.copy(gracePeriodSeconds = 20, dryRun = true)))
+        client.writer().create(pods.inNamespace(namespace), pod("nowhere", schedulable = false))
+        val unbound =
+            assertIs<DeleteResult.Object>(client.writer().delete(nowhere, background.copy(gracePeriodSeconds = 20, dryRun = true)))
         assertEquals(0L, unbound.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertFalse(unbound.stillExists)
         assertNull(client.get(nowhere).deletionTimestamp)
-        val dropped = assertIs<DeleteResult.Object>(client.delete(nowhere, background.copy(gracePeriodSeconds = 20)))
+        val dropped = assertIs<DeleteResult.Object>(client.writer().delete(nowhere, background.copy(gracePeriodSeconds = 20)))
         assertEquals(0L, dropped.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertFalse(dropped.stillExists)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(nowhere) }.isNotFound)
 
         // Foreground and orphan deletion: the object with the finalizer of the policy.
-        client.create(configMaps.inNamespace(namespace), configMap("{}"))
+        client.writer().create(configMaps.inNamespace(namespace), configMap("{}"))
         val foreground =
-            assertIs<DeleteResult.Object>(client.delete(settings, DeleteOptions(propagationPolicy = PropagationPolicy.FOREGROUND)))
+            assertIs<DeleteResult.Object>(client.writer().delete(settings, DeleteOptions(propagationPolicy = PropagationPolicy.FOREGROUND)))
         assertEquals(listOf("foregroundDeletion"), foreground.obj.finalizers)
         assertTrue(foreground.stillExists)
         awaitGone(settings)
-        client.create(configMaps.inNamespace(namespace), configMap("{}"))
-        val orphan = assertIs<DeleteResult.Object>(client.delete(settings, DeleteOptions(propagationPolicy = PropagationPolicy.ORPHAN)))
+        client.writer().create(configMaps.inNamespace(namespace), configMap("{}"))
+        val orphan =
+            assertIs<DeleteResult.Object>(client.writer().delete(settings, DeleteOptions(propagationPolicy = PropagationPolicy.ORPHAN)))
         assertEquals(listOf("orphan"), orphan.obj.finalizers)
         awaitGone(settings)
     }
@@ -729,23 +748,23 @@ abstract class WriteContract {
     @Test
     fun anObjectWithFinalizersStaysUntilTheyAreRemoved() = world {
         val held = configMaps.obj("held", namespace)
-        client.create(
+        client.writer().create(
             configMaps.inNamespace(namespace),
             configMap("{}", name = "held", metadata = ""","finalizers":["kube-kmp.test/hold"]"""),
         )
         try {
-            val answer = assertIs<DeleteResult.Object>(client.delete(held, background))
+            val answer = assertIs<DeleteResult.Object>(client.writer().delete(held, background))
             assertEquals(listOf("kube-kmp.test/hold"), answer.obj.finalizers)
             assertEquals(0L, answer.obj.long("metadata", "deletionGracePeriodSeconds"))
             assertTrue(answer.stillExists)
             // A write that leaves the finalizer alone leaves the object.
-            assertEquals(mapOf("seen" to "1"), client.patch(held, Patch.Merge("""{"metadata":{"labels":{"seen":"1"}}}""")).labels)
+            assertEquals(mapOf("seen" to "1"), client.writer().patch(held, Patch.Merge("""{"metadata":{"labels":{"seen":"1"}}}""")).labels)
             val terminating = client.get(held)
             assertTrue(terminating.isTerminating)
             assertEquals(answer.obj.deletionTimestamp, terminating.deletionTimestamp)
         } finally {
             // Whoever owns the finalizer removes it; the object goes with it.
-            client.patch(held, Patch.Merge("""{"metadata":{"finalizers":null}}"""))
+            client.writer().patch(held, Patch.Merge("""{"metadata":{"finalizers":null}}"""))
         }
         awaitGone(held)
     }
@@ -759,16 +778,19 @@ abstract class WriteContract {
         val name = "$namespace-doomed"
         val doomed = namespaces.obj(name)
         val inside = configMaps.obj("inside", name)
-        client.create(namespaces.clusterWide(), KubeObject.parse("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$name"}}"""))
+        client.writer().create(
+            namespaces.clusterWide(),
+            KubeObject.parse("""{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"$name"}}"""),
+        )
         try {
             // Something in it that cannot go by itself, so that the namespace cannot either.
             val holding = ""","finalizers":["kube-kmp.test/hold"]"""
-            client.create(configMaps.inNamespace(name), configMap("{}", name = "inside", metadata = holding, namespace = name))
-            val preview = assertIs<DeleteResult.Object>(client.delete(doomed, background.copy(dryRun = true)))
+            client.writer().create(configMaps.inNamespace(name), configMap("{}", name = "inside", metadata = holding, namespace = name))
+            val preview = assertIs<DeleteResult.Object>(client.writer().delete(doomed, background.copy(dryRun = true)))
             assertTrue(preview.stillExists)
             assertNull(client.get(doomed).deletionTimestamp)
 
-            val answer = assertIs<DeleteResult.Object>(client.delete(doomed, background))
+            val answer = assertIs<DeleteResult.Object>(client.writer().delete(doomed, background))
             assertEquals("Namespace", answer.obj.kind)
             assertTrue(answer.obj.deletionTimestamp != null)
             assertNull(answer.obj.long("metadata", "deletionGracePeriodSeconds"))
@@ -780,14 +802,16 @@ abstract class WriteContract {
             val terminating = client.get(doomed)
             assertEquals("Terminating", terminating.string("status", "phase"))
             assertEquals(answer.obj.deletionTimestamp, terminating.deletionTimestamp)
-            assertTrue(assertIs<DeleteResult.Object>(client.delete(doomed, background)).stillExists)
+            assertTrue(assertIs<DeleteResult.Object>(client.writer().delete(doomed, background)).stillExists)
             val late = configMap("{}", name = "late", namespace = name)
             val refusals = listOf(
-                assertFailsWith<KubeException.Api> { client.create(configMaps.inNamespace(name), late) },
+                assertFailsWith<KubeException.Api> { client.writer().create(configMaps.inNamespace(name), late) },
                 assertFailsWith<KubeException.Api> {
-                    client.create(configMaps.inNamespace(name), late, CreateOptions(WriteOptions(dryRun = true)))
+                    client.writer().create(configMaps.inNamespace(name), late, CreateOptions(WriteOptions(dryRun = true)))
                 },
-                assertFailsWith<KubeException.Api> { client.serverSideApply(configMaps.obj("late", name), late, ApplyOptions("pock8s")) },
+                assertFailsWith<KubeException.Api> {
+                    client.writer().serverSideApply(configMaps.obj("late", name), late, ApplyOptions("pock8s"))
+                },
             )
             for (refused in refusals) {
                 assertTrue(refused.isForbidden, refused.status.toString())
@@ -799,18 +823,18 @@ abstract class WriteContract {
                 )
             }
             // What is in it can still be changed, and deleted: that is how it empties.
-            client.patch(inside, Patch.Merge("""{"data":{"a":"1"}}"""))
-            assertTrue(assertIs<DeleteResult.Object>(client.delete(inside, background)).stillExists)
+            client.writer().patch(inside, Patch.Merge("""{"data":{"a":"1"}}"""))
+            assertTrue(assertIs<DeleteResult.Object>(client.writer().delete(inside, background)).stillExists)
             assertEquals("Terminating", client.get(doomed).string("status", "phase"))
         } finally {
             // Let the content go, and make sure the namespace was told to go whatever failed above.
             try {
-                client.patch(inside, Patch.Merge("""{"metadata":{"finalizers":null}}"""))
+                client.writer().patch(inside, Patch.Merge("""{"metadata":{"finalizers":null}}"""))
             } catch (e: KubeException.Api) {
                 if (!e.isNotFound) throw e
             }
             try {
-                client.delete(doomed, background)
+                client.writer().delete(doomed, background)
             } catch (e: KubeException.Api) {
                 if (!e.isNotFound) throw e
             }
@@ -821,11 +845,11 @@ abstract class WriteContract {
 
     @Test
     fun jsonPatchesAndStrategicMergePatchesChangeTheObject() = world {
-        client.create(deployments.inNamespace(namespace), deployment(0))
+        client.writer().create(deployments.inNamespace(namespace), deployment(0))
         // Rollout undo, the way kubectl does it: replace the pod template.
         val template =
             """{"metadata":{"labels":{"app":"web"}},"spec":{"terminationGracePeriodSeconds":5,"containers":[{"name":"web","image":"$IMAGE"}]}}"""
-        val undone = client.patch(
+        val undone = client.writer().patch(
             web,
             Patch.Json("""[{"op":"test","path":"/spec/replicas","value":0},{"op":"replace","path":"/spec/template","value":$template}]"""),
         )
@@ -833,12 +857,12 @@ abstract class WriteContract {
         fake { assertEquals("application/json-patch+json", it.calls.last().contentType) }
         assertTrue(
             assertFailsWith<KubeException.Api> {
-                client.patch(web, Patch.Json("""[{"op":"remove","path":"/spec/nothing"}]"""))
+                client.writer().patch(web, Patch.Json("""[{"op":"remove","path":"/spec/nothing"}]"""))
             }.isInvalid,
         )
         // Rollout restart and pause.
         val restart = """{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":"2026-12-07T10:00:00Z"}}}}}"""
-        val restarted = client.patch(web, Patch.StrategicMerge(restart))
+        val restarted = client.writer().patch(web, Patch.StrategicMerge(restart))
         assertEquals(
             "2026-12-07T10:00:00Z",
             restarted.string("spec", "template", "metadata", "annotations", "kubectl.kubernetes.io/restartedAt"),
@@ -847,7 +871,7 @@ abstract class WriteContract {
             assertEquals("application/strategic-merge-patch+json", backing.calls.last().contentType)
             assertEquals(restart, backing.calls.last().body)
         }
-        assertEquals(true, client.patch(web, Patch.Merge("""{"spec":{"paused":true}}""")).boolean("spec", "paused"))
+        assertEquals(true, client.writer().patch(web, Patch.Merge("""{"spec":{"paused":true}}""")).boolean("spec", "paused"))
     }
 }
 
@@ -881,9 +905,11 @@ abstract class FakeBackedWriteContract : WriteContract() {
             ),
         )
         // Unchanged fields are shared, so the edited copy of a live object applies cleanly.
-        client.serverSideApply(web, deployment(2), ApplyOptions("pock8s", dryRun = true))
+        client.writer().serverSideApply(web, deployment(2), ApplyOptions("pock8s", dryRun = true))
         val error =
-            assertFailsWith<KubeException.Api> { client.serverSideApply(web, deployment(5).withImage("web:2"), ApplyOptions("pock8s")) }
+            assertFailsWith<KubeException.Api> {
+                client.writer().serverSideApply(web, deployment(5).withImage("web:2"), ApplyOptions("pock8s"))
+            }
         assertEquals(
             listOf(".spec.replicas" to "kubectl-client-side-apply", ".spec.template.spec.containers" to "kubectl-client-side-apply"),
             error.fieldManagerConflicts.map { it.field to it.manager },

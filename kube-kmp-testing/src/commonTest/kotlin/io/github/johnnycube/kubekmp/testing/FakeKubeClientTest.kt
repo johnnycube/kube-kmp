@@ -17,6 +17,7 @@ import io.github.johnnycube.kubekmp.client.informer.InformerState
 import io.github.johnnycube.kubekmp.client.informer.informer
 import io.github.johnnycube.kubekmp.client.informer.tableInformer
 import io.github.johnnycube.kubekmp.client.listAll
+import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
@@ -56,18 +57,20 @@ class FakeKubeClientTest {
     @Test
     fun crudRoundTripWithResourceVersionsAndConflicts() = runTest {
         val client = FakeKubeClient()
-        val created = client.create(pods.inNamespace("shop"), pod("a"))
+        val created = client.writer().create(pods.inNamespace("shop"), pod("a"))
         assertEquals("1", created.resourceVersion)
         assertTrue(created.uid != null)
         assertEquals("a", client.get(pods.obj("a", "shop")).name)
-        assertFailsWith<KubeException.Api> { client.create(pods.inNamespace("shop"), pod("a")) }.also { assertTrue(it.isAlreadyExists) }
-        val patched = client.patch(pods.obj("a", "shop"), Patch.Merge("""{"metadata":{"labels":{"x":"y"}}}"""))
+        assertFailsWith<KubeException.Api> {
+            client.writer().create(pods.inNamespace("shop"), pod("a"))
+        }.also { assertTrue(it.isAlreadyExists) }
+        val patched = client.writer().patch(pods.obj("a", "shop"), Patch.Merge("""{"metadata":{"labels":{"x":"y"}}}"""))
         assertEquals(mapOf("x" to "y"), patched.labels)
         assertEquals(created.uid, patched.uid)
-        val stale = assertFailsWith<KubeException.Api> { client.update(pods.obj("a", "shop"), created) }
+        val stale = assertFailsWith<KubeException.Api> { client.writer().update(pods.obj("a", "shop"), created) }
         assertTrue(stale.isConflict)
-        client.update(pods.obj("a", "shop"), patched)
-        assertIs<DeleteResult.Object>(client.delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0)))
+        client.writer().update(pods.obj("a", "shop"), patched)
+        assertIs<DeleteResult.Object>(client.writer().delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0)))
         assertTrue(assertFailsWith<KubeException.Api> { client.get(pods.obj("a", "shop")) }.isNotFound)
     }
 
@@ -75,15 +78,15 @@ class FakeKubeClientTest {
     fun aRecordedCallDoesNotPrintItsBodyAndATruncatedObjectIsRefused() = runTest {
         val client = FakeKubeClient()
         client.put(podsGvr, pod("a"))
-        client.patch(pods.obj("a", "shop"), Patch.Merge("""{"metadata":{"annotations":{"token":"hunter2"}}}"""))
+        client.writer().patch(pods.obj("a", "shop"), Patch.Merge("""{"metadata":{"annotations":{"token":"hunter2"}}}"""))
         val call = client.calls.single()
         assertTrue("hunter2" in call.body.orEmpty())
         assertFalse("hunter2" in call.toString(), call.toString())
         assertFalse("hunter2" in client.calls.toString())
         assertTrue("PATCH" in call.toString() && "/api/v1/namespaces/shop/pods/a" in call.toString(), call.toString())
         val truncated = KubeObject(pod("b").raw, truncated = true)
-        assertFailsWith<IllegalArgumentException> { client.create(pods.inNamespace("shop"), truncated) }
-        assertFailsWith<IllegalArgumentException> { client.update(pods.obj("a", "shop"), truncated) }
+        assertFailsWith<IllegalArgumentException> { client.writer().create(pods.inNamespace("shop"), truncated) }
+        assertFailsWith<IllegalArgumentException> { client.writer().update(pods.obj("a", "shop"), truncated) }
     }
 
     @Test
@@ -96,15 +99,15 @@ class FakeKubeClientTest {
             KubeObject.parse("""{"apiVersion":"example.com/v1","kind":"Widget","metadata":{"name":"w","namespace":"shop"}}"""),
         )
         seed()
-        assertIs<DeleteResult.Deleted>(client.delete(widget))
+        assertIs<DeleteResult.Deleted>(client.writer().delete(widget))
         client.setDeleteAnswersWithObject(widgets, true)
         seed()
-        val answer = assertIs<DeleteResult.Object>(client.delete(widget))
+        val answer = assertIs<DeleteResult.Object>(client.writer().delete(widget))
         assertEquals("w", answer.obj.name)
         assertTrue(client.objects(widgets).isEmpty())
         client.setDeleteAnswersWithObject(podsGvr, false)
         client.put(podsGvr, pod("a"))
-        assertIs<DeleteResult.Deleted>(client.delete(pods.obj("a", "shop")))
+        assertIs<DeleteResult.Deleted>(client.writer().delete(pods.obj("a", "shop")))
     }
 
     @Test
@@ -115,22 +118,22 @@ class FakeKubeClientTest {
         client.put(podsGvr, pod("held", extra = ""","finalizers":["x/y","x/z"]"""), pod("unbound"))
         // A pod on a node waits for its grace period. No write ends that: only a delete without one does.
         val graceful = pods.obj("graceful", "shop")
-        assertTrue(assertIs<DeleteResult.Object>(client.delete(graceful)).stillExists)
-        client.patch(graceful, Patch.Merge("""{"metadata":{"labels":{"seen":"1"}}}"""))
+        assertTrue(assertIs<DeleteResult.Object>(client.writer().delete(graceful)).stillExists)
+        client.writer().patch(graceful, Patch.Merge("""{"metadata":{"labels":{"seen":"1"}}}"""))
         assertEquals(30L, client.get(graceful).long("metadata", "deletionGracePeriodSeconds"))
-        assertFalse(assertIs<DeleteResult.Object>(client.delete(graceful, DeleteOptions(gracePeriodSeconds = 0))).stillExists)
+        assertFalse(assertIs<DeleteResult.Object>(client.writer().delete(graceful, DeleteOptions(gracePeriodSeconds = 0))).stillExists)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(graceful) }.isNotFound)
         // A pod no node took has no grace period to wait for.
         val unbound = pods.obj("unbound", "shop")
-        assertFalse(assertIs<DeleteResult.Object>(client.delete(unbound, DeleteOptions(gracePeriodSeconds = 20))).stillExists)
+        assertFalse(assertIs<DeleteResult.Object>(client.writer().delete(unbound, DeleteOptions(gracePeriodSeconds = 20))).stillExists)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(unbound) }.isNotFound)
         // An object with finalizers goes with the write that removes the last of them, not with any other.
         val held = pods.obj("held", "shop")
-        assertTrue(assertIs<DeleteResult.Object>(client.delete(held)).stillExists)
-        client.patch(held, Patch.Merge("""{"metadata":{"labels":{"seen":"1"}}}"""))
-        client.patch(held, Patch.Merge("""{"metadata":{"finalizers":["x/z"]}}"""))
+        assertTrue(assertIs<DeleteResult.Object>(client.writer().delete(held)).stillExists)
+        client.writer().patch(held, Patch.Merge("""{"metadata":{"labels":{"seen":"1"}}}"""))
+        client.writer().patch(held, Patch.Merge("""{"metadata":{"finalizers":["x/z"]}}"""))
         assertEquals(listOf("x/z"), client.get(held).finalizers)
-        client.patch(held, Patch.Merge("""{"metadata":{"finalizers":null}}"""))
+        client.writer().patch(held, Patch.Merge("""{"metadata":{"finalizers":null}}"""))
         assertTrue(assertFailsWith<KubeException.Api> { client.get(held) }.isNotFound)
     }
 
@@ -143,18 +146,18 @@ class FakeKubeClientTest {
         client.put(namespacesGvr, namespace("empty"), namespace("shop"))
         client.put(podsGvr, pod("a"), pod("b"))
         // The answer is the terminating namespace in both cases; an empty one is gone with it, as a server's is seconds later.
-        val empty = assertIs<DeleteResult.Object>(client.delete(namespaces.obj("empty")))
+        val empty = assertIs<DeleteResult.Object>(client.writer().delete(namespaces.obj("empty")))
         assertTrue(empty.stillExists)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(namespaces.obj("empty")) }.isNotFound)
         // There is no namespace controller: the contents stay until the test deletes them, and the namespace with them.
-        assertTrue(assertIs<DeleteResult.Object>(client.delete(namespaces.obj("shop"))).stillExists)
+        assertTrue(assertIs<DeleteResult.Object>(client.writer().delete(namespaces.obj("shop"))).stillExists)
         assertEquals(2, client.objects(podsGvr).size)
-        client.delete(pods.obj("a", "shop"))
+        client.writer().delete(pods.obj("a", "shop"))
         assertEquals("Terminating", client.get(namespaces.obj("shop")).string("status", "phase"))
-        client.deleteCollection(pods.inNamespace("shop"))
+        client.writer().deleteCollection(pods.inNamespace("shop"))
         assertTrue(assertFailsWith<KubeException.Api> { client.get(namespaces.obj("shop")) }.isNotFound)
         // A namespace nobody stored is none the fake knows: writes into it are not refused.
-        client.create(pods.inNamespace("shop"), pod("c"))
+        client.writer().create(pods.inNamespace("shop"), pod("c"))
     }
 
     @Test
@@ -162,9 +165,9 @@ class FakeKubeClientTest {
         val client = FakeKubeClient()
         client.put(podsGvr, pod("held", extra = ""","finalizers":["x/y"]"""))
         assertFailsWith<KubeException.Api> {
-            client.delete(pods.obj("held", "shop"), DeleteOptions(preconditions = Preconditions(uid = "other")))
+            client.writer().delete(pods.obj("held", "shop"), DeleteOptions(preconditions = Preconditions(uid = "other")))
         }
-        val pending = assertIs<DeleteResult.Object>(client.delete(pods.obj("held", "shop")))
+        val pending = assertIs<DeleteResult.Object>(client.writer().delete(pods.obj("held", "shop")))
         assertTrue(pending.stillExists)
     }
 
@@ -269,12 +272,12 @@ class InformerOverFakeClientTest {
         runCurrent()
         assertEquals(listOf("a", "b"), snapshots.last().items.map { it.name })
 
-        val created = client.create(pods.inNamespace("shop"), pod("c"))
+        val created = client.writer().create(pods.inNamespace("shop"), pod("c"))
         first.send(WatchEvent.Added(created))
         runCurrent()
         assertEquals(listOf("a", "b", "c"), snapshots.last().items.map { it.name })
 
-        client.delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0))
+        client.writer().delete(pods.obj("a", "shop"), DeleteOptions(gracePeriodSeconds = 0))
         first.sendError(KubeStatus(code = 410, reason = "Expired"))
         val second = client.awaitWatch()
         runCurrent()

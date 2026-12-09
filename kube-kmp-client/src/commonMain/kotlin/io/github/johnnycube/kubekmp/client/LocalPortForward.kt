@@ -8,6 +8,7 @@ import io.github.johnnycube.kubekmp.stream.PortForwardConnection
 import io.github.johnnycube.kubekmp.stream.PortForwardFailureReason
 import io.github.johnnycube.kubekmp.stream.PortForwardOptions
 import io.github.johnnycube.kubekmp.stream.portForwardFailureReason
+import io.github.johnnycube.kubekmp.writes.KubeWriter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelChildren
@@ -163,25 +164,32 @@ public interface LocalSocket {
 }
 
 /**
- * Forwards every connection a [LoopbackListener] accepts to a pod's port, each over its own WebSocket
- * ([KubeClient.portForward]). The platform entry points (`forwardLocalPort` on the JVM) bind the listener and call
- * [run]; tests call it with a listener in memory.
+ * Forwards every connection [listener] accepts to [options]`.podPort` of [pod], each over its own WebSocket
+ * ([KubeWriter.portForward], so each connection asks this writer's check before its upgrade). Runs [block] meanwhile;
+ * closes the listener and every connection when [block] returns, throws or is cancelled, and returns what [block]
+ * returns. Throws the failure of a connection that ends the forward (see `forwardLocalPort`), after cancelling [block].
+ *
+ * The platform entry points (`forwardLocalPort` on the JVM) bind the listener and call this; tests call it with a
+ * listener in memory.
  */
 @InternalKubeKmpApi
-public object LocalPortForwards {
-    /**
-     * Runs [block] while [listener] forwards to [options]`.podPort` of [pod]; closes the listener and every connection
-     * when [block] returns, throws or is cancelled, and returns what [block] returns. Throws the failure of a
-     * connection that ends the forward (see `forwardLocalPort`), after cancelling [block].
-     */
-    public suspend fun <R> run(
-        client: KubeClient,
+public suspend fun <R> KubeWriter.forwardLocalPort(
+    listener: LoopbackListener,
+    pod: ObjectRef,
+    options: LocalPortForwardOptions,
+    block: suspend (LocalPortForward) -> R,
+): R = LocalPortForwards.run(this, pod, options, listener, block)
+
+/** The forwarding of [forwardLocalPort], common to every platform. */
+internal object LocalPortForwards {
+    suspend fun <R> run(
+        writer: KubeWriter,
         pod: ObjectRef,
         options: LocalPortForwardOptions,
         listener: LoopbackListener,
         block: suspend (LocalPortForward) -> R,
     ): R {
-        val forward = Forward(client, pod, options, listener)
+        val forward = Forward(writer, pod, options, listener)
         try {
             return coroutineScope {
                 val accepting = launch { forward.acceptLoop() }
@@ -222,7 +230,7 @@ public object LocalPortForwards {
 
     @OptIn(ExperimentalAtomicApi::class)
     private class Forward(
-        private val client: KubeClient,
+        private val writer: KubeWriter,
         override val pod: ObjectRef,
         private val options: LocalPortForwardOptions,
         private val listener: LoopbackListener,
@@ -275,7 +283,7 @@ public object LocalPortForwards {
         /** One local connection over one WebSocket. A failure that ends the forward is thrown, any other recorded. */
         private suspend fun serve(local: LocalSocket) {
             try {
-                client.portForward(pod, connectionOptions) { remote -> pump(local, remote) }
+                writer.portForward(pod, connectionOptions) { remote -> pump(local, remote) }
             } catch (e: KubeException) {
                 mutableState.update { it.copy(failedConnections = it.failedConnections + 1, lastFailure = e) }
                 if (endsForward(e)) throw e

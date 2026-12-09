@@ -3,10 +3,11 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.ObjectRef
+import io.github.johnnycube.kubekmp.writes.KubeWriter
 
 /**
  * Server-side apply of [configuration] to [target]: `PATCH` with `application/apply-patch+yaml`, the field
- * manager and `force` of [options]. Shorthand for [KubeClient.patch] with [Patch.Apply.of], which describes the
+ * manager and `force` of [options]. Shorthand for [KubeWriter.patch] with [Patch.Apply.of], which describes the
  * rules. Returns the object after the apply; with [ApplyOptions.dryRun], the object the apply would produce.
  *
  * [target] names the object, or one of its subresources (`status`, `scale`); the name in [configuration] must be
@@ -28,12 +29,12 @@ import io.github.johnnycube.kubekmp.core.ObjectRef
  *   conflict, which `force` overrides; a key the edit removed stays unless this manager owned it; and this manager
  *   co-owns everything it sent afterwards. A `metadata.resourceVersion` left in the configuration also refuses the
  *   apply when the object changed in between. See [Patch.Apply] for the rules.
- * - [KubeClient.update] with the edited object and its `metadata.resourceVersion`. The object becomes exactly what
+ * - [KubeWriter.update] with the edited object and its `metadata.resourceVersion`. The object becomes exactly what
  *   was sent, removed keys included; there are no field manager conflicts, and the resource version alone protects
  *   the changes of others ([KubeException.Api.isStaleConflict]: read again, edit again). The manager takes only
  *   the fields it changed.
  */
-public suspend fun KubeClient.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject = patch(
+public suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject = patch(
     target,
     Patch.Apply.of(configuration, options.fieldManager, options.force),
     PatchOptions(WriteOptions(dryRun = options.dryRun, fieldValidation = options.fieldValidation)),

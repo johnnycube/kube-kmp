@@ -20,6 +20,9 @@ import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
+import io.github.johnnycube.kubekmp.writes.OutgoingWrite
+import io.github.johnnycube.kubekmp.writes.SendCheck
+import io.github.johnnycube.kubekmp.writes.WriteKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -239,7 +242,7 @@ class KtorPortForwardTest {
         val pod = PodPort()
         server.enqueue(upgrade(pod))
         val client = client(server, StaticTokenCredentialSource(Secret("token-1")))
-        val answer = client.portForward(web, PortForwardOptions(8080)) { connection ->
+        val answer = client.writer().portForward(web, PortForwardOptions(8080)) { connection ->
             connection.write("GET / HTTP/1.0\r\n\r\n".encodeToByteArray())
             assertEquals("0:GET / HTTP/1.0\r\n\r\n", pod.next())
             pod.send(0, "HTTP/1.0 200 OK\r\n\r\nhello")
@@ -260,7 +263,7 @@ class KtorPortForwardTest {
         val server = tlsServer()
         val pod = PodPort()
         server.enqueue(upgrade(pod))
-        client(server).portForward(web, PortForwardOptions(8080)) { pod.opened.await() }
+        client(server).writer().portForward(web, PortForwardOptions(8080)) { pod.opened.await() }
         assertTrue(pod.closed.await().startsWith("closing"))
     }
 
@@ -269,7 +272,7 @@ class KtorPortForwardTest {
         val server = tlsServer()
         val pod = PodPort()
         server.enqueue(upgrade(pod))
-        val error = client(server).portForward(web, PortForwardOptions(8080)) { connection ->
+        val error = client(server).writer().portForward(web, PortForwardOptions(8080)) { connection ->
             pod.send(1, REFUSED)
             pod.opened.await().close(1000, null)
             assertFailsWith<KubeException.Api> { connection.read() }
@@ -298,11 +301,13 @@ class KtorPortForwardTest {
         )
         for ((answer, reason) in cases) {
             server.enqueue(answer)
-            val error = assertFailsWith<KubeException> { client.portForward(web, PortForwardOptions(8080)) { error("no connection") } }
+            val error =
+                assertFailsWith<KubeException> { client.writer().portForward(web, PortForwardOptions(8080)) { error("no connection") } }
             assertEquals(reason, error.portForwardFailureReason, error.toString())
         }
         server.enqueue(refusal(500, "secret: hunter2", type = "text/plain"))
-        val other = assertFailsWith<KubeException.Api> { client.portForward(web, PortForwardOptions(8080)) { error("no connection") } }
+        val other =
+            assertFailsWith<KubeException.Api> { client.writer().portForward(web, PortForwardOptions(8080)) { error("no connection") } }
         assertTrue("hunter2" !in other.toString(), "other plain text is not copied")
     }
 
@@ -312,21 +317,21 @@ class KtorPortForwardTest {
         val other = tlsServer()
         val client = client(server, StaticTokenCredentialSource(Secret("token")))
         server.enqueue(MockResponse.Builder().code(307).addHeader("Location", "https://localhost:${other.port}/elsewhere").build())
-        val redirect = assertFailsWith<KubeException.Transport> { client.portForward(web, PortForwardOptions(80)) { error("no") } }
+        val redirect = assertFailsWith<KubeException.Transport> { client.writer().portForward(web, PortForwardOptions(80)) { error("no") } }
         assertEquals(TransportFailure.RedirectRefused, redirect.failure)
         assertEquals(0, other.requestCount)
 
         server.enqueue(upgrade(PodPort(), protocol = "SPDY/3.1+portforward.k8s.io"))
-        val spdy = assertFailsWith<KubeException.Transport> { client.portForward(web, PortForwardOptions(80)) { error("no") } }
+        val spdy = assertFailsWith<KubeException.Transport> { client.writer().portForward(web, PortForwardOptions(80)) { error("no") } }
         assertEquals(PortForwardFailureReason.PROTOCOL_NOT_SUPPORTED, spdy.portForwardFailureReason)
     }
 
     @Test
     fun aPodReferenceIsRequired() = forwardTest {
         val client = client(tlsServer())
-        assertFailsWith<InvalidPathException> { client.portForward(web.subresource("log"), PortForwardOptions(80)) { } }
+        assertFailsWith<InvalidPathException> { client.writer().portForward(web.subresource("log"), PortForwardOptions(80)) { } }
         val services = ResourceRef(GroupVersionResource("", "v1", "services"), namespaced = true)
-        assertFailsWith<InvalidPathException> { client.portForward(services.obj("web", "shop"), PortForwardOptions(80)) { } }
+        assertFailsWith<InvalidPathException> { client.writer().portForward(services.obj("web", "shop"), PortForwardOptions(80)) { } }
     }
 
     @Test
@@ -336,7 +341,7 @@ class KtorPortForwardTest {
         server.dispatcher = ports
         val client = client(server)
         // The pod's echo keeps its side open: a connection the local client closed ends after the grace.
-        client.forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080, inputEndGrace = 200.milliseconds)) { forward ->
+        client.writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080, inputEndGrace = 200.milliseconds)) { forward ->
             assertEquals(LoopbackAddress.IPV4, forward.address)
             assertTrue(forward.localPort > 0)
             val answers = (1..5).map { n ->
@@ -361,7 +366,7 @@ class KtorPortForwardTest {
     fun thePodClosingItsSideClosesTheLocalConnection() = forwardTest {
         val server = tlsServer()
         server.dispatcher = PodPorts { PodPort(echo = true) }
-        client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
+        client(server).writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
             withContext(Dispatchers.IO) {
                 Socket(LOOPBACK, forward.localPort).use { socket ->
                     socket.soTimeout = 10_000
@@ -377,7 +382,7 @@ class KtorPortForwardTest {
         val server = tlsServer()
         val ports = PodPorts { PodPort(echo = true) }
         server.dispatcher = ports
-        client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080, maxConnections = 1)) { forward ->
+        client(server).writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080, maxConnections = 1)) { forward ->
             withContext(Dispatchers.IO) {
                 val first = Socket(LOOPBACK, forward.localPort).apply { soTimeout = 10_000 }
                 first.getOutputStream().write("one".toByteArray())
@@ -401,7 +406,7 @@ class KtorPortForwardTest {
     fun theListenerIsOnLoopbackOnly() = forwardTest {
         val server = tlsServer()
         server.dispatcher = PodPorts { PodPort(echo = true) }
-        client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
+        client(server).writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
             // Every address of this machine that is not loopback refuses the connection.
             val others = NetworkInterface.networkInterfaces().toList().filter { it.isUp }.flatMap { it.inetAddresses.toList() }
                 .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress && it is Inet4Address }
@@ -431,7 +436,7 @@ class KtorPortForwardTest {
             return@forwardTest
         }
         listener.close()
-        client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080, address = LoopbackAddress.IPV6)) { forward ->
+        client(server).writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080, address = LoopbackAddress.IPV6)) { forward ->
             withContext(Dispatchers.IO) {
                 Socket(InetAddress.getByName("::1"), forward.localPort).use { socket ->
                     socket.soTimeout = 10_000
@@ -447,7 +452,7 @@ class KtorPortForwardTest {
         val taken = ServerSocket(0, 1, LOOPBACK)
         try {
             val error = assertFailsWith<LocalBindException> {
-                client(tlsServer()).forwardLocalPort(web, LocalPortForwardOptions(podPort = 80, localPort = taken.localPort)) {
+                client(tlsServer()).writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 80, localPort = taken.localPort)) {
                     fail("no forward")
                 }
             }
@@ -462,7 +467,7 @@ class KtorPortForwardTest {
         val free = ServerSocket(0, 1, LOOPBACK).use { it.localPort }
         val server = tlsServer()
         server.dispatcher = PodPorts { PodPort(echo = true) }
-        client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 80, localPort = free)) { forward ->
+        client(server).writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 80, localPort = free)) { forward ->
             assertEquals(free, forward.localPort)
         }
     }
@@ -474,7 +479,7 @@ class KtorPortForwardTest {
         server.dispatcher = ports
         val ready = CompletableDeferred<Int>()
         val running = async {
-            client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
+            client(server).writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
                 ready.complete(forward.localPort)
                 awaitCancellation()
             }
@@ -497,7 +502,7 @@ class KtorPortForwardTest {
     fun aRefusedPortIsRecordedAndTheForwardGoesOn() = forwardTest {
         val server = tlsServer()
         server.dispatcher = PodPorts { PodPort(refuse = REFUSED) }
-        client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
+        client(server).writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
             repeat(2) {
                 withContext(Dispatchers.IO) {
                     Socket(LOOPBACK, forward.localPort).use { socket ->
@@ -521,7 +526,7 @@ class KtorPortForwardTest {
             ),
         )
         val error = assertFailsWith<KubeException.Api> {
-            client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
+            client(server).writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080)) { forward ->
                 withContext(Dispatchers.IO) {
                     Socket(LOOPBACK, forward.localPort).use { socket ->
                         socket.soTimeout = 10_000
@@ -542,12 +547,67 @@ class KtorPortForwardTest {
     }
 
     @Test
+    fun theCheckIsAskedBeforeEveryUpgrade() = forwardTest {
+        val server = tlsServer()
+        server.enqueue(upgrade(PodPort()))
+        val seen = ArrayList<OutgoingWrite>()
+        client(server).writer {
+            seen += it
+            true
+        }.portForward(web, PortForwardOptions(8080)) { }
+        val outgoing = seen.single()
+        assertEquals(WriteKind.PORT_FORWARD to "GET", outgoing.kind to outgoing.method)
+        assertEquals("portforward" to listOf("ports" to "8080"), outgoing.subresource to outgoing.query)
+        assertEquals("/api/v1/namespaces/shop/pods/web/portforward?ports=8080", server.takeRequest().target)
+
+        val refused = tlsServer()
+        refused.enqueue(upgrade(PodPort()))
+        assertFailsWith<KubeException.NotSent> { client(refused).writer { false }.portForward(web, PortForwardOptions(8080)) { } }
+        assertEquals(0, refused.requestCount, "no upgrade was sent")
+    }
+
+    @Test
+    fun aLocalPortForwardAsksTheCheckPerConnectionAndEndsWhenItRefuses() = forwardTest {
+        val server = tlsServer()
+        val ports = PodPorts { PodPort(echo = true) }
+        server.dispatcher = ports
+        val seen = ArrayList<OutgoingWrite>()
+        val check = SendCheck { write ->
+            synchronized(seen) {
+                seen += write
+                seen.size <= 2
+            }
+        }
+        val options = LocalPortForwardOptions(podPort = 8080, inputEndGrace = 200.milliseconds)
+        val error = assertFailsWith<KubeException.NotSent> {
+            client(server).writer(check).forwardLocalPort(web, options) { forward ->
+                for (n in 1..3) {
+                    withContext(Dispatchers.IO) {
+                        Socket(LOOPBACK, forward.localPort).use { socket ->
+                            socket.soTimeout = 10_000
+                            socket.getOutputStream().write("hello $n".toByteArray())
+                            // The third is closed without data, or reset, when its check refuses.
+                            val read = runCatching { socket.getInputStream().read(ByteArray(64)) }.getOrDefault(-1)
+                            if (n < 3) assertTrue(read > 0, "connection $n is forwarded")
+                        }
+                    }
+                }
+                awaitCancellation()
+            }
+        }
+        assertEquals(NotSentReason.REFUSED, error.reason)
+        assertEquals(3, seen.size, "one check per local connection")
+        assertTrue(seen.all { it.kind == WriteKind.PORT_FORWARD && it.attempt == 1 })
+        assertEquals(2, server.requestCount, "the refused connection sent no upgrade")
+    }
+
+    @Test
     fun aConnectionWhoseInputEndedClosesAfterTheGrace() = forwardTest {
         val server = tlsServer()
         val ports = PodPorts { PodPort() }
         server.dispatcher = ports
         val options = LocalPortForwardOptions(podPort = 8080, inputEndGrace = 300.milliseconds)
-        client(server).forwardLocalPort(web, options) { forward ->
+        client(server).writer().forwardLocalPort(web, options) { forward ->
             withContext(Dispatchers.IO) {
                 Socket(LOOPBACK, forward.localPort).use { socket ->
                     socket.soTimeout = 10_000
@@ -577,7 +637,7 @@ class KtorPortForwardTest {
         server.enqueue(upgrade(pod))
         val total = 40 * 1024 * 1024
         withTimeout(90.seconds) {
-            client(server).portForward(web, PortForwardOptions(8080)) { connection ->
+            client(server).writer().portForward(web, PortForwardOptions(8080)) { connection ->
                 connection.write(ByteArray(total))
                 while (pod.receivedBytes.get() < total) delay(50)
             }
@@ -593,7 +653,7 @@ class KtorPortForwardTest {
             val pod = PodPort()
             server.enqueue(upgrade(pod))
             val error = assertFailsWith<KubeException.Transport> {
-                client(server).portForward(web, PortForwardOptions(8080)) { connection ->
+                client(server).writer().portForward(web, PortForwardOptions(8080)) { connection ->
                     pod.send(0, "partial")
                     assertEquals("partial", connection.read()?.decodeToString())
                     pod.opened.await().close(code, null)
@@ -657,7 +717,9 @@ class LocalPortForwardIoTest {
         val server = servers.server()
         server.dispatcher = PodPorts { PodPort(echo = true) }
         withTimeout(60.seconds) {
-            servers.client(server).forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080, maxConnections = connections)) { forward ->
+            servers.client(
+                server,
+            ).writer().forwardLocalPort(web, LocalPortForwardOptions(podPort = 8080, maxConnections = connections)) { forward ->
                 val sockets = (1..connections).map { Socket(LOOPBACK, forward.localPort).apply { soTimeout = 10_000 } }
                 forward.state.first { it.activeConnections == connections }
                 val answers = withContext(Dispatchers.Default) {
