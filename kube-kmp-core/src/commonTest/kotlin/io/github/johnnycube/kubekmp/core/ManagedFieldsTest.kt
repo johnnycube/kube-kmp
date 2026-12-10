@@ -75,6 +75,42 @@ private val CONFIG_MAP = """
  "data":{"a":"1","b":"2","c":"3"}}
 """
 
+/**
+ * The shapes the review found on k3s v1.37.3: `kubectl create deployment` records `resources`, `securityContext` and
+ * `selector` as members with nothing below them (`{}`), and `kubectl set resources --limits=cpu=500m` then owns
+ * `resources.limits.cpu`. `resources` is a granular struct and the selector atomic, written the same way.
+ */
+private val SET_RESOURCES = """
+{"apiVersion":"apps/v1","kind":"Deployment",
+ "metadata":{"name":"web","namespace":"shop",
+  "managedFields":[
+   {"manager":"kubectl-create","operation":"Update","apiVersion":"apps/v1","time":"2026-12-10T09:00:00Z","fieldsType":"FieldsV1",
+    "fieldsV1":{"f:metadata":{"f:labels":{".":{},"f:app":{}}},
+     "f:spec":{"f:progressDeadlineSeconds":{},"f:replicas":{},"f:revisionHistoryLimit":{},"f:selector":{},
+      "f:strategy":{"f:rollingUpdate":{".":{},"f:maxSurge":{},"f:maxUnavailable":{}},"f:type":{}},
+      "f:template":{"f:metadata":{"f:labels":{".":{},"f:app":{}}},
+       "f:spec":{"f:containers":{"k:{\"name\":\"web\"}":{".":{},"f:image":{},"f:imagePullPolicy":{},"f:name":{},
+         "f:resources":{},"f:terminationMessagePath":{},"f:terminationMessagePolicy":{}}},
+        "f:dnsPolicy":{},"f:restartPolicy":{},"f:schedulerName":{},"f:securityContext":{},"f:terminationGracePeriodSeconds":{}}}}}},
+   {"manager":"kubectl-set","operation":"Update","apiVersion":"apps/v1","time":"2026-12-10T09:01:00Z","fieldsType":"FieldsV1",
+    "fieldsV1":{"f:spec":{"f:template":{"f:spec":{"f:containers":
+     {"k:{\"name\":\"web\"}":{"f:resources":{"f:limits":{".":{},"f:cpu":{}}}}}}}}}}]},
+ "spec":{"replicas":1,"selector":{"matchLabels":{"app":"web"}},
+  "template":{"metadata":{"labels":{"app":"web"}},
+   "spec":{"securityContext":{"runAsNonRoot":true},
+    "containers":[{"name":"web","image":"nginx","resources":{"limits":{"cpu":"500m","memory":"1Gi"},"requests":{"cpu":"100m"}}}]}}}}
+"""
+
+/** `kubectl create configmap settings` (empty data, `f:data:{}`), then pock8s adds `a` with an update. */
+private val EMPTY_THEN_FILLED = """
+{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"settings","namespace":"shop","managedFields":[
+ {"manager":"kubectl-create","operation":"Update","apiVersion":"v1","time":"2026-12-10T09:00:00Z",
+  "fieldsType":"FieldsV1","fieldsV1":{"f:data":{}}},
+ {"manager":"pock8s","operation":"Update","apiVersion":"v1","time":"2026-12-10T09:02:00Z",
+  "fieldsType":"FieldsV1","fieldsV1":{"f:data":{"f:a":{}}}}]},
+ "data":{"a":"1","b":"2"}}
+"""
+
 class ManagedFieldsTest {
     private val deployment = KubeObject.parse(DEPLOYMENT)
     private val configMap = KubeObject.parse(CONFIG_MAP)
@@ -167,6 +203,74 @@ class ManagedFieldsTest {
     }
 
     @Test
+    fun anEmptyMemberThatOthersOwnPartsOfIsNoAtomicValue() {
+        val deployment = KubeObject.parse(SET_RESOURCES)
+        val web = arrayOf<Any>("spec", "template", "spec", "containers", 0)
+        assertEquals(mapOf("kubectl-set" to Coverage.FIELD), owners(deployment, *web, "resources", "limits", "cpu"))
+        // memory sits in the struct that kubectl-set owns parts of: nobody owns it, kubectl-create does not enclose it.
+        assertEquals(emptyMap<String, Coverage>(), owners(deployment, *web, "resources", "limits", "memory"))
+        assertEquals(emptyMap<String, Coverage>(), owners(deployment, *web, "resources", "requests", "cpu"))
+        assertEquals(
+            mapOf("kubectl-create" to Coverage.FIELD, "kubectl-set" to Coverage.PART),
+            owners(deployment, *web, "resources"),
+        )
+        // Nobody else owns anything below these, so the reader cannot tell atomic from empty: ENCLOSING, as documented.
+        assertEquals(mapOf("kubectl-create" to Coverage.ENCLOSING), owners(deployment, "spec", "selector", "matchLabels", "app"))
+        assertEquals(
+            mapOf("kubectl-create" to Coverage.ENCLOSING),
+            owners(deployment, "spec", "template", "spec", "securityContext", "runAsNonRoot"),
+        )
+        // FieldSet.coverage is one set alone and keeps saying what that set holds.
+        val create = ManagedFields.of(deployment).first().fields!!
+        assertEquals(Coverage.ENCLOSING, create.coverage(path(*web, "resources", "limits", "cpu"), deployment))
+
+        val configMap = KubeObject.parse(EMPTY_THEN_FILLED)
+        assertEquals(mapOf("pock8s" to Coverage.FIELD), owners(configMap, "data", "a"))
+        assertEquals(emptyMap<String, Coverage>(), owners(configMap, "data", "b"))
+        assertEquals(mapOf("kubectl-create" to Coverage.FIELD, "pock8s" to Coverage.PART), owners(configMap, "data"))
+        // Two entries that both hold the same value whole still enclose it.
+        val shared = KubeObject.parse(
+            EMPTY_THEN_FILLED.replace("\"fieldsV1\":{\"f:data\":{\"f:a\":{}}}", "\"fieldsV1\":{\"f:data\":{}}"),
+        )
+        assertEquals(mapOf("kubectl-create" to Coverage.ENCLOSING, "pock8s" to Coverage.ENCLOSING), owners(shared, "data", "a"))
+    }
+
+    @Test
+    fun aCutObjectNeverReadsAsNobodyOwnsThis() {
+        // Small element limits cut the entries themselves, or the array, or the metadata: all of it says unreadable.
+        for (max in listOf(3, 6, 12, 20, 40, 80, 120, 200)) {
+            val cut = KubeObject.parse(CONFIG_MAP, JsonLimits(maxElements = max))
+            if (!cut.truncated) continue
+            val entries = ManagedFields.of(cut)
+            assertTrue(entries.isNotEmpty(), "maxElements=$max")
+            assertTrue(entries.all { it.fieldsUnreadable && it.fields == null }, "maxElements=$max")
+            assertEquals(emptyList<Owner>(), ManagedFields.owners(cut, path("data", "a")), "maxElements=$max")
+        }
+        // Depth cuts too: the sets are deeper than 4 levels.
+        val shallow = KubeObject.parse(CONFIG_MAP, JsonLimits(maxDepth = 4))
+        assertTrue(shallow.truncated)
+        assertTrue(ManagedFields.of(shallow).all { it.fieldsUnreadable })
+        // A cut after the entries (in `data`) keeps the managers to name, and still reads no set: the cut may have
+        // taken the items a key names.
+        val late = (1..400).map { KubeObject.parse(CONFIG_MAP, JsonLimits(maxElements = it)) }.last { it.truncated }
+        assertEquals(listOf("alice", "pock8s", "bob", "kubectl-client-side-apply"), ManagedFields.of(late).map { it.manager })
+        assertTrue(ManagedFields.of(late).all { it.fieldsUnreadable })
+        // A managedFields that is no array, or a placeholder in place of an entry, of the metadata or of a value.
+        val notArray = KubeObject.parse("""{"metadata":{"managedFields":{"kubekmp.io/truncated":"elements"}}}""")
+        assertEquals(listOf(true), ManagedFields.of(notArray).map { it.fieldsUnreadable })
+        val placeholderEntry = KubeObject.parse("""{"metadata":{"managedFields":[{"kubekmp.io/truncated":"elements"}]}}""")
+        assertEquals(listOf(true), ManagedFields.of(placeholderEntry).map { it.fieldsUnreadable })
+        val placeholderType = KubeObject.parse(
+            """{"metadata":{"managedFields":[{"manager":"m","fieldsType":{"kubekmp.io/truncated":"elements"}}]}}""",
+        )
+        assertEquals(listOf(true), ManagedFields.of(placeholderType).map { it.fieldsUnreadable })
+        val placeholderMetadata = KubeObject.parse("""{"metadata":{"kubekmp.io/truncated":"depth"}}""")
+        assertEquals(listOf(true), ManagedFields.of(placeholderMetadata).map { it.fieldsUnreadable })
+        // An object that was not cut and has no managedFields has no entries.
+        assertEquals(emptyList<ManagedFieldsEntry>(), ManagedFields.of(KubeObject.parse("""{"metadata":{"name":"x"}}""")))
+    }
+
+    @Test
     fun listKeysComeFromTheSets() {
         val entries = ManagedFields.of(deployment)
         assertEquals(listOf("name"), ManagedFields.listKeys(entries, path("spec", "template", "spec", "containers"), deployment))
@@ -253,6 +357,8 @@ class ManagedFieldsTest {
         val none = ManagedFields.of(KubeObject.parse("""{"metadata":{"managedFields":[{"manager":"m"}]}}""")).single()
         assertEquals(FieldSet.EMPTY, none.fields)
         assertFalse(none.fieldsUnreadable)
+        assertEquals(FieldSet.EMPTY, entryOf("{}").fields, "an empty set owns nothing")
+        assertTrue(entryOf("{}").fields!!.isEmpty)
         // An item that is no object is an entry that says so.
         val odd = ManagedFields.of(KubeObject.parse("""{"metadata":{"managedFields":[1,null]}}"""))
         assertEquals(listOf(true, true), odd.map { it.fieldsUnreadable })

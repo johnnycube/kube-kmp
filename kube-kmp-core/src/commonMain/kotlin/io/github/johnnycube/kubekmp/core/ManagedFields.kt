@@ -21,6 +21,10 @@ import kotlinx.serialization.json.JsonPrimitive
  * has none. Pure, on every platform, and never throws: everything in it is untrusted cluster content. A manager name
  * is chosen by whoever wrote the object, and a set can be built to exhaust a reader; see [ManagedFieldsEntry.fields]
  * for the bounds.
+ *
+ * The reader has no schema. The server writes a field it holds as one value (an atomic list such as `args`, a
+ * `LabelSelector`) and a map or a struct that was set empty (`resources: {}`, `data: {}`) the same way, as a member
+ * with nothing below it. [owners] tells them apart only by the other entries: see [Owner.Coverage.ENCLOSING].
  */
 public object ManagedFields {
     /** `operation` of an entry written by server-side apply. */
@@ -45,14 +49,25 @@ public object ManagedFields {
     public const val MAX_ELEMENT_CHARS: Int = 8 * 1024
 
     /**
-     * The entries of `metadata.managedFields` of [obj], in the server's order. An item that is no JSON object is an
-     * entry with nothing known and [ManagedFieldsEntry.fieldsUnreadable] set, so that a caller never mistakes it for
-     * "nobody owns this". Empty when the object has none.
+     * The entries of `metadata.managedFields` of [obj], in the server's order. Empty when the object has none.
+     *
+     * Whatever cannot be read is said, never left out, so that a caller does not mistake it for "nobody owns this": an
+     * item that is no JSON object is an entry with nothing known and [ManagedFieldsEntry.fieldsUnreadable] set, and so
+     * is a `managedFields` that is no array. When [JsonLimits] cut [obj] when it was read ([KubeObject.truncated]),
+     * every entry is unreadable (its fields are not read; manager, operation and time are kept where they are
+     * there), and a truncated object without `managedFields` answers one unreadable entry: the cut may have taken
+     * the entries or the items their keys name.
      */
     public fun of(obj: KubeObject): List<ManagedFieldsEntry> {
-        val items = obj.metadata?.get("managedFields") as? JsonArray ?: return emptyList()
+        val metadata = obj.raw["metadata"]
+        val items = (metadata as? JsonObject)?.get("managedFields")
+        if (items !is JsonArray) {
+            val metadataReadable = metadata == null || (metadata is JsonObject && !metadata.containsKey(JsonLimits.PLACEHOLDER_KEY))
+            val none = items == null && metadataReadable && !obj.truncated
+            return if (none) emptyList() else listOf(UNREADABLE)
+        }
         val budget = intArrayOf(MAX_NODES)
-        return items.map { item -> entry(item, budget) }
+        return items.map { item -> entry(item, budget, readFields = !obj.truncated) }
     }
 
     /**
@@ -64,8 +79,19 @@ public object ManagedFields {
      * An entry whose fields are unreadable is never an owner here; ask [ManagedFieldsEntry.fieldsUnreadable] before
      * saying that nobody else owns a field.
      */
-    public fun owners(entries: List<ManagedFieldsEntry>, path: List<PathStep>, obj: KubeObject): List<Owner> =
-        entries.mapNotNull { entry -> entry.fields?.coverage(path, obj)?.let { Owner(entry, it) } }
+    public fun owners(entries: List<ManagedFieldsEntry>, path: List<PathStep>, obj: KubeObject): List<Owner> {
+        val walks = entries.map { it.fields?.walk(path, obj) }
+        return entries.indices.mapNotNull { index ->
+            val walk = walks[index] ?: return@mapNotNull null
+            // A member with nothing below it that another entry owns parts of was a map or a struct set empty, not an
+            // atomic value: an atomic value has no owners of its parts in an object the server wrote.
+            val enclosing = walk.enclosingDepth?.let { path.subList(0, it) }
+            if (enclosing != null && entries.indices.any { it != index && entries[it].fields?.hasNodesBelow(enclosing, obj) == true }) {
+                return@mapNotNull null
+            }
+            Owner(entries[index], walk.coverage)
+        }
+    }
 
     /** [owners] among the entries of [obj] itself. */
     public fun owners(obj: KubeObject, path: List<PathStep>): List<Owner> = owners(of(obj), path, obj)
@@ -82,11 +108,16 @@ public object ManagedFields {
         return names.takeIf { it.isNotEmpty() }?.toList()
     }
 
-    private fun entry(item: JsonElement, budget: IntArray): ManagedFieldsEntry {
-        val fields = item as? JsonObject ?: return ManagedFieldsEntry(null, null, null, null, null, null, null, fieldsUnreadable = true)
+    private val UNREADABLE = ManagedFieldsEntry(null, null, null, null, null, null, null, fieldsUnreadable = true)
+
+    private fun entry(item: JsonElement, budget: IntArray, readFields: Boolean): ManagedFieldsEntry {
+        val fields = item as? JsonObject ?: return UNREADABLE
         val fieldsType = fields.text("fieldsType")
         val raw = fields["fieldsV1"]
+        val cut = fields.containsKey(JsonLimits.PLACEHOLDER_KEY) ||
+            fields.values.any { it is JsonObject && it.containsKey(JsonLimits.PLACEHOLDER_KEY) }
         val set: FieldSet? = when {
+            !readFields || cut -> null
             raw == null && (fieldsType == null || fieldsType == FIELDS_V1) -> FieldSet.EMPTY
             fieldsType != FIELDS_V1 -> null
             else -> raw?.let { FieldSetReader(budget).read(it) }
@@ -127,11 +158,14 @@ public class ManagedFieldsEntry(
      * The fields it owns. An empty set when the entry has none. Null when they could not be read: another
      * [fieldsType], or a set that is malformed (a key without one of the prefixes `f:`, `k:`, `v:`, `i:` or `.`, JSON
      * in a `k:` or `v:` that does not parse, a member whose value is no object), deeper than [ManagedFields.MAX_DEPTH],
-     * with an element longer than [ManagedFields.MAX_ELEMENT_CHARS], or past the object's [ManagedFields.MAX_NODES].
-     * A set is read whole or not at all.
+     * with an element longer than [ManagedFields.MAX_ELEMENT_CHARS], or past the object's [ManagedFields.MAX_NODES];
+     * also when the object or the entry was cut by [JsonLimits] when it was read. A set is read whole or not at all.
      */
     public val fields: FieldSet?,
-    /** True when the entry had fields that could not be read ([fields] is null), or was no JSON object at all. */
+    /**
+     * True when the entry had fields that could not be read ([fields] is null), was no JSON object, or stands for
+     * entries a cut object may have lost (see [ManagedFields.of]).
+     */
     public val fieldsUnreadable: Boolean,
 ) {
     /** Whether the entry was written by server-side apply. */
@@ -211,8 +245,13 @@ public class Owner(
         FIELD,
 
         /**
-         * It owns a field that contains the path and is owned as one value, which the path lies inside: an atomic list
-         * or map, for example an item of `args` when the entry owns `args`.
+         * It holds a field above the path as a member with nothing recorded below it, and no other entry owns anything
+         * below that field: for example an item of `args` when the entry owns `args`, or `matchLabels.app` when it owns
+         * `selector`. The server writes atomic values this way (lists such as `args`, a `LabelSelector`), and also maps
+         * and structs set empty (`resources: {}`); without the schema the reader cannot tell which. Whether the value
+         * is atomic is the schema's to say (`x-kubernetes-list-type`, `x-kubernetes-map-type`). [ManagedFields.owners]
+         * leaves the entry out as soon as another entry owns a field below that member (`resources.limits.cpu`),
+         * because an atomic value has no owners of its parts. [FieldSet.coverage], one set alone, cannot.
          */
         ENCLOSING,
 
@@ -272,22 +311,43 @@ public class FieldSet internal constructor(
         return out
     }
 
-    /** How this set holds the field at [path] of [obj], or null when it holds nothing of it. See [ManagedFields.owners]. */
-    public fun coverage(path: List<PathStep>, obj: KubeObject): Owner.Coverage? {
+    /**
+     * How this set alone holds the field at [path] of [obj], or null when it holds nothing of it. [Owner.Coverage.ENCLOSING]
+     * here only says that the set holds a field above the path as a member with nothing below it; [ManagedFields.owners]
+     * weighs it against the other entries.
+     */
+    public fun coverage(path: List<PathStep>, obj: KubeObject): Owner.Coverage? = walk(path, obj)?.coverage
+
+    internal class Walk(val coverage: Owner.Coverage, val enclosingDepth: Int?)
+
+    /** [coverage], and for ENCLOSING the number of steps of [path] down to the member that encloses it. */
+    internal fun walk(path: List<PathStep>, obj: KubeObject): Walk? {
         var node = this
         var json: JsonElement? = obj.raw
         for ((at, step) in path.withIndex()) {
             val element = resolve(node, step, json) ?: return null
             node = node.children[element] ?: return null
             json = descend(json, step)
-            // A member without children that the path goes on below: a value held as a whole.
-            if (at < path.lastIndex && node.isMember && node.children.isEmpty()) return Owner.Coverage.ENCLOSING
+            // A member without children that the path goes on below: a value held as a whole, or an empty map.
+            if (at < path.lastIndex && node.isMember && node.children.isEmpty()) return Walk(Owner.Coverage.ENCLOSING, at + 1)
         }
         return when {
-            node.isMember -> Owner.Coverage.FIELD
-            node.children.isNotEmpty() -> Owner.Coverage.PART
+            node.isMember -> Walk(Owner.Coverage.FIELD, null)
+            node.children.isNotEmpty() -> Walk(Owner.Coverage.PART, null)
             else -> null
         }
+    }
+
+    /** Whether this set holds anything below the field at [path] of [obj]. */
+    internal fun hasNodesBelow(path: List<PathStep>, obj: KubeObject): Boolean {
+        var node = this
+        var json: JsonElement? = obj.raw
+        for (step in path) {
+            val element = resolve(node, step, json) ?: return false
+            node = node.children[element] ?: return false
+            json = descend(json, step)
+        }
+        return node.children.isNotEmpty()
     }
 
     /** The key field names of the items of the list at [path] of [obj] this set names by key, or null. See [ManagedFields.listKeys]. */
@@ -318,6 +378,10 @@ public class FieldSet internal constructor(
         /**
          * [path] in the notation of server-side apply's conflicts (`FieldManagerConflict.field`):
          * `.spec.template.spec.containers[name="web"].image`, `[=<value>]` for an item of a set, `[3]` for a position.
+         * It matches the server's text (`Path.String()` of structured-merge-diff) for fields and for keys and values
+         * that are strings, numbers or booleans written the way the server writes them; for other values (an object
+         * or a list in a key, a number the server spells differently) the two may differ, so compare such paths as
+         * elements, not as text.
          */
         public fun format(path: List<Element>): String = buildString {
             for (element in path) {
@@ -364,6 +428,8 @@ public class FieldSet internal constructor(
 private class FieldSetReader(private val budget: IntArray) {
     fun read(raw: JsonElement): FieldSet? {
         val root = raw as? JsonObject ?: return null
+        // An empty set at the root owns nothing; below the root an empty object is a member.
+        if (root.isEmpty()) return FieldSet.EMPTY.takeIf { --budget[0] >= 0 }
         return node(root, depth = 0)
     }
 

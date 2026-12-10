@@ -53,6 +53,9 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
          * consumer or a fake built without them. Untrusted cluster content, see [KubeWarning]; never part of the
          * message. At most [KubeLimits.MAX_WARNINGS]. A `collectWarnings` around the call gets them as well, with the
          * warnings of the call's earlier attempts.
+         *
+         * There is no flag here for warnings left out (malformed, past the limit, texts cut): this list may be
+         * incomplete without saying so. Where that matters, call inside `collectWarnings`, whose `truncated` says it.
          */
         public val warnings: List<KubeWarning> get() = warningList
 

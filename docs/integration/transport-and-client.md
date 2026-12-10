@@ -1269,18 +1269,31 @@ entries[0].fields?.members()?.map { FieldSet.format(it) } // .spec.template.spec
   the item the sets name, by its key fields (`k:`), its value (`v:`) or its position (`i:`), read from the object
   passed in. Pass the object the entries came from, or the edited copy (a moved item is still found by its key).
 - `Owner.coverage` says how: `FIELD`, the field itself (a value, or an item or a map created as a whole with `.`);
-  `ENCLOSING`, a field above the path held as one value, for example an atomic list such as `args`, whose items have
-  no owners of their own; `PART`, fields below the path, for example the keys of `labels` when the path is `labels`.
+  `ENCLOSING`, a field above the path held as a member with nothing below it, which no other entry owns parts of;
+  `PART`, fields below the path, for example the keys of `labels` when the path is `labels`.
+- `ENCLOSING` is as much as the reader knows without the schema. The server writes an atomic value (a list such as
+  `args`, a `LabelSelector`) and a map or a struct set empty (`resources: {}` and `securityContext: {}` in nearly
+  every Deployment made with `kubectl create`, `data: {}` of an empty ConfigMap) the same way: `f:resources: {}`.
+  `owners` leaves such an entry out as soon as another entry owns something below that field (`kubectl set resources`
+  owning `resources.limits.cpu`), since an atomic value has no owners of its parts. When nobody else does, the entry
+  stays `ENCLOSING`: it holds the enclosing value as a member, and whether that value is atomic is the schema's to say
+  (`x-kubernetes-list-type`, `x-kubernetes-map-type` in the OpenAPI document). `FieldSet.coverage` answers for one set
+  alone and does not weigh the others.
 - `listKeys` names the key fields of a list as the sets show them (`[name]` for containers,
   `[containerPort, protocol]` for ports), for a diff that matches items by key. Null means unknown: treat the list as
   atomic and compare it whole. Without the schema the reader cannot know a keyed list nobody wrote an item of yet.
 - `FieldSet.format` writes a path in the notation of server-side apply's conflicts
-  (`.spec.template.spec.containers[name="web"].image`), so a conflict's `field` and a set's member compare as text.
+  (`.spec.template.spec.containers[name="web"].image`). It matches the server's text for fields and for keys and
+  values that are strings, numbers or booleans in the server's spelling; a key holding an object or a list, or a
+  number spelled differently, may differ, so compare such paths as elements.
 - It never throws. A set of another `fieldsType`, a malformed one (an unknown prefix, JSON in `k:` or `v:` that does
   not parse, a member value that is no object), one deeper than `ManagedFields.MAX_DEPTH` (64), with an element
   longer than `MAX_ELEMENT_CHARS` (8 Ki characters), or past the object's `MAX_NODES` (100,000) is `fields = null`
   with `fieldsUnreadable`; such an entry is never an owner, so check the flag before telling the user nobody else owns
   a field. A set is read whole or not at all.
+- An object the JSON limits cut (`KubeObject.truncated`) reads no set at all: every entry is unreadable, a
+  `managedFields` that is no array is one unreadable entry, and a cut object without `managedFields` answers one
+  unreadable entry too, because the cut may have taken the entries or the items their keys name.
 
 A manager name is untrusted text, like every string from the cluster. A write without `fieldManager` is recorded
 under the `User-Agent` up to its first `/` (observed on Kubernetes 1.37), `kube-kmp` by default;

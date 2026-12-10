@@ -33,13 +33,17 @@ alone gets it as a new transitive dependency.
   - `ManagedFields.of(obj)`: the entries (`ManagedFieldsEntry`: manager, operation, apiVersion, time, subresource,
     fieldsType, and the fields as a `FieldSet`);
   - `ManagedFields.owners(obj, path)`: who owns the field at a path of fields and list positions (`PathStep`), and how
-    (`Owner.Coverage`: the field itself, an atomic value around it, or parts of it). A position is mapped to the item
-    the sets name by key (`k:`), value (`v:`) or position (`i:`), read from the object;
+    (`Owner.Coverage`: the field itself, a member above it with nothing recorded below it, or parts of it). A position
+    is mapped to the item the sets name by key (`k:`), value (`v:`) or position (`i:`), read from the object. Without
+    the schema an atomic value and a map set empty (`resources: {}`) look the same; `owners` drops the enclosing
+    entry when another entry owns parts below it;
   - `ManagedFields.listKeys(entries, path, obj)`: the key fields of a list as the sets show them, null when unknown;
-  - `FieldSet.members()` and `FieldSet.format(path)`, which writes paths in the notation of apply conflicts.
+  - `FieldSet.members()` and `FieldSet.format(path)`, which writes paths in the notation of apply conflicts (the same
+    text as the server's for fields and scalar keys).
 
   It never throws. A set of another `fieldsType`, a malformed one, one deeper than 64 levels, with an element over
-  8 Ki characters, or past 100,000 nodes per object is not read and is flagged (`fieldsUnreadable`).
+  8 Ki characters, or past 100,000 nodes per object is not read and is flagged (`fieldsUnreadable`), and so is every
+  entry of an object the JSON limits cut.
 - **`FakeKubeClient.update` checks the uid.** An update whose `metadata.uid` names another object than the stored one
   is a 409 Conflict, `Precondition failed: UID in precondition`, as on a server. Before, the fake checked only the
   resource version. A test that updated with a made-up uid now fails as it would against a cluster.
@@ -60,6 +64,7 @@ alone gets it as a new transitive dependency.
 - `FakeEditTest`: the fake's resource version and uid preconditions, a dry-run update that stores nothing, a stale
   dry-run apply, the exact bytes.
 - `WarningsTest`, `KtorWarningsTest`, `WarningsWireTest`, `FakeWarningsTest`; `ManagedFieldsTest`, with random input
-  for both parsers.
+  for both parsers, sets in the shapes k3s 1.37 writes for `kubectl create` and `kubectl set resources`, and objects
+  cut by the JSON limits.
 - Live, in `LiveApplyTest` (gated by `KUBEKMP_IT_KUBECONFIG`): the preconditions of an edit saved with update, Strict
   and Warn field validation with the warning collected, and the managedFields reader against what a server writes.

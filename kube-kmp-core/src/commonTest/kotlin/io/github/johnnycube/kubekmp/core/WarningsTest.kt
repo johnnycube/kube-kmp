@@ -147,7 +147,7 @@ class WarningsTest {
         val alphabet = "29 -\"\\,\t\u0001aZ\u00e9\uD83D\uDE00"
         repeat(20_000) {
             val values = List(random.nextInt(0, 4)) {
-                String(CharArray(random.nextInt(0, 80)) { alphabet[random.nextInt(alphabet.length)] })
+                CharArray(random.nextInt(0, 80)) { alphabet[random.nextInt(alphabet.length)] }.concatToString()
             }
             val parsed = KubeWarnings.parse(values)
             assertTrue(parsed.warnings.size <= KubeLimits.MAX_WARNINGS)
@@ -176,7 +176,7 @@ class WarningsTest {
     fun anyTextSurvivesTheServersQuoting() {
         val random = Random(7)
         repeat(2_000) {
-            val text = String(CharArray(random.nextInt(0, 60)) { visibleOrSpace(random) })
+            val text = CharArray(random.nextInt(0, 60)) { visibleOrSpace(random) }.concatToString()
             val header = "299 - \"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
             assertEquals(listOf(warning(text)), parse(header).warnings, header)
         }
