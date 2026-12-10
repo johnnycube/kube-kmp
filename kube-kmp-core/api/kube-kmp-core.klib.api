@@ -702,6 +702,85 @@ final class io.github.johnnycube.kubekmp.core/FieldManagerConflict { // io.githu
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/FieldManagerConflict.toString|toString(){}[0]
 }
 
+final class io.github.johnnycube.kubekmp.core/FieldSet { // io.github.johnnycube.kubekmp.core/FieldSet|null[0]
+    final val children // io.github.johnnycube.kubekmp.core/FieldSet.children|{}children[0]
+        final fun <get-children>(): kotlin.collections/Map<io.github.johnnycube.kubekmp.core/FieldSet.Element, io.github.johnnycube.kubekmp.core/FieldSet> // io.github.johnnycube.kubekmp.core/FieldSet.children.<get-children>|<get-children>(){}[0]
+    final val isEmpty // io.github.johnnycube.kubekmp.core/FieldSet.isEmpty|{}isEmpty[0]
+        final fun <get-isEmpty>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/FieldSet.isEmpty.<get-isEmpty>|<get-isEmpty>(){}[0]
+    final val isMember // io.github.johnnycube.kubekmp.core/FieldSet.isMember|{}isMember[0]
+        final fun <get-isMember>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/FieldSet.isMember.<get-isMember>|<get-isMember>(){}[0]
+    final val size // io.github.johnnycube.kubekmp.core/FieldSet.size|{}size[0]
+        final fun <get-size>(): kotlin/Int // io.github.johnnycube.kubekmp.core/FieldSet.size.<get-size>|<get-size>(){}[0]
+
+    final fun coverage(kotlin.collections/List<io.github.johnnycube.kubekmp.core/PathStep>, io.github.johnnycube.kubekmp.core/KubeObject): io.github.johnnycube.kubekmp.core/Owner.Coverage? // io.github.johnnycube.kubekmp.core/FieldSet.coverage|coverage(kotlin.collections.List<io.github.johnnycube.kubekmp.core.PathStep>;io.github.johnnycube.kubekmp.core.KubeObject){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.core/FieldSet.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/FieldSet.hashCode|hashCode(){}[0]
+    final fun listKeys(kotlin.collections/List<io.github.johnnycube.kubekmp.core/PathStep>, io.github.johnnycube.kubekmp.core/KubeObject): kotlin.collections/List<kotlin/String>? // io.github.johnnycube.kubekmp.core/FieldSet.listKeys|listKeys(kotlin.collections.List<io.github.johnnycube.kubekmp.core.PathStep>;io.github.johnnycube.kubekmp.core.KubeObject){}[0]
+    final fun members(): kotlin.collections/List<kotlin.collections/List<io.github.johnnycube.kubekmp.core/FieldSet.Element>> // io.github.johnnycube.kubekmp.core/FieldSet.members|members(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/FieldSet.toString|toString(){}[0]
+
+    sealed class Element { // io.github.johnnycube.kubekmp.core/FieldSet.Element|null[0]
+        final class Field : io.github.johnnycube.kubekmp.core/FieldSet.Element { // io.github.johnnycube.kubekmp.core/FieldSet.Element.Field|null[0]
+            constructor <init>(kotlin/String) // io.github.johnnycube.kubekmp.core/FieldSet.Element.Field.<init>|<init>(kotlin.String){}[0]
+
+            final val name // io.github.johnnycube.kubekmp.core/FieldSet.Element.Field.name|{}name[0]
+                final fun <get-name>(): kotlin/String // io.github.johnnycube.kubekmp.core/FieldSet.Element.Field.name.<get-name>|<get-name>(){}[0]
+
+            final fun component1(): kotlin/String // io.github.johnnycube.kubekmp.core/FieldSet.Element.Field.component1|component1(){}[0]
+            final fun copy(kotlin/String = ...): io.github.johnnycube.kubekmp.core/FieldSet.Element.Field // io.github.johnnycube.kubekmp.core/FieldSet.Element.Field.copy|copy(kotlin.String){}[0]
+            final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.core/FieldSet.Element.Field.equals|equals(kotlin.Any?){}[0]
+            final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/FieldSet.Element.Field.hashCode|hashCode(){}[0]
+            final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/FieldSet.Element.Field.toString|toString(){}[0]
+        }
+
+        final class Index : io.github.johnnycube.kubekmp.core/FieldSet.Element { // io.github.johnnycube.kubekmp.core/FieldSet.Element.Index|null[0]
+            constructor <init>(kotlin/Int) // io.github.johnnycube.kubekmp.core/FieldSet.Element.Index.<init>|<init>(kotlin.Int){}[0]
+
+            final val index // io.github.johnnycube.kubekmp.core/FieldSet.Element.Index.index|{}index[0]
+                final fun <get-index>(): kotlin/Int // io.github.johnnycube.kubekmp.core/FieldSet.Element.Index.index.<get-index>|<get-index>(){}[0]
+
+            final fun component1(): kotlin/Int // io.github.johnnycube.kubekmp.core/FieldSet.Element.Index.component1|component1(){}[0]
+            final fun copy(kotlin/Int = ...): io.github.johnnycube.kubekmp.core/FieldSet.Element.Index // io.github.johnnycube.kubekmp.core/FieldSet.Element.Index.copy|copy(kotlin.Int){}[0]
+            final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.core/FieldSet.Element.Index.equals|equals(kotlin.Any?){}[0]
+            final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/FieldSet.Element.Index.hashCode|hashCode(){}[0]
+            final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/FieldSet.Element.Index.toString|toString(){}[0]
+        }
+
+        final class Key : io.github.johnnycube.kubekmp.core/FieldSet.Element { // io.github.johnnycube.kubekmp.core/FieldSet.Element.Key|null[0]
+            constructor <init>(kotlinx.serialization.json/JsonObject) // io.github.johnnycube.kubekmp.core/FieldSet.Element.Key.<init>|<init>(kotlinx.serialization.json.JsonObject){}[0]
+
+            final val fields // io.github.johnnycube.kubekmp.core/FieldSet.Element.Key.fields|{}fields[0]
+                final fun <get-fields>(): kotlinx.serialization.json/JsonObject // io.github.johnnycube.kubekmp.core/FieldSet.Element.Key.fields.<get-fields>|<get-fields>(){}[0]
+
+            final fun component1(): kotlinx.serialization.json/JsonObject // io.github.johnnycube.kubekmp.core/FieldSet.Element.Key.component1|component1(){}[0]
+            final fun copy(kotlinx.serialization.json/JsonObject = ...): io.github.johnnycube.kubekmp.core/FieldSet.Element.Key // io.github.johnnycube.kubekmp.core/FieldSet.Element.Key.copy|copy(kotlinx.serialization.json.JsonObject){}[0]
+            final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.core/FieldSet.Element.Key.equals|equals(kotlin.Any?){}[0]
+            final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/FieldSet.Element.Key.hashCode|hashCode(){}[0]
+            final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/FieldSet.Element.Key.toString|toString(){}[0]
+        }
+
+        final class Value : io.github.johnnycube.kubekmp.core/FieldSet.Element { // io.github.johnnycube.kubekmp.core/FieldSet.Element.Value|null[0]
+            constructor <init>(kotlinx.serialization.json/JsonElement) // io.github.johnnycube.kubekmp.core/FieldSet.Element.Value.<init>|<init>(kotlinx.serialization.json.JsonElement){}[0]
+
+            final val value // io.github.johnnycube.kubekmp.core/FieldSet.Element.Value.value|{}value[0]
+                final fun <get-value>(): kotlinx.serialization.json/JsonElement // io.github.johnnycube.kubekmp.core/FieldSet.Element.Value.value.<get-value>|<get-value>(){}[0]
+
+            final fun component1(): kotlinx.serialization.json/JsonElement // io.github.johnnycube.kubekmp.core/FieldSet.Element.Value.component1|component1(){}[0]
+            final fun copy(kotlinx.serialization.json/JsonElement = ...): io.github.johnnycube.kubekmp.core/FieldSet.Element.Value // io.github.johnnycube.kubekmp.core/FieldSet.Element.Value.copy|copy(kotlinx.serialization.json.JsonElement){}[0]
+            final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.core/FieldSet.Element.Value.equals|equals(kotlin.Any?){}[0]
+            final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/FieldSet.Element.Value.hashCode|hashCode(){}[0]
+            final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/FieldSet.Element.Value.toString|toString(){}[0]
+        }
+    }
+
+    final object Companion { // io.github.johnnycube.kubekmp.core/FieldSet.Companion|null[0]
+        final val EMPTY // io.github.johnnycube.kubekmp.core/FieldSet.Companion.EMPTY|{}EMPTY[0]
+            final fun <get-EMPTY>(): io.github.johnnycube.kubekmp.core/FieldSet // io.github.johnnycube.kubekmp.core/FieldSet.Companion.EMPTY.<get-EMPTY>|<get-EMPTY>(){}[0]
+
+        final fun format(kotlin.collections/List<io.github.johnnycube.kubekmp.core/FieldSet.Element>): kotlin/String // io.github.johnnycube.kubekmp.core/FieldSet.Companion.format|format(kotlin.collections.List<io.github.johnnycube.kubekmp.core.FieldSet.Element>){}[0]
+    }
+}
+
 final class io.github.johnnycube.kubekmp.core/GroupVersion { // io.github.johnnycube.kubekmp.core/GroupVersion|null[0]
     constructor <init>(kotlin/String, kotlin/String) // io.github.johnnycube.kubekmp.core/GroupVersion.<init>|<init>(kotlin.String;kotlin.String){}[0]
 
@@ -978,6 +1057,33 @@ final class io.github.johnnycube.kubekmp.core/KubeWarning { // io.github.johnnyc
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/KubeWarning.toString|toString(){}[0]
 }
 
+final class io.github.johnnycube.kubekmp.core/ManagedFieldsEntry { // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry|null[0]
+    constructor <init>(kotlin/String?, kotlin/String?, kotlin/String?, kotlin/String?, kotlin/String?, kotlin/String?, io.github.johnnycube.kubekmp.core/FieldSet?, kotlin/Boolean) // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.<init>|<init>(kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;io.github.johnnycube.kubekmp.core.FieldSet?;kotlin.Boolean){}[0]
+
+    final val apiVersion // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.apiVersion|{}apiVersion[0]
+        final fun <get-apiVersion>(): kotlin/String? // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.apiVersion.<get-apiVersion>|<get-apiVersion>(){}[0]
+    final val fields // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.fields|{}fields[0]
+        final fun <get-fields>(): io.github.johnnycube.kubekmp.core/FieldSet? // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.fields.<get-fields>|<get-fields>(){}[0]
+    final val fieldsType // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.fieldsType|{}fieldsType[0]
+        final fun <get-fieldsType>(): kotlin/String? // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.fieldsType.<get-fieldsType>|<get-fieldsType>(){}[0]
+    final val fieldsUnreadable // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.fieldsUnreadable|{}fieldsUnreadable[0]
+        final fun <get-fieldsUnreadable>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.fieldsUnreadable.<get-fieldsUnreadable>|<get-fieldsUnreadable>(){}[0]
+    final val isApply // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.isApply|{}isApply[0]
+        final fun <get-isApply>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.isApply.<get-isApply>|<get-isApply>(){}[0]
+    final val manager // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.manager|{}manager[0]
+        final fun <get-manager>(): kotlin/String? // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.manager.<get-manager>|<get-manager>(){}[0]
+    final val operation // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.operation|{}operation[0]
+        final fun <get-operation>(): kotlin/String? // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.operation.<get-operation>|<get-operation>(){}[0]
+    final val subresource // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.subresource|{}subresource[0]
+        final fun <get-subresource>(): kotlin/String? // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.subresource.<get-subresource>|<get-subresource>(){}[0]
+    final val time // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.time|{}time[0]
+        final fun <get-time>(): kotlin/String? // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.time.<get-time>|<get-time>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/ManagedFieldsEntry.toString|toString(){}[0]
+}
+
 final class io.github.johnnycube.kubekmp.core/ObjectKey { // io.github.johnnycube.kubekmp.core/ObjectKey|null[0]
     constructor <init>(kotlin/String?, kotlin/String) // io.github.johnnycube.kubekmp.core/ObjectKey.<init>|<init>(kotlin.String?;kotlin.String){}[0]
 
@@ -1019,6 +1125,31 @@ final class io.github.johnnycube.kubekmp.core/ObjectRef { // io.github.johnnycub
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/ObjectRef.hashCode|hashCode(){}[0]
     final fun subresource(kotlin/String): io.github.johnnycube.kubekmp.core/ObjectRef // io.github.johnnycube.kubekmp.core/ObjectRef.subresource|subresource(kotlin.String){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/ObjectRef.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.core/Owner { // io.github.johnnycube.kubekmp.core/Owner|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.core/ManagedFieldsEntry, io.github.johnnycube.kubekmp.core/Owner.Coverage) // io.github.johnnycube.kubekmp.core/Owner.<init>|<init>(io.github.johnnycube.kubekmp.core.ManagedFieldsEntry;io.github.johnnycube.kubekmp.core.Owner.Coverage){}[0]
+
+    final val coverage // io.github.johnnycube.kubekmp.core/Owner.coverage|{}coverage[0]
+        final fun <get-coverage>(): io.github.johnnycube.kubekmp.core/Owner.Coverage // io.github.johnnycube.kubekmp.core/Owner.coverage.<get-coverage>|<get-coverage>(){}[0]
+    final val entry // io.github.johnnycube.kubekmp.core/Owner.entry|{}entry[0]
+        final fun <get-entry>(): io.github.johnnycube.kubekmp.core/ManagedFieldsEntry // io.github.johnnycube.kubekmp.core/Owner.entry.<get-entry>|<get-entry>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.core/Owner.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/Owner.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/Owner.toString|toString(){}[0]
+
+    final enum class Coverage : kotlin/Enum<io.github.johnnycube.kubekmp.core/Owner.Coverage> { // io.github.johnnycube.kubekmp.core/Owner.Coverage|null[0]
+        enum entry ENCLOSING // io.github.johnnycube.kubekmp.core/Owner.Coverage.ENCLOSING|null[0]
+        enum entry FIELD // io.github.johnnycube.kubekmp.core/Owner.Coverage.FIELD|null[0]
+        enum entry PART // io.github.johnnycube.kubekmp.core/Owner.Coverage.PART|null[0]
+
+        final val entries // io.github.johnnycube.kubekmp.core/Owner.Coverage.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.core/Owner.Coverage> // io.github.johnnycube.kubekmp.core/Owner.Coverage.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.core/Owner.Coverage // io.github.johnnycube.kubekmp.core/Owner.Coverage.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.core/Owner.Coverage> // io.github.johnnycube.kubekmp.core/Owner.Coverage.values|values#static(){}[0]
+    }
 }
 
 final class io.github.johnnycube.kubekmp.core/OwnerReference { // io.github.johnnycube.kubekmp.core/OwnerReference|null[0]
@@ -1349,6 +1480,34 @@ sealed class io.github.johnnycube.kubekmp.core/KubeException : kotlin/Exception 
     }
 }
 
+sealed class io.github.johnnycube.kubekmp.core/PathStep { // io.github.johnnycube.kubekmp.core/PathStep|null[0]
+    final class Field : io.github.johnnycube.kubekmp.core/PathStep { // io.github.johnnycube.kubekmp.core/PathStep.Field|null[0]
+        constructor <init>(kotlin/String) // io.github.johnnycube.kubekmp.core/PathStep.Field.<init>|<init>(kotlin.String){}[0]
+
+        final val name // io.github.johnnycube.kubekmp.core/PathStep.Field.name|{}name[0]
+            final fun <get-name>(): kotlin/String // io.github.johnnycube.kubekmp.core/PathStep.Field.name.<get-name>|<get-name>(){}[0]
+
+        final fun component1(): kotlin/String // io.github.johnnycube.kubekmp.core/PathStep.Field.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): io.github.johnnycube.kubekmp.core/PathStep.Field // io.github.johnnycube.kubekmp.core/PathStep.Field.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.core/PathStep.Field.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/PathStep.Field.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/PathStep.Field.toString|toString(){}[0]
+    }
+
+    final class Index : io.github.johnnycube.kubekmp.core/PathStep { // io.github.johnnycube.kubekmp.core/PathStep.Index|null[0]
+        constructor <init>(kotlin/Int) // io.github.johnnycube.kubekmp.core/PathStep.Index.<init>|<init>(kotlin.Int){}[0]
+
+        final val index // io.github.johnnycube.kubekmp.core/PathStep.Index.index|{}index[0]
+            final fun <get-index>(): kotlin/Int // io.github.johnnycube.kubekmp.core/PathStep.Index.index.<get-index>|<get-index>(){}[0]
+
+        final fun component1(): kotlin/Int // io.github.johnnycube.kubekmp.core/PathStep.Index.component1|component1(){}[0]
+        final fun copy(kotlin/Int = ...): io.github.johnnycube.kubekmp.core/PathStep.Index // io.github.johnnycube.kubekmp.core/PathStep.Index.copy|copy(kotlin.Int){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.core/PathStep.Index.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/PathStep.Index.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/PathStep.Index.toString|toString(){}[0]
+    }
+}
+
 final object io.github.johnnycube.kubekmp.core/KubeLimits { // io.github.johnnycube.kubekmp.core/KubeLimits|null[0]
     final const val DEFAULT_PAGE_LIMIT // io.github.johnnycube.kubekmp.core/KubeLimits.DEFAULT_PAGE_LIMIT|{}DEFAULT_PAGE_LIMIT[0]
         final fun <get-DEFAULT_PAGE_LIMIT>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.DEFAULT_PAGE_LIMIT.<get-DEFAULT_PAGE_LIMIT>|<get-DEFAULT_PAGE_LIMIT>(){}[0]
@@ -1370,6 +1529,26 @@ final object io.github.johnnycube.kubekmp.core/KubeLimits { // io.github.johnnyc
         final fun <get-MAX_WATCH_LINE_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WATCH_LINE_BYTES.<get-MAX_WATCH_LINE_BYTES>|<get-MAX_WATCH_LINE_BYTES>(){}[0]
     final const val MAX_WEBSOCKET_FRAME_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WEBSOCKET_FRAME_BYTES|{}MAX_WEBSOCKET_FRAME_BYTES[0]
         final fun <get-MAX_WEBSOCKET_FRAME_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WEBSOCKET_FRAME_BYTES.<get-MAX_WEBSOCKET_FRAME_BYTES>|<get-MAX_WEBSOCKET_FRAME_BYTES>(){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.core/ManagedFields { // io.github.johnnycube.kubekmp.core/ManagedFields|null[0]
+    final const val APPLY // io.github.johnnycube.kubekmp.core/ManagedFields.APPLY|{}APPLY[0]
+        final fun <get-APPLY>(): kotlin/String // io.github.johnnycube.kubekmp.core/ManagedFields.APPLY.<get-APPLY>|<get-APPLY>(){}[0]
+    final const val FIELDS_V1 // io.github.johnnycube.kubekmp.core/ManagedFields.FIELDS_V1|{}FIELDS_V1[0]
+        final fun <get-FIELDS_V1>(): kotlin/String // io.github.johnnycube.kubekmp.core/ManagedFields.FIELDS_V1.<get-FIELDS_V1>|<get-FIELDS_V1>(){}[0]
+    final const val MAX_DEPTH // io.github.johnnycube.kubekmp.core/ManagedFields.MAX_DEPTH|{}MAX_DEPTH[0]
+        final fun <get-MAX_DEPTH>(): kotlin/Int // io.github.johnnycube.kubekmp.core/ManagedFields.MAX_DEPTH.<get-MAX_DEPTH>|<get-MAX_DEPTH>(){}[0]
+    final const val MAX_ELEMENT_CHARS // io.github.johnnycube.kubekmp.core/ManagedFields.MAX_ELEMENT_CHARS|{}MAX_ELEMENT_CHARS[0]
+        final fun <get-MAX_ELEMENT_CHARS>(): kotlin/Int // io.github.johnnycube.kubekmp.core/ManagedFields.MAX_ELEMENT_CHARS.<get-MAX_ELEMENT_CHARS>|<get-MAX_ELEMENT_CHARS>(){}[0]
+    final const val MAX_NODES // io.github.johnnycube.kubekmp.core/ManagedFields.MAX_NODES|{}MAX_NODES[0]
+        final fun <get-MAX_NODES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/ManagedFields.MAX_NODES.<get-MAX_NODES>|<get-MAX_NODES>(){}[0]
+    final const val UPDATE // io.github.johnnycube.kubekmp.core/ManagedFields.UPDATE|{}UPDATE[0]
+        final fun <get-UPDATE>(): kotlin/String // io.github.johnnycube.kubekmp.core/ManagedFields.UPDATE.<get-UPDATE>|<get-UPDATE>(){}[0]
+
+    final fun listKeys(kotlin.collections/List<io.github.johnnycube.kubekmp.core/ManagedFieldsEntry>, kotlin.collections/List<io.github.johnnycube.kubekmp.core/PathStep>, io.github.johnnycube.kubekmp.core/KubeObject): kotlin.collections/List<kotlin/String>? // io.github.johnnycube.kubekmp.core/ManagedFields.listKeys|listKeys(kotlin.collections.List<io.github.johnnycube.kubekmp.core.ManagedFieldsEntry>;kotlin.collections.List<io.github.johnnycube.kubekmp.core.PathStep>;io.github.johnnycube.kubekmp.core.KubeObject){}[0]
+    final fun of(io.github.johnnycube.kubekmp.core/KubeObject): kotlin.collections/List<io.github.johnnycube.kubekmp.core/ManagedFieldsEntry> // io.github.johnnycube.kubekmp.core/ManagedFields.of|of(io.github.johnnycube.kubekmp.core.KubeObject){}[0]
+    final fun owners(io.github.johnnycube.kubekmp.core/KubeObject, kotlin.collections/List<io.github.johnnycube.kubekmp.core/PathStep>): kotlin.collections/List<io.github.johnnycube.kubekmp.core/Owner> // io.github.johnnycube.kubekmp.core/ManagedFields.owners|owners(io.github.johnnycube.kubekmp.core.KubeObject;kotlin.collections.List<io.github.johnnycube.kubekmp.core.PathStep>){}[0]
+    final fun owners(kotlin.collections/List<io.github.johnnycube.kubekmp.core/ManagedFieldsEntry>, kotlin.collections/List<io.github.johnnycube.kubekmp.core/PathStep>, io.github.johnnycube.kubekmp.core/KubeObject): kotlin.collections/List<io.github.johnnycube.kubekmp.core/Owner> // io.github.johnnycube.kubekmp.core/ManagedFields.owners|owners(kotlin.collections.List<io.github.johnnycube.kubekmp.core.ManagedFieldsEntry>;kotlin.collections.List<io.github.johnnycube.kubekmp.core.PathStep>;io.github.johnnycube.kubekmp.core.KubeObject){}[0]
 }
 
 final object io.github.johnnycube.kubekmp.core/ResourcePaths { // io.github.johnnycube.kubekmp.core/ResourcePaths|null[0]

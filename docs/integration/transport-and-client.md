@@ -198,6 +198,19 @@ object KubeLimits { MAX_BODY_BYTES = 32 MiB; MAX_WATCH_LINE_BYTES = 8 MiB; MAX_W
 class KubeWarning(code: Int, agent: String, text: String)
 class WarningsCollected<R>(value: R, warnings: List<KubeWarning>, truncated: Boolean)
 suspend fun <R> collectWarnings(block: suspend () -> R): WarningsCollected<R>
+
+// Field owners from metadata.managedFields (see "Who owns this field")
+object ManagedFields { APPLY; UPDATE; FIELDS_V1; MAX_DEPTH = 64; MAX_NODES = 100_000; MAX_ELEMENT_CHARS = 8 Ki
+    fun of(obj: KubeObject): List<ManagedFieldsEntry>
+    fun owners(obj: KubeObject, path: List<PathStep>): List<Owner>
+    fun owners(entries: List<ManagedFieldsEntry>, path: List<PathStep>, obj: KubeObject): List<Owner>
+    fun listKeys(entries: List<ManagedFieldsEntry>, path: List<PathStep>, obj: KubeObject): List<String>? }
+class ManagedFieldsEntry(manager, operation, apiVersion, time, subresource, fieldsType, fields: FieldSet?, fieldsUnreadable)
+class FieldSet { isMember; children: Map<Element, FieldSet>; size; members(); coverage(path, obj); listKeys(path, obj)
+    sealed class Element { Field(name); Key(fields: JsonObject); Value(value); Index(index) }
+    companion { EMPTY; fun format(path: List<Element>): String } }
+sealed class PathStep { Field(name); Index(index) }
+class Owner(entry: ManagedFieldsEntry, coverage: Coverage) { enum class Coverage { FIELD, ENCLOSING, PART } }
 ```
 
 `MAX_JSON_DEPTH` is 256 to match the YAML adapter's `maxDepth`. A tree from YAML and a tree from the API server
@@ -1233,24 +1246,34 @@ Reads keep `metadata.managedFields` as the server sends it: `get` returns it, li
 (`KubeObject.slimmed()`), so a view that shows owners reads the object with `get`. Each entry names a `manager`,
 an `operation` (`Apply` or `Update`), an optional `subresource`, a `time`, and the fields in `fieldsV1`: a tree
 whose keys are `f:<field>` for a field, `k:{"name":"web"}` for the item of a list with that key, `v:<value>` for an
-item of a set, `i:<index>` for an item by position, and `.` for the item itself. The owners of a field are the
-entries whose tree holds its path:
+item of a set, `i:<index>` for an item by position, and `.` for the item itself. `ManagedFields` in kube-kmp-core
+reads it:
 
 ```kotlin
-/** The managers that own [field] of [obj], for example `owners(deployment, "spec", "replicas")`. */
-fun owners(obj: KubeObject, vararg field: String): List<String> {
-    val entries = obj.arrayAt("metadata", "managedFields")?.size ?: 0
-    val path = field.map { "f:$it" }.toTypedArray()
-    return (0 until entries).mapNotNull { index ->
-        val entry = arrayOf("metadata", "managedFields", index.toString())
-        obj.element(*entry, "fieldsV1", *path) ?: return@mapNotNull null
-        obj.string(*entry, "manager")
-    }
-}
+val entries = ManagedFields.of(deployment)                 // manager, operation, apiVersion, time, subresource, fields
+val image = listOf(PathStep.Field("spec"), PathStep.Field("template"), PathStep.Field("spec"),
+    PathStep.Field("containers"), PathStep.Index(1), PathStep.Field("image"))
+ManagedFields.owners(entries, image, deployment)          // [Owner(kubectl-edit, FIELD)]
+ManagedFields.listKeys(entries, image.take(4), deployment) // [name]
+entries[0].fields?.members()?.map { FieldSet.format(it) } // .spec.template.spec.containers[name="web"].image, ...
 ```
 
-An item of a keyed list is one more segment in the server's own spelling, for example
-`"f:containers", """k:{"name":"web"}""", "f:image"` below `f:spec`, `f:template`, `f:spec`.
+- A path is built from the object as the app shows it: fields, and lists by position. `owners` maps a position to
+  the item the sets name, by its key fields (`k:`), its value (`v:`) or its position (`i:`), read from the object
+  passed in. Pass the object the entries came from, or the edited copy (a moved item is still found by its key).
+- `Owner.coverage` says how: `FIELD`, the field itself (a value, or an item or a map created as a whole with `.`);
+  `ENCLOSING`, a field above the path held as one value, for example an atomic list such as `args`, whose items have
+  no owners of their own; `PART`, fields below the path, for example the keys of `labels` when the path is `labels`.
+- `listKeys` names the key fields of a list as the sets show them (`[name]` for containers,
+  `[containerPort, protocol]` for ports), for a diff that matches items by key. Null means unknown: treat the list as
+  atomic and compare it whole. Without the schema the reader cannot know a keyed list nobody wrote an item of yet.
+- `FieldSet.format` writes a path in the notation of server-side apply's conflicts
+  (`.spec.template.spec.containers[name="web"].image`), so a conflict's `field` and a set's member compare as text.
+- It never throws. A set of another `fieldsType`, a malformed one (an unknown prefix, JSON in `k:` or `v:` that does
+  not parse, a member value that is no object), one deeper than `ManagedFields.MAX_DEPTH` (64), with an element
+  longer than `MAX_ELEMENT_CHARS` (8 Ki characters), or past the object's `MAX_NODES` (100,000) is `fields = null`
+  with `fieldsUnreadable`; such an entry is never an owner, so check the flag before telling the user nobody else owns
+  a field. A set is read whole or not at all.
 
 A manager name is untrusted text, like every string from the cluster. A write without `fieldManager` is recorded
 under the `User-Agent` up to its first `/` (observed on Kubernetes 1.37), `kube-kmp` by default;
