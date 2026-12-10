@@ -72,6 +72,15 @@ public sealed interface Patch {
      *
      * The media type is `application/apply-patch+yaml`, the one every supported server reads. [body] may be YAML or
      * JSON, since JSON is YAML. [of] sends JSON: see there for why.
+     *
+     * Which one to build:
+     *
+     * - The constructor sends [body] as it is, byte for byte (UTF-8): what the `SendCheck` is shown and what the server
+     *   reads are exactly this text. Use it for text the caller holds and means to send unchanged, such as the YAML a
+     *   person typed or a configuration of only the changed fields that the caller serialized itself. Nothing is
+     *   checked or removed: `managedFields` in it is a 400, YAML in it is read by the server's YAML rules.
+     * - [of] takes a tree, drops `metadata.managedFields`, refuses a truncated one and sends the tree as compact JSON.
+     *   Use it for an object read from the cluster and edited as a tree.
      */
     public data class Apply(
         override val body: String,

@@ -773,9 +773,16 @@ connection per request and never sends one again after it was written; only the 
 - `kube-kmp-client` `commonTest`: `KtorWritesTest` for apply, dry run, delete options and write errors on the wire;
   `KtorWarningsTest` for the `Warning` headers of reads, writes, dry runs, watches, errors and retried attempts.
 - `kube-kmp-client` `jvmTest`: `WarningsWireTest`, the same headers through the OkHttp engine (HTTP/1.1 and HTTP/2)
-  and the CIO engine against MockWebServer.
+  and the CIO engine against MockWebServer; `EditWireTest`, the bytes, query and media type of an update and an apply
+  (dry run and real, `Strict`, with and without `force`) as they arrive, against what the check was shown, on the same
+  engines.
+- `kube-kmp-core` `commonTest`: `WarningsTest` (the `Warning` parser, with random input, and the collector) and
+  `ManagedFieldsTest` (the `managedFields` reader: sets in the server's shapes, malformed and oversized sets, random
+  trees).
 - `kube-kmp-testing` `commonTest`: `KubeClientContract` and `WriteContract`, run against `FakeKubeClient` and against
   `KtorKubeClient` over `FakeApiServer`, a MockEngine API server backed by a `FakeKubeClient`.
+  `FakeWarningsTest` and `FakeEditTest` hold the fake's warnings, update preconditions (resource version, uid), dry
+  runs and exact bytes.
 - Live: `LiveWriteContractTest` (`kube-kmp-testing` `jvmTest`) runs the scenarios of `WriteContract` a third time,
   against the real API server, gated like the live tests below. Each scenario works in a `kk-apply-*` namespace of
   its own and deletes it. This run is what holds the fake to the server: a scenario that passes on the fake and
@@ -1308,6 +1315,26 @@ drops. In turn nothing warns the user that a field belongs to a controller that 
 
 Sending only the fields the user changed as the apply configuration avoids rule 3, and keeps rule 1: such an apply
 cannot remove a field either.
+
+**One way to split it**, the one pock8s's editor uses (its design M4-1), offered as an example and not built into
+the library:
+
+- Edit an existing object with `update`, sending the edited object with the `metadata.resourceVersion` and the
+  `metadata.uid` it was read with. A stale version is `isStaleConflict`; a uid of another object (the object was
+  deleted and made again under the same name) is a 409 Conflict as well, `Precondition failed: UID in precondition`.
+  Both fail on the dry run already, so the preview cannot go stale unnoticed, and a dry run stores nothing. Show the
+  owners of the changed fields from `ManagedFields` ("Who owns this field") next to the diff, because the update will
+  not conflict with them.
+- Apply a manifest with server-side apply (`Patch.Apply` or `serverSideApply`), with the `metadata.resourceVersion`
+  of the dry run in the configuration when the object existed then: a change in between is a stale 409 instead of a
+  silent merge. A field manager conflict lists the fields and their owners for the confirmation of `force`.
+- One field manager name for every write of the app.
+- `collectWarnings` around the dry run shows what `fieldValidation=Warn`, a deprecated version or an admission
+  policy warns about before the user confirms ("Warnings").
+
+What leaves is what was given: an update sends the edited tree as compact JSON (`KubeObject.raw`), `Patch.Apply`
+sends its text byte for byte, and `Patch.Apply.of` sends the tree without `managedFields`; the `OutgoingWrite` the
+check sees holds the same bytes and query (`EditWireTest`).
 
 ### Standard actions
 

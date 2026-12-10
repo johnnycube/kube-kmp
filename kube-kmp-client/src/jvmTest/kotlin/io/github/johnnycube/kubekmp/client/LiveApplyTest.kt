@@ -1,13 +1,18 @@
 package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.FieldManagerConflict
+import io.github.johnnycube.kubekmp.core.FieldSet
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
+import io.github.johnnycube.kubekmp.core.ManagedFields
 import io.github.johnnycube.kubekmp.core.ObjectRef
+import io.github.johnnycube.kubekmp.core.Owner
+import io.github.johnnycube.kubekmp.core.PathStep
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.StatusCauseReasons
 import io.github.johnnycube.kubekmp.core.asObjectOrNull
+import io.github.johnnycube.kubekmp.core.collectWarnings
 import io.github.johnnycube.kubekmp.core.obj
 import io.github.johnnycube.kubekmp.core.string
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
@@ -597,6 +602,125 @@ class LiveApplyTest {
         assertIs<DeleteResult.Deleted>(client.writer().delete(web, DeleteOptions(propagationPolicy = PropagationPolicy.BACKGROUND)))
     }
 
+    /**
+     * Saving an edit with update, as "Saving an edit" in the integration guide describes it: the resource version and
+     * the uid it was read with are preconditions, on the dry run as for real, and a dry run stores nothing. A dry-run
+     * apply with a stale resource version is refused the same way.
+     */
+    @Test
+    fun anEditSavedWithUpdateHonoursItsPreconditions() = runBlocking<Unit> {
+        val client = admin()
+        val base = client.writer().create(configMaps.inNamespace(namespace), configMap("""{"a":"1"}"""))
+
+        fun edited(value: String, from: KubeObject = base, uid: String? = from.uid): KubeObject {
+            val meta = ""","resourceVersion":"${from.resourceVersion}"""" + uid?.let { ""","uid":"$it"""" }.orEmpty()
+            return obj("""{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"settings"$meta},"data":{"a":"$value"}}""")
+        }
+        val dryRun = UpdateOptions(WriteOptions(dryRun = true, fieldManager = "pock8s"))
+        val preview = client.writer().update(settings, edited("2"), dryRun)
+        assertEquals("2", preview.string("data", "a"))
+        assertEquals(listOf("pock8s"), owners(preview, "data", "a"), "the preview names the owner the save would record")
+        assertEquals(base.resourceVersion, client.get(settings).resourceVersion, "a dry-run update stores nothing")
+
+        val saved = client.writer().update(settings, edited("2"), UpdateOptions(WriteOptions(fieldManager = "pock8s")))
+        assertEquals("2", saved.string("data", "a"))
+        for (options in listOf(dryRun, UpdateOptions(WriteOptions(fieldManager = "pock8s")))) {
+            val stale = assertFailsWith<KubeException.Api> { client.writer().update(settings, edited("3"), options) }
+            assertTrue(stale.isStaleConflict, "dryRun=${options.write.dryRun}")
+            val otherUid = assertFailsWith<KubeException.Api> {
+                client.writer().update(settings, edited("3", from = saved, uid = "00000000-0000-0000-0000-000000000000"), options)
+            }
+            assertEquals(409, otherUid.code)
+            assertTrue("Precondition failed: UID in precondition" in otherUid.status.message.orEmpty())
+        }
+        // A dry-run apply with the stale version of the base is refused too, and without it goes through.
+        val staleApply =
+            """{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"settings","resourceVersion":"${base.resourceVersion}"},""" +
+                """"data":{"a":"4"}}"""
+        val refused = assertFailsWith<KubeException.Api> {
+            client.writer().patch(settings, Patch.Apply(staleApply, "pock8s", force = true), PatchOptions(WriteOptions(dryRun = true)))
+        }
+        assertTrue(refused.isStaleConflict)
+        val fresh = """{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"settings"},"data":{"a":"4"}}"""
+        val applied = client.writer().patch(settings, Patch.Apply(fresh, "pock8s", force = true), PatchOptions(WriteOptions(dryRun = true)))
+        assertEquals("4", applied.string("data", "a"))
+        assertEquals(saved.resourceVersion, client.get(settings).resourceVersion)
+    }
+
+    /** `fieldValidation`: Strict refuses an unknown field, Warn answers with a warning that `collectWarnings` hands over. */
+    @Test
+    fun unknownFieldsAreRefusedWithStrictAndWarnedAboutWithWarn() = runBlocking<Unit> {
+        val client = admin()
+        val base = client.writer().create(configMaps.inNamespace(namespace), configMap("""{"a":"1"}"""))
+        val withUnknown = obj(
+            """{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"settings","resourceVersion":"${base.resourceVersion}"},""" +
+                """"data":{"a":"2"},"kubekmpUnknown":true}""",
+        )
+        val strict = assertFailsWith<KubeException.Api> {
+            client.writer().update(
+                settings,
+                withUnknown,
+                UpdateOptions(WriteOptions(dryRun = true, fieldValidation = FieldValidation.STRICT)),
+            )
+        }
+        assertTrue(strict.isBadRequest)
+        val warned = collectWarnings {
+            client.writer().update(
+                settings,
+                withUnknown,
+                UpdateOptions(WriteOptions(dryRun = true, fieldValidation = FieldValidation.WARN)),
+            )
+        }
+        assertEquals("2", warned.value.string("data", "a"))
+        assertTrue(warned.warnings.any { it.code == 299 && "kubekmpUnknown" in it.text }, "warnings: ${warned.warnings.size}")
+        assertFalse(warned.truncated)
+    }
+
+    /** The managedFields reader against what a real server writes: create, an update of one item, scale, and apply conflicts. */
+    @Test
+    fun theManagedFieldsReaderNamesTheOwnersTheServerWrote() = runBlocking<Unit> {
+        val client = admin()
+        client.writer().create(deployments.inNamespace(namespace), deployment(1), CreateOptions(WriteOptions(fieldManager = "creator")))
+        client.writer().patch(
+            web,
+            Patch.StrategicMerge("""{"spec":{"template":{"spec":{"containers":[{"name":"c","args":["--x"]}]}}}}"""),
+            PatchOptions(WriteOptions(fieldManager = "editor")),
+        )
+        client.writer().patch(
+            web.subresource("scale"),
+            Patch.Merge("""{"spec":{"replicas":2}}"""),
+            PatchOptions(WriteOptions(fieldManager = "scaler")),
+        )
+        val live = client.get(web)
+        val entries = ManagedFields.of(live)
+        assertTrue(entries.none { it.fieldsUnreadable })
+        assertEquals("scale", entries.single { it.manager == "scaler" }.subresource)
+        val container = path("spec", "template", "spec", "containers", 0)
+        fun held(at: List<PathStep>): Map<String, Owner.Coverage> =
+            ManagedFields.owners(entries, at, live).associate { (it.entry.manager ?: "?") to it.coverage }
+        assertEquals(mapOf("creator" to Owner.Coverage.FIELD), held(container + PathStep.Field("image")))
+        assertEquals(mapOf("editor" to Owner.Coverage.FIELD), held(container + PathStep.Field("args")))
+        assertEquals(mapOf("editor" to Owner.Coverage.ENCLOSING), held(container + path("args", 0)))
+        assertEquals(mapOf("scaler" to Owner.Coverage.FIELD), held(path("spec", "replicas")))
+        assertEquals(listOf("name"), ManagedFields.listKeys(entries, path("spec", "template", "spec", "containers"), live))
+        assertNull(ManagedFields.listKeys(entries, container + PathStep.Field("args"), live))
+
+        // A conflict names its field in the notation FieldSet.format writes.
+        val conflict = assertFailsWith<KubeException.Api> {
+            client.writer().serverSideApply(
+                web,
+                obj(
+                    """{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web"},"spec":{"template":{"spec":""" +
+                        """{"containers":[{"name":"c","image":"$IMAGE","args":["--y"]}]}}}}""",
+                ),
+                ApplyOptions("applier"),
+            )
+        }
+        val editorMembers = entries.single { it.manager == "editor" }.fields!!.members().map { FieldSet.format(it) }
+        val argsConflict = conflict.fieldManagerConflicts.single { it.manager == "editor" }
+        assertTrue(argsConflict.field in editorMembers, "${argsConflict.field} in $editorMembers")
+    }
+
     private suspend fun replicaSet(client: KubeClient, revision: String): KubeObject? =
         client.list(replicaSets.inNamespace(namespace), ListOptions(labelSelector = "app=web")).items
             .firstOrNull { it.annotations["deployment.kubernetes.io/revision"] == revision }
@@ -626,16 +750,11 @@ class LiveApplyTest {
                 entry.obj("fieldsV1")!!.obj("f:data")!!.keys.map { it.removePrefix("f:") }.toSet()
         }
 
-    /** The managers that own [field] of [obj]: the snippet of the integration guide, "Who owns this field". */
-    private fun owners(obj: KubeObject, vararg field: String): List<String> {
-        val entries = obj.arrayAt("metadata", "managedFields")?.size ?: 0
-        val path = field.map { "f:$it" }.toTypedArray()
-        return (0 until entries).mapNotNull { index ->
-            val entry = arrayOf("metadata", "managedFields", index.toString())
-            obj.element(*entry, "fieldsV1", *path) ?: return@mapNotNull null
-            obj.string(*entry, "manager")
-        }
-    }
+    /** The managers that own [field] of [obj] or parts of it, read with [ManagedFields] ("Who owns this field"). */
+    private fun owners(obj: KubeObject, vararg field: String): List<String> =
+        ManagedFields.owners(obj, field.map { PathStep.Field(it) }).mapNotNull { it.entry.manager }
+
+    private fun path(vararg steps: Any): List<PathStep> = steps.map { if (it is Int) PathStep.Index(it) else PathStep.Field(it as String) }
 
     private fun obj(json: String): KubeObject = KubeObject.parse(json)
 
