@@ -14,7 +14,7 @@ Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`). Web 
 
 ## Status
 
-Version 0.3.1 (tagged `v0.3.1`, notes in `docs/releases/v0.3.1.md`), made for the pock8s app as its first consumer;
+Version 0.4.0 (tagged `v0.4.0`, notes in `docs/releases/v0.4.0.md`), made for the pock8s app as its first consumer;
 what comes after it is in `docs/releases/unreleased.md`. 0.3.0 takes the writes out
 of `KubeClient`: a write goes through `client.writer(check)`, in the artifact kube-kmp-writes behind the opt-in
 `KubeWriteApi`, and the check is asked right before each attempt leaves (`docs/releases/v0.3.0.md`, with a migration
