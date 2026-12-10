@@ -66,5 +66,8 @@ alone gets it as a new transitive dependency.
 - `WarningsTest`, `KtorWarningsTest`, `WarningsWireTest`, `FakeWarningsTest`; `ManagedFieldsTest`, with random input
   for both parsers, sets in the shapes k3s 1.37 writes for `kubectl create` and `kubectl set resources`, and objects
   cut by the JSON limits.
-- Live, in `LiveApplyTest` (gated by `KUBEKMP_IT_KUBECONFIG`): the preconditions of an edit saved with update, Strict
-  and Warn field validation with the warning collected, and the managedFields reader against what a server writes.
+- Live, in `LiveApplyTest` (gated by `KUBEKMP_IT_KUBECONFIG`; run on k3s v1.37.3): the preconditions of an edit saved
+  with update; Strict and Warn field validation with the warning collected; a ValidatingAdmissionPolicy with the
+  `Warn` action on a dry-run create, a dry-run update and a dry-run apply, and a `Deny` policy's 422 carrying the other
+  policy's warning on `KubeException.Api.warnings`; the managedFields reader against objects the client and `kubectl`
+  (`create`, `set resources`, `scale`, `create configmap`) made.

@@ -11,6 +11,7 @@ import io.github.johnnycube.kubekmp.core.Owner
 import io.github.johnnycube.kubekmp.core.PathStep
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.StatusCauseReasons
+import io.github.johnnycube.kubekmp.core.WarningsCollected
 import io.github.johnnycube.kubekmp.core.asObjectOrNull
 import io.github.johnnycube.kubekmp.core.collectWarnings
 import io.github.johnnycube.kubekmp.core.obj
@@ -19,12 +20,16 @@ import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.EnginePool
 import io.github.johnnycube.kubekmp.transport.NoCredentialSource
 import io.github.johnnycube.kubekmp.transport.OkHttpEngineFactory
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assume.assumeTrue
 import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -45,6 +50,10 @@ private val deployments = ResourceRef(GroupVersionResource("apps", "v1", "deploy
 private val replicaSets = ResourceRef(GroupVersionResource("apps", "v1", "replicasets"), namespaced = true)
 private val cronJobs = ResourceRef(GroupVersionResource("batch", "v1", "cronjobs"), namespaced = true)
 private val jobs = ResourceRef(GroupVersionResource("batch", "v1", "jobs"), namespaced = true)
+private val policies =
+    ResourceRef(GroupVersionResource("admissionregistration.k8s.io", "v1", "validatingadmissionpolicies"), namespaced = false)
+private val policyBindings =
+    ResourceRef(GroupVersionResource("admissionregistration.k8s.io", "v1", "validatingadmissionpolicybindings"), namespaced = false)
 
 // Pinned by digest; the compatibility workflow pulls it into the node before the tests (compatibility/images.sh).
 private const val IMAGE = "registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a"
@@ -55,13 +64,17 @@ private const val MANAGER = "kube-kmp-it"
  * app, against a real, throwaway cluster. Gated like [LiveConformanceTest]: it runs only when
  * `KUBEKMP_IT_KUBECONFIG` names a kubeconfig file whose current context is on a loopback address.
  *
- * Everything it creates lives in a namespace named `kk-apply-<random>`, deleted afterwards. The one request that
- * leaves the namespace is a dry-run patch of a node (cordon), which persists nothing.
+ * Everything it creates lives in a namespace named `kk-apply-<random>`, deleted afterwards. The requests that leave
+ * the namespace are a dry-run patch of a node (cordon), which persists nothing, and the ValidatingAdmissionPolicies of
+ * [aValidatingAdmissionPolicyWarnsOnDryRunsAndApplies], named after the namespace, bound to it alone and deleted in a
+ * `finally`. [objectsMadeWithKubectlReadAsTheServerWroteThem] runs the `kubectl` on the `PATH`, with this kubeconfig
+ * only (`--kubeconfig`, a temporary `HOME`, `KUBERC=off`), and is skipped without one.
  *
  * Run: `KUBEKMP_IT_KUBECONFIG=/path/to/kubeconfig.yaml ./gradlew :kube-kmp-client:jvmTest --tests '*LiveApplyTest*'`
  */
 class LiveApplyTest {
     private lateinit var cluster: LiveCluster
+    private lateinit var kubeconfig: File
     private val engines = KubeEngines(EnginePool(OkHttpEngineFactory()))
     private val namespace = "kk-apply-" + (100_000..999_999).random()
     private val settings: ObjectRef get() = configMaps.obj("settings", namespace)
@@ -71,7 +84,8 @@ class LiveApplyTest {
     fun setUp() {
         val path = System.getenv("KUBEKMP_IT_KUBECONFIG")
         assumeTrue("KUBEKMP_IT_KUBECONFIG is not set", !path.isNullOrBlank())
-        cluster = LiveCluster.load(File(path!!))
+        kubeconfig = File(path!!)
+        cluster = LiveCluster.load(kubeconfig)
         runBlocking {
             admin().writer().create(
                 namespaces.clusterWide(),
@@ -719,6 +733,149 @@ class LiveApplyTest {
         val editorMembers = entries.single { it.manager == "editor" }.fields!!.members().map { FieldSet.format(it) }
         val argsConflict = conflict.fieldManagerConflicts.single { it.manager == "editor" }
         assertTrue(argsConflict.field in editorMembers, "${argsConflict.field} in $editorMembers")
+    }
+
+    /**
+     * A ValidatingAdmissionPolicy with the `Warn` action answers dry runs, updates and applies with a `Warning`, and a
+     * write that a `Deny` policy refuses carries the warnings of the other policies on its error.
+     */
+    @Test
+    fun aValidatingAdmissionPolicyWarnsOnDryRunsAndApplies() = runBlocking<Unit> {
+        val client = admin()
+        val warnName = "kubekmp-it-warn-$namespace"
+        val denyName = "kubekmp-it-deny-$namespace"
+        try {
+            client.writer().create(policies.clusterWide(), policy(warnName, "warnme"))
+            client.writer().create(policies.clusterWide(), policy(denyName, "denyme"))
+            client.writer().create(policyBindings.clusterWide(), binding(warnName, "Warn"))
+            client.writer().create(policyBindings.clusterWide(), binding(denyName, "Deny"))
+            val warning = "kubekmp-it: warnme is set"
+            val dryRun = WriteOptions(dryRun = true)
+            fun warnedOf(collected: WarningsCollected<*>) = collected.warnings.filter { warning in it.text }
+
+            // A policy takes effect once the API server has loaded it: the first dry run that warns.
+            val created = eventually {
+                val result = collectWarnings {
+                    client.writer().create(configMaps.inNamespace(namespace), configMap("""{"warnme":"1"}"""), CreateOptions(dryRun))
+                }
+                result.takeIf { warnedOf(it).isNotEmpty() }
+            }
+            assertEquals(299, warnedOf(created).first().code)
+            assertTrue(warnedOf(created).single().text.contains(warnName), "the warning names its policy")
+
+            val live = client.writer().create(configMaps.inNamespace(namespace), configMap("""{"a":"1"}"""))
+            val edited = obj(
+                """{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"settings","resourceVersion":"${live.resourceVersion}"},""" +
+                    """"data":{"a":"1","warnme":"1"}}""",
+            )
+            val updated = collectWarnings { client.writer().update(settings, edited, UpdateOptions(dryRun)) }
+            assertEquals(1, warnedOf(updated).size)
+            val applied = collectWarnings {
+                client.writer().serverSideApply(settings, configMap("""{"warnme":"1"}"""), ApplyOptions("pock8s", dryRun = true))
+            }
+            assertEquals(1, warnedOf(applied).size)
+            assertEquals(live.resourceVersion, client.get(settings).resourceVersion, "dry runs store nothing")
+
+            // Deny refuses; the warning of the Warn policy is on the error and in the collector.
+            val refused = collectWarnings {
+                eventually {
+                    try {
+                        client.writer().create(
+                            configMaps.inNamespace(namespace),
+                            configMap("""{"warnme":"1","denyme":"1"}""", name = "denied"),
+                            CreateOptions(dryRun),
+                        )
+                        null
+                    } catch (e: KubeException.Api) {
+                        e
+                    }
+                }
+            }
+            val error = refused.value
+            assertEquals(422, error.code)
+            assertTrue(denyName in error.status.message.orEmpty())
+            assertTrue(error.warnings.any { warning in it.text }, "warnings on the error: ${error.warnings.size}")
+            assertTrue(warnedOf(refused).isNotEmpty())
+        } finally {
+            withContext(NonCancellable) {
+                for (name in listOf(warnName, denyName)) runCatching { client.writer().delete(policyBindings.obj(name)) }
+                for (name in listOf(warnName, denyName)) runCatching { client.writer().delete(policies.obj(name)) }
+            }
+        }
+    }
+
+    private fun policy(name: String, key: String): KubeObject = obj(
+        """{"apiVersion":"admissionregistration.k8s.io/v1","kind":"ValidatingAdmissionPolicy","metadata":{"name":"$name"},
+        "spec":{"failurePolicy":"Fail","matchConstraints":{"resourceRules":[{"apiGroups":[""],"apiVersions":["v1"],
+        "operations":["CREATE","UPDATE"],"resources":["configmaps"]}]},
+        "validations":[{"expression":"!has(object.data) || !('$key' in object.data)","message":"kubekmp-it: $key is set"}]}}""",
+    )
+
+    private fun binding(policy: String, action: String): KubeObject = obj(
+        """{"apiVersion":"admissionregistration.k8s.io/v1","kind":"ValidatingAdmissionPolicyBinding","metadata":{"name":"$policy"},
+        "spec":{"policyName":"$policy","validationActions":["$action"],
+        "matchResources":{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"$namespace"}}}}}""",
+    )
+
+    /**
+     * The managedFields reader against objects kubectl made, in the shapes the review found: `kubectl create` records
+     * `resources: {}` and `selector: {}`, `kubectl set resources` then owns `resources.limits.cpu`.
+     */
+    @Test
+    fun objectsMadeWithKubectlReadAsTheServerWroteThem() = runBlocking<Unit> {
+        assumeTrue("kubectl is not on the PATH", kubectlBinary() != null)
+        kubectl("create", "deployment", "web", "--image=$IMAGE", "-n", namespace)
+        kubectl("set", "resources", "deployment/web", "--limits=cpu=500m", "-n", namespace)
+        kubectl("scale", "deployment/web", "--replicas=2", "-n", namespace)
+        kubectl("create", "configmap", "settings", "--from-literal=a=1", "--from-literal=b=2", "-n", namespace)
+        val client = admin()
+
+        val live = client.get(web)
+        val entries = ManagedFields.of(live)
+        assertTrue(entries.none { it.fieldsUnreadable })
+        val container = path("spec", "template", "spec", "containers", 0)
+        fun held(at: List<PathStep>): Map<String, Owner.Coverage> =
+            ManagedFields.owners(entries, at, live).associate { (it.entry.manager ?: "?") to it.coverage }
+        assertEquals(mapOf("kubectl-create" to Owner.Coverage.FIELD), held(container + PathStep.Field("image")))
+        assertEquals(mapOf("kubectl-set" to Owner.Coverage.FIELD), held(container + path("resources", "limits", "cpu")))
+        assertEquals(emptyMap<String, Owner.Coverage>(), held(container + path("resources", "requests", "cpu")))
+        assertEquals(mapOf("kubectl-create" to Owner.Coverage.ENCLOSING), held(path("spec", "selector", "matchLabels", "app")))
+        val replicas = ManagedFields.owners(entries, path("spec", "replicas"), live).single()
+        assertEquals(Owner.Coverage.FIELD, replicas.coverage)
+        assertEquals("scale", replicas.entry.subresource)
+        assertEquals(listOf("name"), ManagedFields.listKeys(entries, path("spec", "template", "spec", "containers"), live))
+
+        // An editor's update of one key: the key moves to pock8s, the creator keeps the other.
+        val read = client.get(settings)
+        val edited = obj(
+            """{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"settings","resourceVersion":"${read.resourceVersion}",""" +
+                """"uid":"${read.uid}"},"data":{"a":"changed","b":"2"}}""",
+        )
+        val saved = client.writer().update(settings, edited, UpdateOptions(WriteOptions(fieldManager = "pock8s")))
+        assertEquals(listOf("pock8s"), owners(saved, "data", "a"))
+        assertEquals(listOf("kubectl-create"), owners(saved, "data", "b"))
+    }
+
+    private fun kubectlBinary(): File? =
+        System.getenv("PATH").orEmpty().split(File.pathSeparator).map { File(it, "kubectl") }.firstOrNull { it.canExecute() }
+
+    /** Runs `kubectl` against the test's kubeconfig only: no `KUBECONFIG`, a temporary `HOME` and cache, no kuberc. */
+    private fun kubectl(vararg args: String) {
+        val home = Files.createTempDirectory("kk-kubectl").toFile()
+        try {
+            val command =
+                listOf(kubectlBinary()!!.path, "--kubeconfig", kubeconfig.canonicalPath, "--cache-dir", File(home, "cache").path) + args
+            val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+                environment().remove("KUBECONFIG")
+                environment()["KUBERC"] = "off"
+                environment()["HOME"] = home.path
+            }.start()
+            val output = process.inputStream.readBytes().decodeToString()
+            check(process.waitFor(60, TimeUnit.SECONDS)) { "kubectl ${args.first()} did not finish" }
+            check(process.exitValue() == 0) { "kubectl ${args.take(2)} failed: ${output.take(400)}" }
+        } finally {
+            home.deleteRecursively()
+        }
     }
 
     private suspend fun replicaSet(client: KubeClient, revision: String): KubeObject? =

@@ -169,6 +169,8 @@ class EditWireTest {
                 val shown = seen.drop(before)
                 assertEquals(if (protocols == null) 1 else 2, shown.size, label)
                 val arrived = server.takeRequest()
+                // The engine spoke the protocol the case names: HTTP/2 where the server offers it.
+                assertEquals(if (protocols?.first() == Protocol.HTTP_2) "HTTP/2" else "HTTP/1.1", arrived.version, label)
                 val bytes = arrived.body?.toByteArray()
                 assertContentEquals(case.body.encodeToByteArray(), bytes, label)
                 assertEquals(case.query, arrived.queryPairs(), label)
