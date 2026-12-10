@@ -110,6 +110,7 @@ public final class io/github/johnnycube/kubekmp/testing/FakeKubeClient : io/gith
 	public final fun setVersion (Lio/github/johnnycube/kubekmp/client/ServerVersion;)V
 	public final fun throttleNext (Lio/github/johnnycube/kubekmp/testing/Verb;I)V
 	public static synthetic fun throttleNext$default (Lio/github/johnnycube/kubekmp/testing/FakeKubeClient;Lio/github/johnnycube/kubekmp/testing/Verb;IILjava/lang/Object;)V
+	public final fun warnings (Lio/github/johnnycube/kubekmp/testing/Verb;Ljava/util/List;)V
 	public fun watch (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;)Lkotlinx/coroutines/flow/Flow;
 	public fun watchTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;Lio/github/johnnycube/kubekmp/client/TableOptions;)Lkotlinx/coroutines/flow/Flow;
 	public fun writer (Lio/github/johnnycube/kubekmp/writes/SendCheck;)Lio/github/johnnycube/kubekmp/writes/KubeWriter;

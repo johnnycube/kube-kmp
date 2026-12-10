@@ -423,12 +423,14 @@ public final class io/github/johnnycube/kubekmp/core/KubeException$Api : io/gith
 	public static final field Companion Lio/github/johnnycube/kubekmp/core/KubeException$Api$Companion;
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/KubeStatus;Ljava/lang/Long;)V
 	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/core/KubeStatus;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/KubeStatus;Ljava/lang/Long;Ljava/util/List;)V
 	public final fun getCauses ()Ljava/util/List;
 	public final fun getCode ()I
 	public final fun getDetails ()Lio/github/johnnycube/kubekmp/core/StatusDetails;
 	public final fun getFieldManagerConflicts ()Ljava/util/List;
 	public final fun getRetryAfterSeconds ()Ljava/lang/Long;
 	public final fun getStatus ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
+	public final fun getWarnings ()Ljava/util/List;
 	public final fun isAlreadyExists ()Z
 	public final fun isApplySchemaError ()Z
 	public final fun isBadRequest ()Z
@@ -484,6 +486,8 @@ public final class io/github/johnnycube/kubekmp/core/KubeLimits {
 	public static final field MAX_JSON_ELEMENTS I
 	public static final field MAX_LOG_LINE_BYTES I
 	public static final field MAX_STREAM_BACKLOG_BYTES I
+	public static final field MAX_WARNINGS I
+	public static final field MAX_WARNING_TEXT_CHARS I
 	public static final field MAX_WATCH_LINE_BYTES I
 	public static final field MAX_WEBSOCKET_FRAME_BYTES I
 }
@@ -597,6 +601,16 @@ public final class io/github/johnnycube/kubekmp/core/KubeTable$Companion {
 	public final fun getSYNTHESIZED_COLUMNS ()Ljava/util/List;
 	public final fun isTable (Lkotlinx/serialization/json/JsonObject;)Z
 	public final fun synthesizeRow (Lio/github/johnnycube/kubekmp/core/KubeObject;)Lio/github/johnnycube/kubekmp/core/TableRow;
+}
+
+public final class io/github/johnnycube/kubekmp/core/KubeWarning {
+	public fun <init> (ILjava/lang/String;Ljava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAgent ()Ljava/lang/String;
+	public final fun getCode ()I
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/johnnycube/kubekmp/core/NotSentReason : java/lang/Enum {
@@ -1031,6 +1045,18 @@ public final class io/github/johnnycube/kubekmp/core/UrlProblem : java/lang/Enum
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/core/UrlProblem;
 	public static fun values ()[Lio/github/johnnycube/kubekmp/core/UrlProblem;
+}
+
+public final class io/github/johnnycube/kubekmp/core/WarningsCollected {
+	public fun <init> (Ljava/lang/Object;Ljava/util/List;Z)V
+	public final fun getTruncated ()Z
+	public final fun getValue ()Ljava/lang/Object;
+	public final fun getWarnings ()Ljava/util/List;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/core/WarningsKt {
+	public static final fun collectWarnings (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface class io/github/johnnycube/kubekmp/core/WatchEvent {

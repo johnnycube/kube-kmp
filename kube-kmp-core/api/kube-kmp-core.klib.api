@@ -486,6 +486,19 @@ sealed interface io.github.johnnycube.kubekmp.core/TransportFailure { // io.gith
     }
 }
 
+final class <#A: out kotlin/Any?> io.github.johnnycube.kubekmp.core/WarningsCollected { // io.github.johnnycube.kubekmp.core/WarningsCollected|null[0]
+    constructor <init>(#A, kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeWarning>, kotlin/Boolean) // io.github.johnnycube.kubekmp.core/WarningsCollected.<init>|<init>(1:0;kotlin.collections.List<io.github.johnnycube.kubekmp.core.KubeWarning>;kotlin.Boolean){}[0]
+
+    final val truncated // io.github.johnnycube.kubekmp.core/WarningsCollected.truncated|{}truncated[0]
+        final fun <get-truncated>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/WarningsCollected.truncated.<get-truncated>|<get-truncated>(){}[0]
+    final val value // io.github.johnnycube.kubekmp.core/WarningsCollected.value|{}value[0]
+        final fun <get-value>(): #A // io.github.johnnycube.kubekmp.core/WarningsCollected.value.<get-value>|<get-value>(){}[0]
+    final val warnings // io.github.johnnycube.kubekmp.core/WarningsCollected.warnings|{}warnings[0]
+        final fun <get-warnings>(): kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeWarning> // io.github.johnnycube.kubekmp.core/WarningsCollected.warnings.<get-warnings>|<get-warnings>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/WarningsCollected.toString|toString(){}[0]
+}
+
 final class io.github.johnnycube.kubekmp.client/CreateOptions { // io.github.johnnycube.kubekmp.client/CreateOptions|null[0]
     constructor <init>(io.github.johnnycube.kubekmp.client/WriteOptions = ...) // io.github.johnnycube.kubekmp.client/CreateOptions.<init>|<init>(io.github.johnnycube.kubekmp.client.WriteOptions){}[0]
 
@@ -950,6 +963,21 @@ final class io.github.johnnycube.kubekmp.core/KubeTable { // io.github.johnnycub
     }
 }
 
+final class io.github.johnnycube.kubekmp.core/KubeWarning { // io.github.johnnycube.kubekmp.core/KubeWarning|null[0]
+    constructor <init>(kotlin/Int, kotlin/String, kotlin/String) // io.github.johnnycube.kubekmp.core/KubeWarning.<init>|<init>(kotlin.Int;kotlin.String;kotlin.String){}[0]
+
+    final val agent // io.github.johnnycube.kubekmp.core/KubeWarning.agent|{}agent[0]
+        final fun <get-agent>(): kotlin/String // io.github.johnnycube.kubekmp.core/KubeWarning.agent.<get-agent>|<get-agent>(){}[0]
+    final val code // io.github.johnnycube.kubekmp.core/KubeWarning.code|{}code[0]
+        final fun <get-code>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeWarning.code.<get-code>|<get-code>(){}[0]
+    final val text // io.github.johnnycube.kubekmp.core/KubeWarning.text|{}text[0]
+        final fun <get-text>(): kotlin/String // io.github.johnnycube.kubekmp.core/KubeWarning.text.<get-text>|<get-text>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.core/KubeWarning.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeWarning.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.core/KubeWarning.toString|toString(){}[0]
+}
+
 final class io.github.johnnycube.kubekmp.core/ObjectKey { // io.github.johnnycube.kubekmp.core/ObjectKey|null[0]
     constructor <init>(kotlin/String?, kotlin/String) // io.github.johnnycube.kubekmp.core/ObjectKey.<init>|<init>(kotlin.String?;kotlin.String){}[0]
 
@@ -1243,6 +1271,7 @@ final class io.github.johnnycube.kubekmp.core/WebUrl { // io.github.johnnycube.k
 sealed class io.github.johnnycube.kubekmp.core/KubeException : kotlin/Exception { // io.github.johnnycube.kubekmp.core/KubeException|null[0]
     final class Api : io.github.johnnycube.kubekmp.core/KubeException { // io.github.johnnycube.kubekmp.core/KubeException.Api|null[0]
         constructor <init>(io.github.johnnycube.kubekmp.core/KubeStatus, kotlin/Long? = ...) // io.github.johnnycube.kubekmp.core/KubeException.Api.<init>|<init>(io.github.johnnycube.kubekmp.core.KubeStatus;kotlin.Long?){}[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/KubeStatus, kotlin/Long?, kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeWarning>) // io.github.johnnycube.kubekmp.core/KubeException.Api.<init>|<init>(io.github.johnnycube.kubekmp.core.KubeStatus;kotlin.Long?;kotlin.collections.List<io.github.johnnycube.kubekmp.core.KubeWarning>){}[0]
 
         final val causes // io.github.johnnycube.kubekmp.core/KubeException.Api.causes|{}causes[0]
             final fun <get-causes>(): kotlin.collections/List<io.github.johnnycube.kubekmp.core/StatusCause> // io.github.johnnycube.kubekmp.core/KubeException.Api.causes.<get-causes>|<get-causes>(){}[0]
@@ -1284,6 +1313,8 @@ sealed class io.github.johnnycube.kubekmp.core/KubeException : kotlin/Exception 
             final fun <get-retryAfterSeconds>(): kotlin/Long? // io.github.johnnycube.kubekmp.core/KubeException.Api.retryAfterSeconds.<get-retryAfterSeconds>|<get-retryAfterSeconds>(){}[0]
         final val status // io.github.johnnycube.kubekmp.core/KubeException.Api.status|{}status[0]
             final fun <get-status>(): io.github.johnnycube.kubekmp.core/KubeStatus // io.github.johnnycube.kubekmp.core/KubeException.Api.status.<get-status>|<get-status>(){}[0]
+        final val warnings // io.github.johnnycube.kubekmp.core/KubeException.Api.warnings|{}warnings[0]
+            final fun <get-warnings>(): kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeWarning> // io.github.johnnycube.kubekmp.core/KubeException.Api.warnings.<get-warnings>|<get-warnings>(){}[0]
 
         final object Companion // io.github.johnnycube.kubekmp.core/KubeException.Api.Companion|null[0]
     }
@@ -1331,6 +1362,10 @@ final object io.github.johnnycube.kubekmp.core/KubeLimits { // io.github.johnnyc
         final fun <get-MAX_LOG_LINE_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_LOG_LINE_BYTES.<get-MAX_LOG_LINE_BYTES>|<get-MAX_LOG_LINE_BYTES>(){}[0]
     final const val MAX_STREAM_BACKLOG_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_STREAM_BACKLOG_BYTES|{}MAX_STREAM_BACKLOG_BYTES[0]
         final fun <get-MAX_STREAM_BACKLOG_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_STREAM_BACKLOG_BYTES.<get-MAX_STREAM_BACKLOG_BYTES>|<get-MAX_STREAM_BACKLOG_BYTES>(){}[0]
+    final const val MAX_WARNINGS // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WARNINGS|{}MAX_WARNINGS[0]
+        final fun <get-MAX_WARNINGS>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WARNINGS.<get-MAX_WARNINGS>|<get-MAX_WARNINGS>(){}[0]
+    final const val MAX_WARNING_TEXT_CHARS // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WARNING_TEXT_CHARS|{}MAX_WARNING_TEXT_CHARS[0]
+        final fun <get-MAX_WARNING_TEXT_CHARS>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WARNING_TEXT_CHARS.<get-MAX_WARNING_TEXT_CHARS>|<get-MAX_WARNING_TEXT_CHARS>(){}[0]
     final const val MAX_WATCH_LINE_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WATCH_LINE_BYTES|{}MAX_WATCH_LINE_BYTES[0]
         final fun <get-MAX_WATCH_LINE_BYTES>(): kotlin/Int // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WATCH_LINE_BYTES.<get-MAX_WATCH_LINE_BYTES>|<get-MAX_WATCH_LINE_BYTES>(){}[0]
     final const val MAX_WEBSOCKET_FRAME_BYTES // io.github.johnnycube.kubekmp.core/KubeLimits.MAX_WEBSOCKET_FRAME_BYTES|{}MAX_WEBSOCKET_FRAME_BYTES[0]
@@ -1405,3 +1440,5 @@ final object io.github.johnnycube.kubekmp.core/WatchEvents { // io.github.johnny
     final fun <#A1: kotlin/Any?> eventOrThrow(io.github.johnnycube.kubekmp.core/WatchFrame<#A1>): io.github.johnnycube.kubekmp.core/WatchEvent<#A1>? // io.github.johnnycube.kubekmp.core/WatchEvents.eventOrThrow|eventOrThrow(io.github.johnnycube.kubekmp.core.WatchFrame<0:0>){0§<kotlin.Any?>}[0]
     final fun parseLine(kotlin/String, io.github.johnnycube.kubekmp.core/JsonLimits = ...): io.github.johnnycube.kubekmp.core/WatchFrame<io.github.johnnycube.kubekmp.core/KubeObject> // io.github.johnnycube.kubekmp.core/WatchEvents.parseLine|parseLine(kotlin.String;io.github.johnnycube.kubekmp.core.JsonLimits){}[0]
 }
+
+final suspend fun <#A: kotlin/Any?> io.github.johnnycube.kubekmp.core/collectWarnings(kotlin.coroutines/SuspendFunction0<#A>): io.github.johnnycube.kubekmp.core/WarningsCollected<#A> // io.github.johnnycube.kubekmp.core/collectWarnings|collectWarnings(kotlin.coroutines.SuspendFunction0<0:0>){0§<kotlin.Any?>}[0]

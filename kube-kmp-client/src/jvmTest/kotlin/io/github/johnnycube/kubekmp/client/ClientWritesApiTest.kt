@@ -504,7 +504,7 @@ class ClientWritesApiTest {
             "KtorKubeClient.kt: const val SWITCHING_PROTOCOLS = 101",
             "KtorKubeClient.kt: engine: HttpClientEngine,",
             "KtorKubeClient.kt: exchange(KubeRequests.review(resource, body)) { KubeResponses.obj(bodyText(it), limits.json) }",
-            "KtorKubeClient.kt: if (status != SWITCHING_PROTOCOLS) return@execute refusedUpgrade(status, refusalBody(response), subprotocols)",
+            "KtorKubeClient.kt: if (status != SWITCHING_PROTOCOLS) return@execute refusedUpgrade(status, refusalBody(response), subprotocols, warnings)",
             "KtorKubeClient.kt: import io.github.johnnycube.kubekmp.transport.HttpMethod",
             "KtorKubeClient.kt: import io.github.johnnycube.kubekmp.transport.SendGates",
             "KtorKubeClient.kt: import io.ktor.client.HttpClient",

@@ -46,6 +46,18 @@ public object KubeLimits {
 
     /** Page size of list calls when the caller sets none. Matches what kubectl uses. */
     public const val DEFAULT_PAGE_LIMIT: Int = 500
+
+    /**
+     * Most warnings `collectWarnings` keeps, over all the answers of its block, and `KubeException.Api.warnings` per
+     * answer: 64. A Kubernetes server sends a handful; more are dropped and flagged as truncated.
+     */
+    public const val MAX_WARNINGS: Int = 64
+
+    /**
+     * Longest warning text kept: 1,024 characters. A longer one is cut there and flagged as truncated. A Kubernetes
+     * server already shortens the warnings of one answer once they pass 4 Ki characters in all.
+     */
+    public const val MAX_WARNING_TEXT_CHARS: Int = 1024
 }
 
 /**

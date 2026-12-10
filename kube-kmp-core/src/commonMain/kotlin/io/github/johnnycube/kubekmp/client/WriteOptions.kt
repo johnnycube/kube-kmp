@@ -120,7 +120,8 @@ public data class WriteOptions(
     /**
      * What the server does with fields the kind does not have, and with duplicates. Null leaves the server default,
      * [FieldValidation.WARN]: the write succeeds, the field is dropped, and the server says so in a `Warning`
-     * header, which this client does not surface. [FieldValidation.IGNORE] drops it without the warning.
+     * header, which a `collectWarnings` around the call receives. [FieldValidation.IGNORE] drops it without the
+     * warning.
      *
      * [FieldValidation.STRICT] fails the write. Observed on Kubernetes 1.37, with a message that names the field
      * (`strict decoding error: unknown field "spec.bogus"`):
@@ -247,8 +248,8 @@ public data class DeleteOptions(
     /**
      * What happens to dependents, the objects whose owner reference names the deleted one. Null leaves it to the
      * resource's default, and that is not the same everywhere: a `batch/v1` Job deleted without a policy keeps its
-     * pods, orphaned (observed on Kubernetes 1.37; the server says so in a warning header, which this client does not
-     * surface). Always pass a policy, as kubectl does with [PropagationPolicy.BACKGROUND].
+     * pods, orphaned (observed on Kubernetes 1.37; the server says so in a `Warning` header, which a `collectWarnings`
+     * around the call receives). Always pass a policy, as kubectl does with [PropagationPolicy.BACKGROUND].
      */
     val propagationPolicy: PropagationPolicy? = null,
     /** Preconditions. */

@@ -38,6 +38,7 @@ import io.github.johnnycube.kubekmp.core.KubeJson
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.KubeTable
+import io.github.johnnycube.kubekmp.core.KubeWarnings
 import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ObjectKey
 import io.github.johnnycube.kubekmp.core.ObjectRef
@@ -78,6 +79,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Instant
 
@@ -394,6 +396,10 @@ public object FakeWriteErrors {
  *   resource version counter, as the API server does. A write that changes nothing is none: it answers with the
  *   object as it is, resource version included. A dry run returns what the write would return and changes nothing,
  *   the counter included.
+ * - An update checks the preconditions of its body as the server does: a `metadata.uid` other than the stored object's
+ *   fails with a 409 first, then a stale `metadata.resourceVersion` with the 409 of [FakeWriteErrors.modified]; both are
+ *   `isStaleConflict`. An apply configuration with a stale `metadata.resourceVersion` fails the same way, dry run
+ *   included. A body without them overwrites whatever is stored.
  * - Field managers: every write records who owns which field and writes `metadata.managedFields` in the server's
  *   `FieldsV1` form. A server-side apply creates a missing object, updates and removes the fields its manager
  *   applied before, and fails with the server's 409 and one `FieldManagerConflict` cause per field and owner when
@@ -448,6 +454,10 @@ public object FakeWriteErrors {
  *   all), asking the check again with the next attempt, but without waiting.
  * - [review] answers what [setReview] scripts, else 404 as a server without that API.
  * - [failNext] scripts failures per verb, consumed in order; [calls] records every call.
+ * - [warnings] makes every answer of a verb carry `Warning` headers, as an admission webhook or a policy with the
+ *   `Warn` action does: a `collectWarnings` around the call gets them, once per answer, a [throttleNext] 429 included,
+ *   and an error the fake answers with (404, 409, 422, 429) carries them in `KubeException.Api.warnings`. They go
+ *   through the client's header parser, so they are held to the same limits.
  * - Patches: merge patches follow RFC 7386, JSON patches RFC 6902.
  * - After [close] every call throws `KubeClientClosedException` with `maybeSent` false, every write too, before its
  *   check is asked. A call is never under way when the fake closes, so it never reports `maybeSent` true.
@@ -498,9 +508,11 @@ public object FakeWriteErrors {
  * - Port-forward: stored pods are not looked at; every connection opens a [FakePortForward] the test plays as the
  *   application in the pod, unless a failure is scripted ([failPortForward], [failNext]). The connection is the
  *   library's real one over the frames of `v4.channel.k8s.io`.
- * - No authentication, authorization, admission or warnings: a 401 or 403 must be scripted with [failNext], and is
- *   not retried, where the client tries a 401 once more with refreshed credentials. Only [throttleNext] is retried,
- *   at once, where the client waits for the `Retry-After` and its backoff.
+ * - No authentication, authorization or admission: a 401 or 403 must be scripted with [failNext], and is not retried,
+ *   where the client tries a 401 once more with refreshed credentials. Only [throttleNext] is retried, at once, where
+ *   the client waits for the `Retry-After` and its backoff.
+ * - Warnings come only from [warnings], per verb, never from what a write does (no deprecated versions, no webhooks,
+ *   no `fieldValidation=Warn`). A failure scripted with [failNext] carries none.
  */
 public class FakeKubeClient(
     /** Returned by [discovery]. */
@@ -518,6 +530,7 @@ public class FakeKubeClient(
     private val raw = HashMap<String, RawResponse>()
     private val failures = HashMap<Verb, ArrayDeque<Throwable>>()
     private val throttles = HashMap<Verb, Int>()
+    private val warningHeaders = HashMap<Verb, List<String>>()
     private val recorded = ArrayList<FakeCall>()
     private val watches = MutableStateFlow<List<FakeWatch<*>>>(emptyList())
     private val handedOut = HashSet<FakeWatch<*>>()
@@ -684,6 +697,17 @@ public class FakeKubeClient(
         throttles[verb] = (throttles[verb] ?: 0) + attempts
     }
 
+    /**
+     * Every answer to a call of [on], a write or a read, dry run or not, success or error, carries [texts] as warnings
+     * with code 299 and agent `-`, as a Kubernetes server sends them. Replaces the warnings set for [on] before; an
+     * empty list removes them. A text with a control character other than a tab is no valid header and is dropped, as
+     * the client drops it; a text longer than `KubeLimits.MAX_WARNING_TEXT_CHARS` is cut. Failures scripted with
+     * [failNext] are answered as scripted, without warnings.
+     */
+    public fun warnings(on: Verb, texts: List<String>) {
+        if (texts.isEmpty()) warningHeaders.remove(on) else warningHeaders[on] = texts.map(::warningHeader)
+    }
+
     /** The next call of [verb] throws [error]. Several calls queue up. */
     public fun failNext(verb: Verb, error: Throwable) {
         failures.getOrPut(verb) { ArrayDeque() }.addLast(error)
@@ -713,18 +737,22 @@ public class FakeKubeClient(
         return found
     }
 
-    override suspend fun discovery(): DiscoveryIndex = call(Verb.DISCOVERY, "/api") { discoveryIndex }
+    override suspend fun discovery(): DiscoveryIndex = call(Verb.DISCOVERY, "/api", context = currentCoroutineContext()) { discoveryIndex }
 
-    override suspend fun serverVersion(): ServerVersion = call(Verb.SERVER_VERSION, "/version") { version }
+    override suspend fun serverVersion(): ServerVersion = call(Verb.SERVER_VERSION, "/version", context = currentCoroutineContext()) {
+        version
+    }
 
     override suspend fun get(target: ObjectRef, options: GetOptions): KubeObject =
-        call(Verb.GET, KubeRequests.get(target, options).pathAndQuery, options) { view(find(target), target.subresource) }
+        call(Verb.GET, KubeRequests.get(target, options).pathAndQuery, options, currentCoroutineContext()) {
+            view(find(target), target.subresource)
+        }
 
     override suspend fun list(target: CollectionRef, options: ListOptions): KubeList =
-        call(Verb.LIST, KubeRequests.list(target, options).pathAndQuery, options) { page(target, options) }
+        call(Verb.LIST, KubeRequests.list(target, options).pathAndQuery, options, currentCoroutineContext()) { page(target, options) }
 
     override suspend fun listTable(target: CollectionRef, options: ListOptions, table: TableOptions): KubeTable =
-        call(Verb.LIST_TABLE, KubeRequests.listTable(target, options, table).pathAndQuery, options) {
+        call(Verb.LIST_TABLE, KubeRequests.listTable(target, options, table).pathAndQuery, options, currentCoroutineContext()) {
             tables[target] ?: page(target, options).let { list ->
                 KubeTable(
                     columns = KubeTable.SYNTHESIZED_COLUMNS,
@@ -747,15 +775,20 @@ public class FakeKubeClient(
     override fun logs(pod: ObjectRef, options: LogOptions): Flow<LogLine> {
         // Built now, like the real client, so a wrong reference fails at the call.
         val path = KubeRequests.logs(pod, options).pathAndQuery
-        return flow { emitAll(openLog(pod, options, path)) }
+        return flow { emitAll(openLog(pod, options, path, currentCoroutineContext())) }
     }
 
     /**
      * The part of [logs] that happens when the server receives the request: records the call, throws scripted
      * failures, opens the stream. `FakeApiServer` answers errors from here with their status before it streams.
      */
-    internal fun openLog(pod: ObjectRef, options: LogOptions, path: String = KubeRequests.logs(pod, options).pathAndQuery): Flow<LogLine> {
-        val script = call(Verb.LOGS, path, options) {
+    internal fun openLog(
+        pod: ObjectRef,
+        options: LogOptions,
+        path: String = KubeRequests.logs(pod, options).pathAndQuery,
+        context: CoroutineContext? = null,
+    ): Flow<LogLine> {
+        val script = call(Verb.LOGS, path, options, context) {
             val found = logScripts[LogKey(pod.namespace, pod.name, options.container, options.previous)]
                 ?: logScripts[LogKey(pod.namespace, pod.name, null, options.previous)]
             found?.failure?.let { throw it }
@@ -809,7 +842,7 @@ public class FakeKubeClient(
         val request = KubeRequests.exec(pod, options)
         val path = request.pathAndQuery
         ask(WriteKind.EXEC, pod.subresource(EXEC), request, sendCheck)
-        call(Verb.EXEC, path, options) {
+        call(Verb.EXEC, path, options, currentCoroutineContext()) {
             (execScripts[ExecKey(pod.namespace, pod.name, options.container)] ?: execScripts[ExecKey(pod.namespace, pod.name, null)])
                 ?.let { throw it }
         }
@@ -829,7 +862,7 @@ public class FakeKubeClient(
         val request = KubeRequests.portForward(pod, options)
         val path = request.pathAndQuery
         ask(WriteKind.PORT_FORWARD, pod.subresource(PORT_FORWARD), request, sendCheck)
-        call(Verb.PORT_FORWARD, path, options) {
+        call(Verb.PORT_FORWARD, path, options, currentCoroutineContext()) {
             (
                 portForwardScripts[PortForwardKey(pod.namespace, pod.name, options.port)]
                     ?: portForwardScripts[PortForwardKey(pod.namespace, pod.name, null)]
@@ -840,8 +873,14 @@ public class FakeKubeClient(
         return PortForwardSessions.run(connection.socket, options, TransportLimits(), block)
     }
 
-    private fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions, sendCheck: SendCheck): KubeObject =
-        write(Verb.CREATE, KubeRequests.create(target, obj, options), options, ask(WriteKind.CREATE, target, sendCheck)) {
+    private fun create(
+        target: CollectionRef,
+        obj: KubeObject,
+        options: CreateOptions,
+        sendCheck: SendCheck,
+        context: CoroutineContext,
+    ): KubeObject =
+        write(Verb.CREATE, KubeRequests.create(target, obj, options), options, ask(WriteKind.CREATE, target, sendCheck), context) {
             val resource = target.resource.resource
             val body = target.namespace?.let { setMetadata(obj.raw, "namespace", JsonPrimitive(it)) } ?: obj.raw
             val key = KubeObject(body).key ?: throw FakeWriteErrors.invalid(
@@ -866,16 +905,24 @@ public class FakeKubeClient(
             commit(resource, key, previous = null, next = stored, fields = fields, dryRun = options.write.dryRun)
         }
 
-    private fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions, sendCheck: SendCheck): KubeObject =
-        write(Verb.UPDATE, KubeRequests.update(target, obj, options), options, ask(WriteKind.UPDATE, target, sendCheck)) {
+    private fun update(
+        target: ObjectRef,
+        obj: KubeObject,
+        options: UpdateOptions,
+        sendCheck: SendCheck,
+        context: CoroutineContext,
+    ): KubeObject =
+        write(Verb.UPDATE, KubeRequests.update(target, obj, options), options, ask(WriteKind.UPDATE, target, sendCheck), context) {
             val current = find(target)
+            // As on the server: the uid of the body is a precondition, checked before the resource version.
+            obj.uid?.let { if (it != current.uid) throw uidMismatch(target, it, current.uid) }
             val expected = obj.resourceVersion
             if (expected != null && expected != current.resourceVersion) throw modified(target)
             write(target, current, fromView(current, target.subresource, obj.raw), options.write)
         }
 
-    private fun patch(target: ObjectRef, patch: Patch, options: PatchOptions, sendCheck: SendCheck): KubeObject =
-        write(Verb.PATCH, KubeRequests.patch(target, patch, options), options, ask(WriteKind.PATCH, target, sendCheck)) {
+    private fun patch(target: ObjectRef, patch: Patch, options: PatchOptions, sendCheck: SendCheck, context: CoroutineContext): KubeObject =
+        write(Verb.PATCH, KubeRequests.patch(target, patch, options), options, ask(WriteKind.PATCH, target, sendCheck), context) {
             if (patch is Patch.Apply) return@write apply(target, patch, options.write.dryRun)
             val current = find(target)
             val shown = view(current, target.subresource).raw
@@ -886,8 +933,8 @@ public class FakeKubeClient(
             write(target, current, fromView(current, target.subresource, patched), options.write)
         }
 
-    private fun delete(target: ObjectRef, options: DeleteOptions, sendCheck: SendCheck): DeleteResult =
-        write(Verb.DELETE, KubeRequests.delete(target, options), options, ask(WriteKind.DELETE, target, sendCheck)) {
+    private fun delete(target: ObjectRef, options: DeleteOptions, sendCheck: SendCheck, context: CoroutineContext): DeleteResult =
+        write(Verb.DELETE, KubeRequests.delete(target, options), options, ask(WriteKind.DELETE, target, sendCheck), context) {
             val current = find(target)
             val resource = target.resource.resource
             options.preconditions?.let { pre ->
@@ -909,12 +956,14 @@ public class FakeKubeClient(
         list: ListOptions,
         options: DeleteOptions,
         sendCheck: SendCheck,
+        context: CoroutineContext,
     ): DeleteCollectionResult =
         write(
             Verb.DELETE_COLLECTION,
             KubeRequests.deleteCollection(target, list, options),
             options,
             ask(WriteKind.DELETE_COLLECTION, target, sendCheck),
+            context,
         ) {
             // The client never sends limit or continue with a delete, so every match goes.
             val page = deletePage(target, list.copy(limit = null, continueToken = null), options)
@@ -1000,7 +1049,7 @@ public class FakeKubeClient(
 
     override suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject {
         val request = KubeRequests.review(resource, body)
-        return write(Verb.REVIEW, request, null, asked = null) {
+        return write(Verb.REVIEW, request, null, asked = null, context = currentCoroutineContext()) {
             val answer = reviews[resource] ?: throw apiError(404, "NotFound", "the server could not find the requested resource")
             answer(body)
         }
@@ -1016,22 +1065,19 @@ public class FakeKubeClient(
     @KubeWriteApi
     private inner class Writer(private val check: SendCheck) : KubeWriter {
         override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
-            this@FakeKubeClient.create(target, obj, options, check)
+            this@FakeKubeClient.create(target, obj, options, check, currentCoroutineContext())
 
         override suspend fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions): KubeObject =
-            this@FakeKubeClient.update(target, obj, options, check)
+            this@FakeKubeClient.update(target, obj, options, check, currentCoroutineContext())
 
         override suspend fun patch(target: ObjectRef, patch: Patch, options: PatchOptions): KubeObject =
-            this@FakeKubeClient.patch(target, patch, options, check)
+            this@FakeKubeClient.patch(target, patch, options, check, currentCoroutineContext())
 
-        override suspend fun delete(target: ObjectRef, options: DeleteOptions): DeleteResult = this@FakeKubeClient.delete(
-            target,
-            options,
-            check,
-        )
+        override suspend fun delete(target: ObjectRef, options: DeleteOptions): DeleteResult =
+            this@FakeKubeClient.delete(target, options, check, currentCoroutineContext())
 
         override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): DeleteCollectionResult =
-            this@FakeKubeClient.deleteCollection(target, list, options, check)
+            this@FakeKubeClient.deleteCollection(target, list, options, check, currentCoroutineContext())
 
         override suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R =
             this@FakeKubeClient.exec(pod, options, check, block)
@@ -1099,7 +1145,7 @@ public class FakeKubeClient(
     }
 
     override suspend fun getRaw(request: RawGet): RawResponse =
-        call(Verb.GET_RAW, KubeRequests.raw(request).pathAndQuery, request) {
+        call(Verb.GET_RAW, KubeRequests.raw(request).pathAndQuery, request, currentCoroutineContext()) {
             raw[request.path] ?: throw apiError(404, "NotFound", "not found")
         }
 
@@ -1109,18 +1155,25 @@ public class FakeKubeClient(
         logStreams.value.forEach { it.close() }
     }
 
-    private inline fun <R> call(verb: Verb, path: String, options: Any? = null, block: () -> R): R {
+    private inline fun <R> call(verb: Verb, path: String, options: Any? = null, context: CoroutineContext? = null, block: () -> R): R {
         if (closed) throw KubeClientClosedException(maybeSent = false)
         recorded += FakeCall(verb, path, options)
         failures[verb]?.removeFirstOrNull()?.let { throw it }
-        return block()
+        return answered(verb, context, block)
     }
 
     /**
      * A call with a body, a write or a review: the check of [asked] asked first, if any, then recorded with the body and
      * content type the real client would send.
      */
-    private inline fun <R> write(verb: Verb, request: RequestSpec, options: Any?, asked: Asked?, block: () -> R): R {
+    private inline fun <R> write(
+        verb: Verb,
+        request: RequestSpec,
+        options: Any?,
+        asked: Asked?,
+        context: CoroutineContext? = null,
+        block: () -> R,
+    ): R {
         if (closed) throw KubeClientClosedException(maybeSent = false)
         val earlier = ArrayList<KubeException>()
         var attempt = 1
@@ -1130,18 +1183,45 @@ public class FakeKubeClient(
             val throttled = throttles[verb] ?: 0
             if (throttled == 0) break
             if (throttled == 1) throttles.remove(verb) else throttles[verb] = throttled - 1
-            val error = apiError(429, "TooManyRequests", "Too many requests, please try again later.")
+            val error = withWarnings(verb, context, apiError(429, "TooManyRequests", "Too many requests, please try again later."))
             if (attempt == MAX_ATTEMPTS) throw error
             earlier += error
             attempt++
         }
         failures[verb]?.removeFirstOrNull()?.let { throw it }
-        return block()
+        return answered(verb, context, block)
     }
+
+    /**
+     * The answer of [block] to a call of [verb], with the warnings set for it: handed to the `collectWarnings` of
+     * [context] for an answer, and carried by the error the fake answers with.
+     */
+    private inline fun <R> answered(verb: Verb, context: CoroutineContext?, block: () -> R): R {
+        val result = try {
+            block()
+        } catch (e: KubeException.Api) {
+            throw withWarnings(verb, context, e)
+        }
+        warningHeaders[verb]?.let { headers -> context?.let { KubeWarnings.deliver(it, KubeWarnings.parse(headers)) } }
+        return result
+    }
+
+    /** [error] as answered with the warnings of [verb], which also go to the `collectWarnings` of [context]. */
+    private fun withWarnings(verb: Verb, context: CoroutineContext?, error: KubeException.Api): KubeException.Api {
+        val headers = warningHeaders[verb] ?: return error
+        val parsed = KubeWarnings.parse(headers)
+        context?.let { KubeWarnings.deliver(it, parsed) }
+        if (error.warnings.isNotEmpty()) return error
+        return KubeException.Api(error.status, error.retryAfterSeconds, parsed.warnings)
+    }
+
+    /** The `Warning` header value a Kubernetes server sends for [text]. */
+    private fun warningHeader(text: String): String =
+        "299 - \"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     private fun <E> watchFlow(verb: Verb, path: String, open: () -> FakeWatch<E>): Flow<E> = flow {
         val watch = open()
-        call(verb, path, watch.options) { }
+        call(verb, path, watch.options, currentCoroutineContext()) { }
         watches.update { it + watch }
         currentCoroutineContext()[WatchOpenListener]?.onOpen?.invoke()
         try {
@@ -1429,6 +1509,22 @@ public class FakeKubeClient(
 
     private fun modified(target: ObjectRef): KubeException.Api =
         FakeWriteErrors.modified(target.resource.resource.resource, target.name, target.resource.resource.group)
+
+    /** 409 of an update whose body names another uid than the stored object's: it was deleted and created again. */
+    private fun uidMismatch(target: ObjectRef, sent: String, stored: String?): KubeException.Api {
+        val resource = target.resource.resource
+        val what = if (resource.group.isEmpty()) resource.resource else "${resource.resource}.${resource.group}"
+        return KubeException.Api(
+            KubeStatus(
+                code = 409,
+                status = "Failure",
+                reason = StatusReasons.CONFLICT,
+                message = "Operation cannot be fulfilled on $what \"${target.name}\": Precondition failed: UID in precondition: $sent, " +
+                    "UID in object meta: ${stored.orEmpty()}",
+                details = StatusDetails(name = target.name, group = resource.group.takeIf { it.isNotEmpty() }, kind = resource.resource),
+            ),
+        )
+    }
 
     private fun preconditionFailed(
         kind: String,

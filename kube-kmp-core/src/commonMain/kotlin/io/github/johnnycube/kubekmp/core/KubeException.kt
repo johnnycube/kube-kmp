@@ -33,6 +33,29 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
         /** The `Retry-After` header in seconds, if the server sent one as a number. */
         retryAfterHeaderSeconds: Long? = null,
     ) : KubeException(apiMessage(status), null) {
+        /**
+         * The exception for an answer that came with [warnings], which [KubeException.Api.warnings] then carries. The
+         * message stays the status's: warning texts never reach it.
+         */
+        public constructor(
+            status: KubeStatus,
+            retryAfterHeaderSeconds: Long?,
+            warnings: List<KubeWarning>,
+        ) : this(status, retryAfterHeaderSeconds) {
+            warningList = warnings.take(KubeLimits.MAX_WARNINGS)
+        }
+
+        private var warningList: List<KubeWarning> = emptyList()
+
+        /**
+         * The warnings the server sent in the `Warning` headers of this error answer, for example of the admission
+         * webhook that refused a write. Empty when there were none, for a watch's `ERROR` event, and for errors a
+         * consumer or a fake built without them. Untrusted cluster content, see [KubeWarning]; never part of the
+         * message. At most [KubeLimits.MAX_WARNINGS]. A `collectWarnings` around the call gets them as well, with the
+         * warnings of the call's earlier attempts.
+         */
+        public val warnings: List<KubeWarning> get() = warningList
+
         /** HTTP status code. */
         public val code: Int get() = status.code
 
@@ -163,7 +186,12 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
              * only if it is a `Status` object, and never copied into the message otherwise. Never throws.
              */
             @InternalKubeKmpApi
-            public fun fromResponse(httpStatus: Int, body: String?, retryAfterHeader: String? = null): Api {
+            public fun fromResponse(httpStatus: Int, body: String?, retryAfterHeader: String? = null): Api =
+                fromResponse(httpStatus, body, retryAfterHeader, emptyList())
+
+            /** Like the other `fromResponse`, for an answer that came with [warnings]. Never throws. */
+            @InternalKubeKmpApi
+            public fun fromResponse(httpStatus: Int, body: String?, retryAfterHeader: String?, warnings: List<KubeWarning>): Api {
                 val parsed = body?.takeIf { it.isNotBlank() }?.let {
                     try {
                         KubeJson.parse(it, JsonLimits(maxDepth = 16, maxElements = 10_000)).element as? JsonObject
@@ -174,7 +202,7 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
                 val fromBody = parsed?.takeIf { KubeStatus.isStatus(it) }?.let { KubeStatus.fromJson(it) }
                 val status = fromBody?.copy(code = httpStatus, status = fromBody.status ?: "Failure")
                     ?: KubeStatus(code = httpStatus, status = "Failure", reason = REASONS[httpStatus])
-                return Api(status, parseRetryAfter(retryAfterHeader))
+                return Api(status, parseRetryAfter(retryAfterHeader), warnings)
             }
 
             /** Builds the exception for an `ERROR` event of a watch stream. */

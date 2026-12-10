@@ -9,6 +9,8 @@ import io.github.johnnycube.kubekmp.core.KubeMediaTypes
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.KubeTable
+import io.github.johnnycube.kubekmp.core.KubeWarning
+import io.github.johnnycube.kubekmp.core.KubeWarnings
 import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.TableWatchDecoder
@@ -110,6 +112,8 @@ import kotlin.time.TimeSource
  *    `KubeException.Api.fromResponse` with the code from the status line; engine failures become
  *    `KubeException.Transport` without the engine exception as cause.
  * 5. Bodies are read with the body limit, counted after decompression, and decoded with the JSON limits.
+ * 6. The `Warning` headers of every answer, of every attempt, success or error, go to the innermost `collectWarnings`
+ *    in the caller's coroutine context, and an error answer's also to its `KubeException.Api.warnings`.
  *
  * Watches ([watch], [watchTable]) run without a request timeout. Their headers must arrive within `Timeouts.read`,
  * else the flow fails with `Timeout(READ)`. Lines are framed with the watch line limit and decoded one by one into
@@ -566,13 +570,20 @@ public class KtorKubeClient(
                 statement.execute { response ->
                     progress.headersArrived()
                     report(spec, response.status.value, null, started, sentHeaders, response)
+                    val warnings = warnings(response)
                     val status = response.status.value
                     when {
-                        status == UNAUTHORIZED -> AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(status, errorBody(response)))
+                        status == UNAUTHORIZED ->
+                            AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(status, errorBody(response), null, warnings))
                         status == NOT_MODIFIED && allowNotModified -> AttemptOutcome.Done(handle(response))
                         status in REDIRECTS -> throw KubeException.Transport(TransportFailure.RedirectRefused, "The server sent a redirect")
                         status !in SUCCESS -> {
-                            throw KubeException.Api.fromResponse(status, errorBody(response), response.headers[HttpHeaders.RetryAfter])
+                            throw KubeException.Api.fromResponse(
+                                status,
+                                errorBody(response),
+                                response.headers[HttpHeaders.RetryAfter],
+                                warnings,
+                            )
                         }
                         else -> AttemptOutcome.Done(handle(response))
                     }
@@ -653,7 +664,8 @@ public class KtorKubeClient(
             statement.execute { response ->
                 val status = response.status.value
                 report(spec, status, null, started, sentHeaders, response)
-                if (status != SWITCHING_PROTOCOLS) return@execute refusedUpgrade(status, refusalBody(response), subprotocols)
+                val warnings = warnings(response)
+                if (status != SWITCHING_PROTOCOLS) return@execute refusedUpgrade(status, refusalBody(response), subprotocols, warnings)
                 val socket =
                     KtorFrameSocket(
                         response.body<DefaultClientWebSocketSession>(),
@@ -708,8 +720,13 @@ public class KtorKubeClient(
      * The outcome of an upgrade answered with [status] instead of 101: a 401 for the credential executor, otherwise
      * the failure. [body] is null when the engine dropped it, empty when the server sent none.
      */
-    private fun refusedUpgrade(status: Int, body: String?, subprotocols: List<String>): AttemptOutcome<Nothing> = when {
-        status == UNAUTHORIZED -> AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(status, body))
+    private fun refusedUpgrade(
+        status: Int,
+        body: String?,
+        subprotocols: List<String>,
+        warnings: List<KubeWarning> = emptyList(),
+    ): AttemptOutcome<Nothing> = when {
+        status == UNAUTHORIZED -> AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(status, body, null, warnings))
         status in REDIRECTS -> throw KubeException.Transport(TransportFailure.RedirectRefused, "The server sent a redirect")
         // golang.org/x/net/websocket, which the API server and the kubelet use, answers a handshake whose
         // subprotocols it does not support with a bare 403. Its own 403s always carry a Status.
@@ -721,8 +738,18 @@ public class KtorKubeClient(
         // dropped. These name only a container, or a pod and its namespace, DNS names, so they are kept as the message:
         // `container not found ("c")` for exec, `pod not found ("p_ns")` for a port-forward to a pod that ended.
         body != null && (KUBELET_CONTAINER_NOT_FOUND.matches(body.trim()) || KUBELET_POD_NOT_FOUND.matches(body.trim())) ->
-            throw KubeException.Api(KubeStatus(code = status, status = "Failure", message = body.trim()))
-        else -> throw KubeException.Api.fromResponse(status, body)
+            throw KubeException.Api(KubeStatus(code = status, status = "Failure", message = body.trim()), null, warnings)
+        else -> throw KubeException.Api.fromResponse(status, body, null, warnings)
+    }
+
+    /**
+     * The `Warning` headers of an answer, handed to the innermost `collectWarnings` of the call: this runs on the
+     * caller's coroutine, inside `execute`, so its context is the call's. Returned for the error the answer may become.
+     */
+    private suspend fun warnings(response: HttpResponse): List<KubeWarning> {
+        val parsed = KubeWarnings.parse(response.headers.getAll(KubeWarnings.HEADER).orEmpty())
+        KubeWarnings.deliver(currentCoroutineContext(), parsed)
+        return parsed.warnings
     }
 
     private fun HttpRequestBuilder.build(

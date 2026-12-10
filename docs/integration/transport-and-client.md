@@ -171,7 +171,7 @@ class InvalidPathException(component: PathComponent, reason: String)
 
 // Errors
 sealed class KubeException {
-    Api(status: KubeStatus, retryAfterHeaderSeconds)
+    Api(status: KubeStatus, retryAfterHeaderSeconds, warnings: List<KubeWarning> = none) // val warnings
     Unauthenticated(reason: UnauthenticatedReason, detail)
     Transport(failure: TransportFailure)
     Decode(message)
@@ -191,7 +191,13 @@ class TableWatchDecoder(slim: Boolean = true, limits: JsonLimits = JsonLimits(),
     fun decode(line: String): List<TableWatchEvent>
 }
 object KubeLimits { MAX_BODY_BYTES = 32 MiB; MAX_WATCH_LINE_BYTES = 8 MiB; MAX_WEBSOCKET_FRAME_BYTES = 4 MiB
-    MAX_JSON_DEPTH = 256; MAX_JSON_ELEMENTS = 2_000_000; DEFAULT_PAGE_LIMIT = 500 }
+    MAX_JSON_DEPTH = 256; MAX_JSON_ELEMENTS = 2_000_000; DEFAULT_PAGE_LIMIT = 500
+    MAX_WARNINGS = 64; MAX_WARNING_TEXT_CHARS = 1024 }
+
+// Warnings of the server's answers (see "Warnings")
+class KubeWarning(code: Int, agent: String, text: String)
+class WarningsCollected<R>(value: R, warnings: List<KubeWarning>, truncated: Boolean)
+suspend fun <R> collectWarnings(block: suspend () -> R): WarningsCollected<R>
 ```
 
 `MAX_JSON_DEPTH` is 256 to match the YAML adapter's `maxDepth`. A tree from YAML and a tree from the API server
@@ -751,7 +757,10 @@ connection per request and never sends one again after it was written; only the 
   the 401 retry, a lost connection, a silent peer and the ping).
 - `kube-kmp-stream` `commonTest`: `ExecSessionTest` and `ExecFailureReasonTest`, the session against a scripted
   `FrameSocket`.
-- `kube-kmp-client` `commonTest`: `KtorWritesTest` for apply, dry run, delete options and write errors on the wire.
+- `kube-kmp-client` `commonTest`: `KtorWritesTest` for apply, dry run, delete options and write errors on the wire;
+  `KtorWarningsTest` for the `Warning` headers of reads, writes, dry runs, watches, errors and retried attempts.
+- `kube-kmp-client` `jvmTest`: `WarningsWireTest`, the same headers through the OkHttp engine (HTTP/1.1 and HTTP/2)
+  and the CIO engine against MockWebServer.
 - `kube-kmp-testing` `commonTest`: `KubeClientContract` and `WriteContract`, run against `FakeKubeClient` and against
   `KtorKubeClient` over `FakeApiServer`, a MockEngine API server backed by a `FakeKubeClient`.
 - Live: `LiveWriteContractTest` (`kube-kmp-testing` `jvmTest`) runs the scenarios of `WriteContract` a third time,
@@ -1136,8 +1145,7 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
     - A dry run answers in the same shapes.
 - **Always pass a propagation policy**, as kubectl does (`Background`). Without one each resource applies its own
   default, and that default is not always background: a `batch/v1` Job deleted without a policy leaves its pods
-  behind, orphaned (observed on Kubernetes 1.37; the server says so in a `Warning` header, which the client does
-  not surface).
+  behind, orphaned (observed on Kubernetes 1.37; the server says so in a `Warning` header, see "Warnings" below).
 - **Delete collection** deletes every object the selectors of its `ListOptions` match. `limit` and `continue` are
   never sent: a server that got a page size would delete one page and stop. It answers
   `DeleteCollectionResult.Objects` with what it deleted, or would delete, which is an empty list when nothing
@@ -1172,7 +1180,7 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
   after a 429.
 - The message of a `FieldValidation.STRICT` failure of a JSON or merge patch quotes the whole patched object
   (observed on Kubernetes 1.37). Do not show or log it for a Secret. Without `STRICT` an unknown field is dropped
-  and the write succeeds; the server's `Warning` header is not surfaced.
+  and the write succeeds with a `Warning` header that names it (see "Warnings").
 - An immutable field mostly arrives as `FieldValueInvalid` with the message `field is immutable`, not as
   `FieldValueForbidden`.
 - `FieldManagerConflict.field` is null when the server names none, like `StatusCause.field`.
@@ -1181,6 +1189,43 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
   maps out.
 - An update of a `Scale` carries the resource version of the workload, which its controller bumps with every status
   it writes. Scale with a merge patch of the subresource, or expect the 409 and retry.
+
+### Warnings
+
+```kotlin
+class KubeWarning(code: Int, agent: String, text: String)                 // toString names the length, never the text
+class WarningsCollected<R>(value: R, warnings: List<KubeWarning>, truncated: Boolean)
+suspend fun <R> collectWarnings(block: suspend () -> R): WarningsCollected<R>
+val KubeException.Api.warnings: List<KubeWarning>                         // the warnings of that error answer
+fun FakeKubeClient.warnings(on: Verb, texts: List<String>)                 // the fake answers with them
+```
+
+The API server sends warnings in `Warning` headers, `299 - "text"`, with an answer that it otherwise gives as usual:
+a deprecated API version, a field dropped by `fieldValidation=Warn` (the default), a duplicate environment variable,
+an admission webhook's or a `ValidatingAdmissionPolicy`'s `Warn` action, a Job deleted without a propagation policy.
+A dry run gets the same warnings as the real write, which is what an edit preview shows above its diff:
+
+```kotlin
+val preview = collectWarnings {
+    writer.update(target, edited, UpdateOptions(WriteOptions(dryRun = true, fieldManager = "app", fieldValidation = FieldValidation.STRICT)))
+}
+show(preview.value, preview.warnings.map { it.text }, preview.truncated)
+```
+
+- `collectWarnings` puts a collector into the coroutine context of its block. Every answer a client call in that
+  context gets hands its warnings to it: reads, writes, dry runs, a watch's or a log's answer headers, an error answer,
+  and every attempt of a call, so a 429 that was tried again counts with its warnings. The signatures of `KubeClient`
+  and `KubeWriter` do not change, nor do `OutgoingWrite` and `SendCheck`. `collectWarnings` sends nothing.
+- The innermost collector gets them; an outer one does not see what a nested one took. Calls in another scope (an
+  informer started elsewhere) report to none. When the block throws, its warnings are lost with it, except the failing
+  answer's own, on `KubeException.Api.warnings`.
+- The text is untrusted cluster content: show it escaped, never in a message or a log. Neither `KubeWarning`, nor
+  `WarningsCollected`, nor the exception's message contains it.
+- Bounded and fail-closed: a header value that is not a valid `warn-value` (a three digit code, an agent, a quoted
+  string; several per value, separated by commas) is dropped with what follows it in that value. At most
+  `KubeLimits.MAX_WARNINGS` (64) are kept, texts are cut at `KubeLimits.MAX_WARNING_TEXT_CHARS` (1,024), a header
+  value over 64 Ki characters is dropped. `truncated` says when anything was left out.
+- The same warning can appear twice: once per answer that carried it.
 
 ### Who owns this field
 
@@ -1357,6 +1402,10 @@ What the fake models:
   patches follow RFC 6902. An apply configuration must be JSON.
 - Scripted failures and recording:
   - `failNext(verb, error)` is consumed in order;
+  - `warnings(verb, texts)` makes every answer of the verb carry the texts as `Warning` headers (code 299, agent
+    `-`), through the client's own parser and limits: a `collectWarnings` gets them once per answer, a `throttleNext`
+    429 included, and the fake's own errors carry them on `KubeException.Api.warnings`. A `failNext` failure is
+    answered as scripted, without warnings;
   - `calls` records verb, path and options, and for writes the body and content type the real client sends;
   - `setRaw(path, response)` answers `getRaw`.
 - Watches are cold flows the test drives:
