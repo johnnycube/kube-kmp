@@ -48,6 +48,7 @@ import io.github.johnnycube.kubekmp.core.StatusCauseReasons
 import io.github.johnnycube.kubekmp.core.StatusDetails
 import io.github.johnnycube.kubekmp.core.StatusReasons
 import io.github.johnnycube.kubekmp.core.TableWatchEvent
+import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.stream.ChannelProtocol
 import io.github.johnnycube.kubekmp.stream.ExecOptions
@@ -443,8 +444,8 @@ public object FakeWriteErrors {
  * - Writes are on its writer, `writer(check)` (`KubeWriterProvider`), as on a real client. The writer asks the check
  *   once per attempt of a write, after the client was found open and before the attempt is recorded, with the
  *   `OutgoingWrite` the real client would build: [server], no TLS server name, the query and the body bytes of the
- *   library's request builder, the attempt (always 1: the fake never fails to connect, and a write is never sent
- *   again after an answer). A refusal, or a check that throws an exception, ends the write with
+ *   library's request builder, the attempt (above 1 only after [unreachableNext]'s failed connects, which are then
+ *   in `earlierFailures`: a write is never sent again after an answer). A refusal, or a check that throws an exception, ends the write with
  *   `KubeException.NotSent`; the refused attempt is not recorded and nothing changes. A cancellation or an `Error`
  *   the check throws propagates unchanged. A scripted failure ([failNext]) comes after the check, as the server's
  *   answer does. An exec or a port-forward asks before its "upgrade", so a local port forward asks per connection.
@@ -454,6 +455,9 @@ public object FakeWriteErrors {
  *   anything. A write fails with it at once, sent once, as the client's writer never sends a write again after an
  *   answer. A review, a read, is tried again, as the client's retry policy does with its defaults (three attempts in
  *   all), but without waiting.
+ * - [unreachableNext] makes the next attempts of a verb fail to connect: nothing reaches the fake, and the attempt is
+ *   tried again as the client does (three attempts in all, without waiting), asking a write's check again with the
+ *   failures in `OutgoingWrite.earlierFailures`.
  * - [review] answers what [setReview] scripts, else 404 as a server without that API.
  * - [failNext] scripts failures per verb, consumed in order; [calls] records every call.
  * - [warnings] makes every answer of a verb carry `Warning` headers, as an admission webhook or a policy with the
@@ -532,6 +536,7 @@ public class FakeKubeClient(
     private val raw = HashMap<String, RawResponse>()
     private val failures = HashMap<Verb, ArrayDeque<Throwable>>()
     private val throttles = HashMap<Verb, Int>()
+    private val unreachables = HashMap<Verb, Int>()
     private val warningHeaders = HashMap<Verb, List<String>>()
     private val recorded = ArrayList<FakeCall>()
     private val watches = MutableStateFlow<List<FakeWatch<*>>>(emptyList())
@@ -699,6 +704,20 @@ public class FakeKubeClient(
     public fun throttleNext(verb: Verb, attempts: Int = 1) {
         require(attempts >= 1) { "attempts must be at least 1" }
         throttles[verb] = (throttles[verb] ?: 0) + attempts
+    }
+
+    /**
+     * The next [attempts] attempts of [verb] fail to connect, as when the server cannot be reached: nothing of them
+     * reaches the fake, so they are not in [calls] and change nothing. As the client does, such an attempt is tried
+     * again, up to three attempts in all as its default retry policy, without waiting; for a write the check is asked
+     * again with the failures before in `OutgoingWrite.earlierFailures`, each a `KubeException.Transport` with
+     * `TransportFailure.Unreachable`. The third failure is the call's. Applies to the calls with a body: the writes
+     * (exec and port-forward excepted) and the self-subject reviews. Counts of several calls add up; they come before
+     * [throttleNext]'s.
+     */
+    public fun unreachableNext(verb: Verb, attempts: Int = 1) {
+        require(attempts >= 1) { "attempts must be at least 1" }
+        unreachables[verb] = (unreachables[verb] ?: 0) + attempts
     }
 
     /**
@@ -1184,6 +1203,15 @@ public class FakeKubeClient(
         var attempt = 1
         while (true) {
             if (asked != null) askCheck(asked, request, attempt, earlier)
+            val unreachable = unreachables[verb] ?: 0
+            if (unreachable > 0) {
+                if (unreachable == 1) unreachables.remove(verb) else unreachables[verb] = unreachable - 1
+                val error = KubeException.Transport(TransportFailure.Unreachable, "Unreachable (scripted by unreachableNext)")
+                if (attempt == MAX_ATTEMPTS) throw error
+                earlier += error
+                attempt++
+                continue
+            }
             recorded += FakeCall(verb, request.pathAndQuery, options, request.body, request.contentType)
             val throttled = throttles[verb] ?: 0
             if (throttled == 0) break

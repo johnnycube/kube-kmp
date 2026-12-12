@@ -20,8 +20,10 @@ import mockwebserver3.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import java.net.InetAddress
+import java.net.ServerSocket
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -31,7 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class KtorWriterContractTest : KubeWriterContract() {
     private val root = HeldCertificate.Builder().certificateAuthority(0).commonName("cluster-ca").ecdsa256().build()
 
-    override fun subject(throttled: Int): Subject {
+    override fun subject(throttled: Int, unreachable: Boolean): Subject {
         val received = CopyOnWriteArrayList<RecordedRequest>()
         val throttle = AtomicInteger(throttled)
         val server = MockWebServer()
@@ -53,9 +55,13 @@ class KtorWriterContractTest : KubeWriterContract() {
                 }
             }
         }
-        server.start(InetAddress.getByName("127.0.0.1"), 0)
+        val loopback = InetAddress.getByName("127.0.0.1")
+        // Unreachable: a port that was free a moment ago, where the server starts listening only when told.
+        val port = if (unreachable) ServerSocket(0, 1, loopback).use { it.localPort } else 0
+        val started = AtomicBoolean(!unreachable)
+        if (!unreachable) server.start(loopback, 0)
         val engines = KubeEngines(EnginePool(OkHttpEngineFactory()))
-        val endpoint = "https://localhost:${server.port}"
+        val endpoint = "https://localhost:${if (unreachable) port else server.port}"
         val client = runBlocking {
             KubeClients.create(
                 ClusterConnection(
@@ -80,10 +86,14 @@ class KtorWriterContractTest : KubeWriterContract() {
 
             override fun bodies() = received.map { it.body?.utf8().orEmpty() }
 
+            override fun reachable() {
+                if (started.compareAndSet(false, true)) server.start(loopback, port)
+            }
+
             override fun close() {
                 client.close()
                 runBlocking { engines.close() }
-                server.close()
+                if (started.get()) server.close()
             }
         }
     }

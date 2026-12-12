@@ -10,6 +10,7 @@ import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ResourceRef
+import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.stream.PortForwardOptions
 import io.github.johnnycube.kubekmp.writes.ConnectionTrust
@@ -59,10 +60,16 @@ abstract class KubeWriterContract {
 
         /** The bodies of the requests that reached the server, in order; empty for a request without one. */
         fun bodies(): List<String>
+
+        /** Lets the connects of a subject made with `unreachable` succeed from now on. Idempotent. */
+        fun reachable()
     }
 
-    /** A client whose server answers the first [throttled] write attempts with 429, as priority and fairness does. */
-    internal abstract fun subject(throttled: Int = 0): Subject
+    /**
+     * A client whose server answers the first [throttled] write attempts with 429, as priority and fairness does; with
+     * [unreachable], the server cannot be reached (its connects are refused) until [Subject.reachable] is called.
+     */
+    internal abstract fun subject(throttled: Int = 0, unreachable: Boolean = false): Subject
 
     /** A check that records what it is asked and answers with [answer]. Asked from any thread. */
     private class Recording(private val answer: (OutgoingWrite) -> Boolean = { true }) : SendCheck {
@@ -157,6 +164,39 @@ abstract class KubeWriterContract {
             assertEquals(listOf(1), check.attempts().map { it.attempt })
             assertEquals(listOf(emptyList()), check.attempts().map { it.earlierFailures })
             assertEquals(listOf("POST /api/v1/namespaces/shop/configmaps"), s.reached(), "sent once, not again")
+        }
+    }
+
+    @Test
+    fun `a write whose connect failed is tried again, and the check sees why`() = contract {
+        subject(unreachable = true).use { s ->
+            // The second attempt finds the server: its check makes it reachable, as a network that comes back.
+            val check = Recording {
+                if (it.attempt == 2) s.reachable()
+                true
+            }
+            s.client.writer(check).create(contractConfigMaps.inNamespace("shop"), configMap("c"))
+            val attempts = check.attempts()
+            assertEquals(listOf(1, 2), attempts.map { it.attempt })
+            assertEquals(listOf(0, 1), attempts.map { it.earlierFailures.size })
+            assertEquals(
+                TransportFailure.Unreachable,
+                (attempts[1].earlierFailures.single() as KubeException.Transport).failure,
+            )
+            assertEquals(listOf("POST /api/v1/namespaces/shop/configmaps"), s.reached(), "only the attempt that connected")
+        }
+    }
+
+    @Test
+    fun `a check that refuses after a failed connect sends nothing and keeps the failure`() = contract {
+        subject(unreachable = true).use { s ->
+            val check = Recording { it.earlierFailures.isEmpty() }
+            val e = assertFailsWith<KubeException.NotSent> {
+                s.client.writer(check).create(contractConfigMaps.inNamespace("shop"), configMap("c"))
+            }
+            assertEquals(NotSentReason.REFUSED to 2, e.reason to e.attempt)
+            assertEquals(TransportFailure.Unreachable, (e.suppressed.single() as KubeException.Transport).failure)
+            assertEquals(emptyList(), s.reached())
         }
     }
 
