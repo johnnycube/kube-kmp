@@ -54,6 +54,7 @@ import java.net.ServerSocket
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -501,6 +502,35 @@ class KtorExecTest {
         }
         assertEquals(UnauthenticatedReason.REJECTED, static.reason)
         assertFalse(static.credentialsRenewed)
+    }
+
+    /**
+     * OkHttp follows a 503 with `Retry-After: 0` by sending the request again on its own, below every interceptor of the
+     * client and without asking the check; an upgrade has no body to make one-shot. The engine stops that second
+     * upgrade before it is written, and the exec fails as the 503.
+     */
+    @Test
+    fun anUpgradeAnswered503WithRetryAfter0IsSentOnceAndNoSessionStarts() = execTest {
+        val server = tlsServer()
+        server.enqueue(MockResponse.Builder().code(503).addHeader("Retry-After", "0").body("busy").build())
+        val exec = ExecServer()
+        server.enqueue(upgrade(exec))
+        val asked = AtomicInteger()
+        val check = SendCheck {
+            asked.incrementAndGet()
+            true
+        }
+        var sessions = 0
+        val error = assertFailsWith<KubeException.Api> {
+            client(server, StaticTokenCredentialSource(Secret("token"))).writer(check).exec(web, ExecOptions(listOf("ls"))) {
+                sessions++
+            }
+        }
+        assertEquals(503, error.code)
+        assertEquals(0, sessions, "no session started")
+        assertEquals(1, server.requestCount, "the upgrade left once")
+        assertFalse(exec.opened.isCompleted)
+        assertEquals(2, asked.get(), "the check before the upgrade and the engine's gate, for one attempt")
     }
 
     @Test

@@ -50,10 +50,12 @@ import java.util.concurrent.TimeUnit
  *     tries every address of the host while connecting: nothing was sent then. Whatever the setting says, OkHttp
  *     also sends a request again after a `503` with `Retry-After: 0` and after a `421` on a coalesced HTTP/2
  *     connection, unless its body is one-shot: [SendGateInterceptor] makes every request body one-shot
- *     ([SentOnce]), so the answer reaches the client instead. A WebSocket upgrade has no body and no interceptor of
- *     this client sees it there: OkHttp would send an upgrade again after a `503` with `Retry-After: 0`, which no
- *     exec or port-forward survives as started (a 503 is no upgrade), and which the API server does not send (it
- *     sets `Retry-After` only to a positive value).
+ *     ([SentOnce]), so the answer reaches the client instead. A WebSocket upgrade has no body, and neither a network
+ *     interceptor nor an event listener runs for it, so OkHttp would send it again after a `503` with
+ *     `Retry-After: 0`, without the check, and an exec could start from that second upgrade. [SendGateInterceptor]
+ *     therefore gives every gated request a cookie jar of its own ([SendsOnce]), which OkHttp asks before it writes
+ *     each request, follow-ups included: a second asking fails the request before anything of it is written, and an
+ *     upgrade fails as the `503` it got.
  * 12. The dispatcher runs up to 256 calls per host; a call past that waits in its queue. A write's check is asked
  *     before the call is queued, so [SendGateInterceptor] asks the write's gate ([SendGates]) again once the call
  *     leaves the queue, for REST calls and upgrades alike, and fails it unsent when the gate is closed. What is left

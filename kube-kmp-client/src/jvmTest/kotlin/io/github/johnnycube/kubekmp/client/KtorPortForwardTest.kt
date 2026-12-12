@@ -66,6 +66,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -258,6 +259,23 @@ class KtorPortForwardTest {
         assertEquals("Bearer token-1", request.headers["Authorization"])
         assertEquals("v4.channel.k8s.io", request.headers["Sec-WebSocket-Protocol"])
         assertNotEquals("application/json", request.headers["Accept"], "the API server answers such an upgrade with 406")
+    }
+
+    /** As for exec: OkHttp's own resend of an upgrade answered 503 with `Retry-After: 0` is stopped in the engine. */
+    @Test
+    fun anUpgradeAnswered503WithRetryAfter0IsSentOnceAndNoConnectionOpens() = forwardTest {
+        val server = tlsServer()
+        server.enqueue(MockResponse.Builder().code(503).addHeader("Retry-After", "0").body("busy").build())
+        val pod = PodPort()
+        server.enqueue(upgrade(pod))
+        var connections = 0
+        val error = assertFailsWith<KubeException.Api> {
+            client(server).writer().portForward(web, PortForwardOptions(8080)) { connections++ }
+        }
+        assertEquals(503, error.code)
+        assertEquals(0, connections)
+        assertEquals(1, server.requestCount, "the upgrade left once")
+        assertFalse(pod.opened.isCompleted)
     }
 
     @Test

@@ -2,6 +2,9 @@ package io.github.johnnycube.kubekmp.transport
 
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttpConfig
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.RequestBody
@@ -9,6 +12,7 @@ import okhttp3.Response
 import okio.BufferedSink
 import java.io.IOException
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicInteger
 
 /** An OkHttp engine whose client has a [SendGateInterceptor], as every engine of [OkHttpEngineFactory] has. */
 internal actual fun engineAsksGates(engine: Any): Boolean {
@@ -60,9 +64,54 @@ internal class SendGateInterceptor(private val withClientCertificate: Boolean) :
         }
         val leaving = request.newBuilder().removeHeader(SendGates.HEADER).removeHeader(SendGates.MARK_HEADER)
         request.body?.let { leaving.method(request.method, SentOnce(it)) }
-        return chain.proceed(leaving.build())
+        if (ids.isEmpty()) return chain.proceed(leaving.build())
+        // A write or an upgrade: OkHttp writes it once, or not again (SendsOnce).
+        return try {
+            chain.withCookieJar(SendsOnce()).proceed(leaving.build())
+        } catch (e: SentAgainException) {
+            // The only answer OkHttp follows for a gated request (see SendsOnce) is a 503 with Retry-After: 0, for an
+            // upgrade, which has no body to make one-shot. Its answer is that 503; its body is gone.
+            if (request.header("Upgrade").equals("websocket", ignoreCase = true)) throw UpgradeRefusedException(SERVICE_UNAVAILABLE, null)
+            throw e
+        }
+    }
+
+    private companion object {
+        const val SERVICE_UNAVAILABLE = 503
     }
 }
+
+/**
+ * Stops OkHttp from writing a request of a write or an upgrade a second time. OkHttp asks a call's cookie jar for the
+ * cookies of every request it is about to send, in its `BridgeInterceptor`, before the connection is made and before
+ * any byte of the request is written, also for each request it sends again on its own below the application
+ * interceptors (a follow-up), and also for WebSocket upgrades, where no network interceptor and no event listener runs.
+ * [SendGateInterceptor] gives each gated request a jar of its own ([okhttp3.Interceptor.Chain.withCookieJar]): the first
+ * asking is the request, which gets no cookies, as from the client's jar; a second asking is the same request about to
+ * leave again, and fails it with [SentAgainException] before anything of it is written.
+ *
+ * With `retryOnConnectionFailure` off, redirects off and no authenticator, the follow-ups OkHttp 5 still makes are a
+ * `503` with `Retry-After: 0` and a `421` on a coalesced HTTP/2 connection, both only for a request whose body is not
+ * one-shot. Every gated request with a body has a one-shot one ([SentOnce]), and upgrades go over HTTP/1.1, so the one
+ * case left is an upgrade answered `503` with `Retry-After: 0`; this jar is the second layer for everything else.
+ */
+internal class SendsOnce : CookieJar {
+    private val asked = AtomicInteger()
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        if (asked.incrementAndGet() > 1) throw SentAgainException()
+        return emptyList()
+    }
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
+}
+
+/**
+ * OkHttp was about to send a write or an upgrade a second time on its own, after the server had answered the first;
+ * nothing of the second was written. The first may have been applied, so a write that fails with it reports a lost
+ * connection: the outcome is not known from here.
+ */
+internal class SentAgainException : IOException("The engine was about to send the request a second time; it was stopped")
 
 /**
  * A request body OkHttp must not send again: [isOneShot] true. OkHttp sends a request a second time on its own,

@@ -259,4 +259,54 @@ class SendGatesTest {
         CIO.create().use { assertFalse(SendGates.covers(it)) }
         assertFalse(SendGates.covers("an engine"))
     }
+
+    /** A gated request of [method] (with a body unless GET), as the client sends a write or an upgrade. */
+    private fun gated(method: String, upgrade: Boolean = false, body: Boolean = method != "GET") {
+        SendGates.open { true }.use { gate ->
+            val request = Request.Builder().url(server.url("/api/v1/namespaces/shop/pods/web"))
+                .method(method, if (body) "{}".toRequestBody() else null)
+                .header(SendGates.MARK_HEADER, SendGates.apiMark(""))
+                .header(SendGates.HEADER, gate.id)
+                .apply { if (upgrade) header("Upgrade", "websocket") }
+                .build()
+            client.newCall(request).execute().close()
+        }
+    }
+
+    private fun unavailableRetryAfter0() = MockResponse.Builder().code(503).addHeader("Retry-After", "0").body("busy").build()
+
+    /**
+     * OkHttp follows a 503 with `Retry-After: 0` by sending the request again, below the application interceptors, unless
+     * its body is one-shot. An upgrade has no body; the jar of [SendsOnce] stops the second one before it is written.
+     */
+    @Test
+    fun anUpgradeAnswered503WithRetryAfter0IsNotSentAgainAndFailsAsThe503() {
+        server.enqueue(unavailableRetryAfter0())
+        server.enqueue(MockResponse())
+        val refused = assertFailsWith<UpgradeRefusedException> { gated("GET", upgrade = true) }
+        assertEquals(503, refused.status)
+        assertEquals(1, server.requestCount, "the upgrade left once")
+    }
+
+    @Test
+    fun aGatedRequestWithoutAOneShotBodyIsNotSentAgainEither() {
+        // A DELETE without a body: no gated request of the client has one, which is why the jar is the second layer.
+        server.enqueue(unavailableRetryAfter0())
+        server.enqueue(MockResponse())
+        assertFailsWith<SentAgainException> { gated("DELETE", body = false) }
+        assertEquals(1, server.requestCount)
+        assertNull(server.takeRequest().headers["Cookie"], "the jar hands out no cookies")
+    }
+
+    @Test
+    fun aGatedRequestWithABodyGetsTheAnswerAndAReadStillFollowsIt() {
+        server.enqueue(unavailableRetryAfter0())
+        gated("PATCH")
+        assertEquals(1, server.requestCount)
+        // Reads are as before: OkHttp sends a GET again after a 503 with Retry-After: 0.
+        server.enqueue(unavailableRetryAfter0())
+        server.enqueue(MockResponse())
+        marked("GET", "/api/v1/namespaces/shop/configmaps")
+        assertEquals(3, server.requestCount)
+    }
 }

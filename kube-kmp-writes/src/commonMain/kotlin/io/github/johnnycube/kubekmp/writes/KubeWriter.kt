@@ -127,7 +127,9 @@ public interface KubeWriter {
      *
      * [pod] must be the pod itself, an [ObjectRef] of the core `v1` `pods` resource without subresource; anything else
      * throws [InvalidPathException] before any I/O. The check is asked before the upgrade, which is sent once: a 401 or
-     * any other refusal of it ends the call, so a command never starts twice; nothing is retried after the upgrade.
+     * any other refusal of it ends the call, so a command never starts twice; nothing is retried after the upgrade. On
+     * the engines of kube-kmp's OkHttp factory that holds for OkHttp's own resend too (after a `503` with
+     * `Retry-After: 0`), which the engine stops before it is written; other engines are not covered by that.
      *
      * The session lives while [block] runs: when it returns, throws or is cancelled, the connection is closed, and a
      * command still running loses its input and output. See [ExecSession] for backpressure, errors and what each
