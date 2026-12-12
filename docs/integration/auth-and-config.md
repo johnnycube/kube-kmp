@@ -310,7 +310,7 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
 - Every request is sent once, never again: neither the client nor the OkHttp engine retries. A token request whose
   connection broke after it was sent is `TRANSPORT` with `ConnectionLost`, for a refresh a `TransientFailure`. Sent
   twice, a refresh with a rotating refresh token would come back as `invalid_grant` and end the session
-  (`OidcNoResendTest`). Before 0.4.1 OkHttp itself sent a token request again after a `503` with `Retry-After: 0`;
+  (`OidcNoResendTest`). Before 0.5.0 OkHttp itself sent a token request again after a `503` with `Retry-After: 0`;
   the engines now make every request body one-shot, so the 503 is the answer.
 - Discovery: `GET <issuer>/.well-known/openid-configuration`, then `ProviderMetadata.fromJson` (exact issuer, https
   endpoints, S256). Problems are `METADATA_REJECTED` with `metadataProblem`.

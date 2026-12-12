@@ -5,4 +5,4 @@
 
 # kube-kmp, unreleased
 
-Nothing yet since 0.4.0.
+Nothing yet since 0.5.0.

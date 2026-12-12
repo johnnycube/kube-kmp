@@ -18,7 +18,7 @@ plugins {
 
 allprojects {
     group = "io.github.johnnycube"
-    version = "0.4.0"
+    version = "0.5.0"
 }
 
 // Modules that use plumbing marked with InternalKubeKmpApi. Consumers outside this build must opt in

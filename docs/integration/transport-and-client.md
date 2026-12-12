@@ -724,10 +724,13 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
   is `ConnectionLost` for a write when it does not prove that. Dry runs are writes here too: they run admission. When the connection breaks
   after a write was sent, the call fails with `Transport(ConnectionLost)` and the write is not sent again: the server
   may have applied it. Read the object before repeating the write; a create with `generateName` in particular would
-  make a second object. An app that relied on the retry of a write's 429 or 401 (before 0.4.1) must ask the user
+  make a second object. An app that relied on the retry of a write's 429 or 401 (before 0.5.0) must ask the user
   again.
 - Reads on a pooled connection that the server closed (a keep-alive connection that timed out on the server, a NAT
   that forgot it) fail with `ConnectionLost` on the first attempt and are sent again by `RetryPolicy`, as GET.
+  Reads keep renewing after a 401 and waiting for `Retry-After` after a 429. Since 0.5.0 the self-subject review
+  POSTs, the only reads with a body, have one-shot bodies like writes, so OkHttp no longer follows a `503` with
+  `Retry-After: 0` for them: the review fails with that 503.
 - Errors: 3xx is `Transport(RedirectRefused)` and nothing is followed; any other non-2xx is
   `KubeException.Api.fromResponse` with the code of the status line and `Retry-After`; an error body larger than
   the body limit is dropped, not fatal. Engine exceptions become `Transport` failures without the engine
@@ -914,17 +917,17 @@ describes what was built.
    - Build the request with `KubeRequests.*(…, config.defaultFieldManager)`.
    - The URL is `endpoint.url(spec.pathAndQuery)`. Never resolve a path against the endpoint.
    - Wrap the HTTP call of a read in `CredentialExecutor.execute`, of a write or an upgrade in
-     `CredentialExecutor.executeOnce` (amended in 0.4.1: never sent again after an answer):
+     `CredentialExecutor.executeOnce` (amended in 0.5.0: never sent again after an answer):
      - a 401 returns `AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(401, body))`;
      - write `Authorization: Bearer ${token.reveal()}` only inside the attempt.
    - Wrap that in a retry loop driven by `RetryPolicy.decide`:
      - transient failures are retried for GET and HEAD only;
      - a write is retried only after a failure `EngineErrors.neverSent` proves came before anything left (amended in
-       0.4.1: no retry of a write's 429);
+       0.5.0: no retry of a write's 429);
      - when `spec.streaming` is set, only a `ConnectionLost` before any answer is retried (amended with the
        transport resend fix: OkHttp used to cover a stale pooled connection itself).
    - The engines must not resend a request on their own: OkHttp's `retryOnConnectionFailure` off, and request bodies
-     one-shot so that OkHttp does not follow a `503` with `Retry-After: 0` (amended in 0.4.1).
+     one-shot so that OkHttp does not follow a `503` with `Retry-After: 0` (amended in 0.5.0).
 3. **Errors.**
    - Any non-2xx answer → `KubeException.Api.fromResponse(status.value, bodyTextBoundedBy(maxBodyBytes), headers["Retry-After"])`.
    - Any 3xx → `Transport(RedirectRefused)`. Set `followRedirects = false`.
@@ -1098,7 +1101,9 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   stays a cancellation, and an `Error` propagates unchanged; nothing is sent in either case. Reads never ask it. Without a check, `SendCheck.Always` allows every attempt.
 - A client of its own (a fake, a decorator) writes only as a `KubeWriterProvider` (`@InternalKubeKmpApi`); for any
   other `writer` throws `IllegalArgumentException`. `FakeKubeClient` is one: its writer asks the check once per
-  write, before anything is recorded or changed.
+  attempt, before anything is recorded or changed; a throttled write (`throttleNext`) fails with its 429 once, and
+  `unreachableNext` scripts failed connects, tried again with the failures in `OutgoingWrite.earlierFailures`, as the
+  client does (`KubeWriterContract`).
 - Consumers find the writer by name: pock8s's bytecode tests look for `writer`. A future public entry that returns a
   writer must be classified GATED in `api/public-api.txt` and be named `writer`, so those tests keep seeing every way
   to one.
