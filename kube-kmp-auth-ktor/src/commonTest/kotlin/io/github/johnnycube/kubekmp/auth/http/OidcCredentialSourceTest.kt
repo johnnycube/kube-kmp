@@ -7,13 +7,19 @@ import io.github.johnnycube.kubekmp.auth.oidc.ServerAllowList
 import io.github.johnnycube.kubekmp.auth.oidc.TokenEndpoint
 import io.github.johnnycube.kubekmp.auth.oidc.TokenResponse
 import io.github.johnnycube.kubekmp.auth.oidc.TokenSet
+import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.ServerOrigin
+import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
+import io.github.johnnycube.kubekmp.transport.AttemptOutcome
+import io.github.johnnycube.kubekmp.transport.CredentialExecutor
 import io.github.johnnycube.kubekmp.transport.Credentials
+import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -123,6 +129,65 @@ class OidcCredentialSourceTest {
         val retry = source.onUnauthorized(source.credentials())
         assertEquals(Credentials.Bearer(fresh), retry)
         assertEquals(listOf("refresh-1"), refreshes)
+    }
+
+    @Test
+    fun aWriteRejectedByTheApiServerIsSentOnceAndTheNextRequestCarriesTheRefreshedToken() = runTest {
+        val old = TestJwt.token(exp = now + 3000)
+        session(old)
+        val fresh = TestJwt.token(exp = now + 4000, sub = "alice")
+        refreshAnswer = { RefreshResult.Success(TokenResponse(fresh, Secret("refresh-2"), expiresInSeconds = 3600)) }
+        val executor = CredentialExecutor(ServerEndpoint.parse("https://kube.example:6443"), source(allowed(server)))
+        val apiServer401 = KubeException.Api.fromResponse(
+            401,
+            """{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure","message":"Unauthorized","reason":"Unauthorized","code":401}""",
+        )
+        val sent = ArrayList<Credentials>()
+        val error = assertFailsWith<KubeException.Unauthenticated> {
+            executor.executeOnce<String> {
+                sent += it
+                AttemptOutcome.Unauthorized(apiServer401)
+            }
+        }
+        assertEquals(UnauthenticatedReason.REJECTED, error.reason)
+        assertTrue(error.credentialsRenewed)
+        assertEquals(listOf<Credentials>(Credentials.Bearer(old)), sent, "the write was sent once")
+        assertEquals(listOf("refresh-1"), refreshes)
+        // The next request, a new write the user confirmed again, goes out with the refreshed token.
+        assertEquals(
+            "ok",
+            executor.executeOnce {
+                sent += it
+                AttemptOutcome.Done("ok")
+            },
+        )
+        assertEquals(Credentials.Bearer(fresh), sent.last())
+        assertEquals(listOf("refresh-1"), refreshes)
+    }
+
+    @Test
+    fun aWebhooks401OnAWriteKeepsTheSessionsToken() = runTest {
+        val token = TestJwt.token(exp = now + 3000)
+        session(token)
+        refreshAnswer = { error("a webhook's 401 must not refresh the session") }
+        val executor = CredentialExecutor(ServerEndpoint.parse("https://kube.example:6443"), source(allowed(server)))
+        val webhook401 = KubeException.Api.fromResponse(
+            401,
+            """{"kind":"Status","status":"Failure","message":"admission webhook \"x.example.com\" denied the request: no",""" +
+                """"reason":"Unauthorized","code":401}""",
+        )
+        val error = assertFailsWith<KubeException.Unauthenticated> {
+            executor.executeOnce<String> { AttemptOutcome.Unauthorized(webhook401) }
+        }
+        assertSame(webhook401, error.cause)
+        assertTrue(refreshes.isEmpty())
+        assertEquals(
+            "ok",
+            executor.executeOnce {
+                assertEquals(Credentials.Bearer(token), it)
+                AttemptOutcome.Done("ok")
+            },
+        )
     }
 
     @Test

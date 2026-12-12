@@ -186,12 +186,21 @@ class KtorKubeClientTest {
     }
 
     @Test
-    fun tooManyRequestsIsRetriedAfterRetryAfterEvenForWrites() = runTest {
+    fun tooManyRequestsIsRetriedAfterRetryAfterForReadsAndNeverForWrites() = runTest {
         val api = MockApi(this).status(429, "TooManyRequests", "slow down", "Retry-After" to "3").json(pod("a"))
         val started = currentTime
-        api.client().writer().create(pods.inNamespace("shop"), KubeObject.parse(pod("a")))
+        assertEquals("a", api.client().get(pods.obj("a", "shop")).name)
         assertEquals(2, api.seen.size)
         assertTrue(currentTime - started >= 3_000, "waited ${currentTime - started} ms")
+
+        // A write's 429 is its answer: an admission webhook may refuse with it, and would run again on a resend.
+        val writes = MockApi(this).status(429, "TooManyRequests", "slow down", "Retry-After" to "3").json(pod("a"))
+        val error = assertFailsWith<KubeException.Api> {
+            writes.client().writer().create(pods.inNamespace("shop"), KubeObject.parse(pod("a")))
+        }
+        assertTrue(error.isTooManyRequests)
+        assertEquals(3L, error.retryAfterSeconds)
+        assertEquals(1, writes.seen.size)
     }
 
     @Test

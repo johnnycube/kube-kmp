@@ -1,5 +1,7 @@
 package io.github.johnnycube.kubekmp.writes
 
+import io.github.johnnycube.kubekmp.core.KubeException
+
 /** Which call of a [KubeWriter] an [OutgoingWrite] belongs to. */
 public enum class WriteKind {
     /** [KubeWriter.create]: `POST` to a collection. */
@@ -38,7 +40,8 @@ public enum class WriteKind {
  * from this instance. Built by the client once per attempt; the constructor is public so that a check can be tested
  * with values of its own, and it refuses a combination no write of a [KubeWriter] makes: a [method] other than the
  * [kind]'s, an object call without [name], a create or a delete collection with a [name] or a [subresource], an exec
- * or a port-forward that is not the `exec` or `portforward` of a pod. [query] and [body] are read-only copies, so
+ * or a port-forward that is not the `exec` or `portforward` of a pod. [query], [body] and [earlierFailures] are
+ * read-only copies, so
  * neither the check nor anyone else can change the instance after it was built. Equality is identity; compare the
  * fields. `toString` names the kind, the method, the server, the path and the size of the body, never the query
  * (an exec command may carry a secret) or the body (a Secret's data).
@@ -85,15 +88,67 @@ public class OutgoingWrite(
     /** The `Content-Type` of the body, or null without a body. */
     public val contentType: String?,
     body: ByteArray?,
-    /** The attempt, from 1. Above 1 the client waited before it (a `Retry-After`, a credential refresh after a 401). */
+    /**
+     * The attempt, from 1. Above 1 every attempt before it failed without leaving: the client tries a write again only
+     * after a failure to connect, never after an answer of the server ([earlierFailures] says which).
+     */
     public val attempt: Int,
+    earlierFailures: List<KubeException>,
 ) {
+    /**
+     * The same, for an attempt the description of whose earlier failures is not given: [earlierFailures] is empty. Kept
+     * for checks tested with values of their own; the client always says what failed before.
+     */
+    public constructor(
+        kind: WriteKind,
+        method: String,
+        server: String,
+        tlsServerName: String?,
+        trust: ConnectionTrust,
+        group: String,
+        version: String,
+        resource: String,
+        subresource: String?,
+        namespace: String?,
+        name: String?,
+        query: List<Pair<String, String>>,
+        contentType: String?,
+        body: ByteArray?,
+        attempt: Int,
+    ) : this(
+        kind,
+        method,
+        server,
+        tlsServerName,
+        trust,
+        group,
+        version,
+        resource,
+        subresource,
+        namespace,
+        name,
+        query,
+        contentType,
+        body,
+        attempt,
+        emptyList(),
+    )
+
     /**
      * The query parameters as they are sent, in their order, before URL encoding: `dryRun`, `fieldManager`,
      * `fieldValidation`, `force`; `command`, `container`, `stdin`, `stdout`, `stderr`, `tty` of an exec; `ports` of a
      * port-forward. Read-only on every platform, also through a cast to a mutable list.
      */
-    public val query: List<Pair<String, String>> = Query(query)
+    public val query: List<Pair<String, String>> = ReadOnly(query)
+
+    /**
+     * Why the attempts before this one failed, in order, one per earlier attempt as the client builds it: what a check
+     * needs to refuse or allow a further attempt knowing the reason. Each failed before anything of it left (a
+     * `KubeException.Transport` with `Unreachable`, or a `Timeout` of the connect): kube-kmp never sends a write again
+     * after the server answered it, nor after a failure it cannot prove came before the request left. Empty for the
+     * first attempt. Read-only, as [query].
+     */
+    public val earlierFailures: List<KubeException> = ReadOnly(earlierFailures)
 
     private val bodyBytes: ByteArray? = body?.copyOf()
 
@@ -103,6 +158,7 @@ public class OutgoingWrite(
         require(version.isNotEmpty()) { "version must not be empty" }
         require(resource.isNotEmpty()) { "resource must not be empty" }
         require(attempt >= 1) { "attempt counts from 1" }
+        require(earlierFailures.size < attempt) { "at most one earlier failure per earlier attempt" }
         require(method == kind.method) { "a $kind is sent with ${kind.method}, not $method" }
         when (kind) {
             WriteKind.CREATE, WriteKind.DELETE_COLLECTION ->
@@ -133,14 +189,14 @@ public class OutgoingWrite(
     }
 
     // A list nobody can change: kotlin.collections.AbstractList is read-only on every platform (on the JVM its
-    // mutators and its iterators' remove throw), and the array behind it is private. toList() would be a
-    // java.util.ArrayList on the JVM, which a cast to MutableList changes.
-    private class Query(items: List<Pair<String, String>>) : AbstractList<Pair<String, String>>() {
-        private val items: Array<Pair<String, String>> = items.toTypedArray()
+    // mutators and its iterators' remove throw), and the copy behind it is private. toList() handed out itself would
+    // be a java.util.ArrayList on the JVM, which a cast to MutableList changes.
+    private class ReadOnly<T>(items: List<T>) : AbstractList<T>() {
+        private val items: List<T> = items.toList()
 
         override val size: Int get() = items.size
 
-        override fun get(index: Int): Pair<String, String> = items[index]
+        override fun get(index: Int): T = items[index]
     }
 }
 

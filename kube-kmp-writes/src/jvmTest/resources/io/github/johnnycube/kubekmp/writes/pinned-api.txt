@@ -38,9 +38,11 @@ public static synthetic fun update$default (Lio/github/johnnycube/kubekmp/writes
 
 == jvm public final class io/github/johnnycube/kubekmp/writes/OutgoingWrite {
 public fun <init> (Lio/github/johnnycube/kubekmp/writes/WriteKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;[BI)V
+public fun <init> (Lio/github/johnnycube/kubekmp/writes/WriteKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;[BILjava/util/List;)V
 public final fun body ()[B
 public final fun getAttempt ()I
 public final fun getContentType ()Ljava/lang/String;
+public final fun getEarlierFailures ()Ljava/util/List;
 public final fun getGroup ()Ljava/lang/String;
 public final fun getKind ()Lio/github/johnnycube/kubekmp/writes/WriteKind;
 public final fun getMethod ()Ljava/lang/String;
@@ -141,10 +143,13 @@ final fun toString(): kotlin/String
 
 == klib final class io.github.johnnycube.kubekmp.writes/OutgoingWrite {
 constructor <init>(io.github.johnnycube.kubekmp.writes/WriteKind, kotlin/String, kotlin/String, kotlin/String?, io.github.johnnycube.kubekmp.writes/ConnectionTrust, kotlin/String, kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, kotlin/String?, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>, kotlin/String?, kotlin/ByteArray?, kotlin/Int)
+constructor <init>(io.github.johnnycube.kubekmp.writes/WriteKind, kotlin/String, kotlin/String, kotlin/String?, io.github.johnnycube.kubekmp.writes/ConnectionTrust, kotlin/String, kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, kotlin/String?, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>, kotlin/String?, kotlin/ByteArray?, kotlin/Int, kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeException>)
 final val attempt
 final fun <get-attempt>(): kotlin/Int
 final val contentType
 final fun <get-contentType>(): kotlin/String?
+final val earlierFailures
+final fun <get-earlierFailures>(): kotlin.collections/List<io.github.johnnycube.kubekmp.core/KubeException>
 final val group
 final fun <get-group>(): kotlin/String
 final val kind

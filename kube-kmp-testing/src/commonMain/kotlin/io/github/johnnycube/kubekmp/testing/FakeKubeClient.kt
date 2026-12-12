@@ -443,15 +443,17 @@ public object FakeWriteErrors {
  * - Writes are on its writer, `writer(check)` (`KubeWriterProvider`), as on a real client. The writer asks the check
  *   once per attempt of a write, after the client was found open and before the attempt is recorded, with the
  *   `OutgoingWrite` the real client would build: [server], no TLS server name, the query and the body bytes of the
- *   library's request builder, the attempt. A refusal, or a check that throws an exception, ends the write with
- *   `KubeException.NotSent`, with the 429s of the attempts before as suppressed exceptions; the refused attempt is
- *   not recorded and nothing changes. A cancellation or an `Error` the check throws propagates unchanged. A scripted
- *   failure ([failNext]) comes after the check, as the server's answer does. An exec or a port-forward asks before
- *   its "upgrade", so a local port forward asks per connection. The writer and the client's are held to one contract
- *   of the check (`KubeWriterContract` in the tests of kube-kmp-testing).
+ *   library's request builder, the attempt (always 1: the fake never fails to connect, and a write is never sent
+ *   again after an answer). A refusal, or a check that throws an exception, ends the write with
+ *   `KubeException.NotSent`; the refused attempt is not recorded and nothing changes. A cancellation or an `Error`
+ *   the check throws propagates unchanged. A scripted failure ([failNext]) comes after the check, as the server's
+ *   answer does. An exec or a port-forward asks before its "upgrade", so a local port forward asks per connection.
+ *   The writer and the client's are held to one contract of the check (`KubeWriterContract` in the tests of
+ *   kube-kmp-testing).
  * - [throttleNext] answers the next attempts of a verb with 429, as API priority and fairness does before it applies
- *   anything. The fake then tries again, as the client's retry policy does with its defaults (three attempts in
- *   all), asking the check again with the next attempt, but without waiting.
+ *   anything. A write fails with it at once, sent once, as the client's writer never sends a write again after an
+ *   answer. A review, a read, is tried again, as the client's retry policy does with its defaults (three attempts in
+ *   all), but without waiting.
  * - [review] answers what [setReview] scripts, else 404 as a server without that API.
  * - [failNext] scripts failures per verb, consumed in order; [calls] records every call.
  * - [warnings] makes every answer of a verb carry `Warning` headers, as an admission webhook or a policy with the
@@ -509,8 +511,8 @@ public object FakeWriteErrors {
  *   application in the pod, unless a failure is scripted ([failPortForward], [failNext]). The connection is the
  *   library's real one over the frames of `v4.channel.k8s.io`.
  * - No authentication, authorization or admission: a 401 or 403 must be scripted with [failNext], and is not retried,
- *   where the client tries a 401 once more with refreshed credentials. Only [throttleNext] is retried, at once, where
- *   the client waits for the `Retry-After` and its backoff.
+ *   where the client tries a read's 401 once more with refreshed credentials (never a write's). Only the [throttleNext]
+ *   of a review is retried, at once, where the client waits for the `Retry-After` and its backoff.
  * - Warnings come only from [warnings], per verb, never from what a write does (no deprecated versions, no webhooks,
  *   no `fieldValidation=Warn`). A failure scripted with [failNext] carries none.
  */
@@ -689,8 +691,10 @@ public class FakeKubeClient(
 
     /**
      * The next [attempts] attempts of [verb] are answered with 429 Too Many Requests before anything is applied; each is
-     * recorded in [calls]. A write is tried again at once, asking its check again, up to three attempts in all as the
-     * client's default retry policy; the third 429 is the write's failure. Counts of several calls add up.
+     * recorded in [calls]. A write fails with its first 429, sent once, as the client's writer never sends a write
+     * again after an answer: each throttled attempt is one call of a write. A review is tried again at once, up to three
+     * attempts in all as the client's default retry policy; the third 429 is its failure. Counts of several calls add
+     * up.
      */
     public fun throttleNext(verb: Verb, attempts: Int = 1) {
         require(attempts >= 1) { "attempts must be at least 1" }
@@ -1133,6 +1137,7 @@ public class FakeKubeClient(
             contentType = request.contentType.takeIf { body != null },
             body = body,
             attempt = attempt,
+            earlierFailures = earlier,
         )
         val allowed = try {
             asked.check.allows(outgoing)
@@ -1184,7 +1189,8 @@ public class FakeKubeClient(
             if (throttled == 0) break
             if (throttled == 1) throttles.remove(verb) else throttles[verb] = throttled - 1
             val error = withWarnings(verb, context, apiError(429, "TooManyRequests", "Too many requests, please try again later."))
-            if (attempt == MAX_ATTEMPTS) throw error
+            // A write is never sent again after an answer, as the client's writer; a review, a read, is.
+            if (asked != null || attempt == MAX_ATTEMPTS) throw error
             earlier += error
             attempt++
         }

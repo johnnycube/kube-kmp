@@ -27,8 +27,8 @@ import io.github.johnnycube.kubekmp.stream.PortForwardOptions
  * obtained from a client that already exists, with `client.writer(check)` of kube-kmp-client (from 0.3.0), and every
  * call goes through that client's pipeline:
  * - the same server and the same TLS settings: trust, CA pins, server name and client certificate;
- * - the same credential source, with its refresh and its one retry after a 401;
- * - the same engine and connection pool, retry policy, timeouts and limits.
+ * - the same credential source and the same credentials;
+ * - the same engine and connection pool, timeouts and limits.
  *
  * Getting a writer never logs in, never asks for a credential, never opens a connection and never builds a second
  * client: a session that can read can write, as far as RBAC allows. Nothing in kube-kmp-writes takes a server, a
@@ -46,10 +46,18 @@ import io.github.johnnycube.kubekmp.stream.PortForwardOptions
  * followed, every failure a [KubeException], cancellation never wrapped. Before any I/O a call throws
  * [InvalidPathException] for a reference it cannot use and [IllegalArgumentException] for an object it must not write
  * ([KubeObject.truncated], see [create]).
- * A write is sent at most once per attempt, and a new attempt follows only a failure to connect, a 401 (once) or a
- * 429, each before the server applied anything. When the connection breaks after a write was sent, the call fails
- * with `TransportFailure.ConnectionLost` and the write is not sent again: the server may or may not have applied it,
- * so read the object before you repeat it. The writes return what the server answered, so a dry run
+ * **Sent once.** kube-kmp never sends a write again after the server answered it, whatever the answer: a 429, a 401
+ * (an admission webhook may refuse with either, and run again if the write came back), a 5xx. The call fails with that
+ * answer; whether to send the write again is the caller's decision, after asking the user. A new attempt follows only
+ * a failure the client can prove came before the request left (the connect failed: `TransportFailure.Unreachable` or
+ * a `Timeout` of the `CONNECT` phase, on an engine that reports only such failures so), and the check is asked again
+ * for it, with that failure in [OutgoingWrite.earlierFailures]. After a 401 that is the API server's refusal of the
+ * credentials (`KubeException.Api.isCredentialRejection`) the client asks the credential source once for renewed
+ * credentials, for the next request, and fails with `KubeException.Unauthenticated` (`credentialsRenewed` says whether
+ * there are new ones); after any other 401 it does not ask the source. When the connection breaks after a write was
+ * sent, or a read or request timeout ends it, the call fails with `TransportFailure.ConnectionLost` or that `Timeout`
+ * and the write is not sent again: the server may or may not have applied it, so read the object before you repeat
+ * it. A dry run is a write like any other here: it runs admission too. The writes return what the server answered, so a dry run
  * (`WriteOptions.dryRun`, `DeleteOptions.dryRun`, sent as `dryRun=All`) gives the object to compare with the live one.
  *
  * **A fault of kube-kmp.** On the OkHttp engines a request leaves only through kube-kmp's fence (a read, or a write
@@ -118,8 +126,8 @@ public interface KubeWriter {
      * older server, `v4.channel.k8s.io` (see [ExecOptions.protocols]). Returns what [block] returns.
      *
      * [pod] must be the pod itself, an [ObjectRef] of the core `v1` `pods` resource without subresource; anything else
-     * throws [InvalidPathException] before any I/O. The check is asked before the upgrade, and before its one retry
-     * after a 401; nothing is retried after the upgrade.
+     * throws [InvalidPathException] before any I/O. The check is asked before the upgrade, which is sent once: a 401 or
+     * any other refusal of it ends the call, so a command never starts twice; nothing is retried after the upgrade.
      *
      * The session lives while [block] runs: when it returns, throws or is cancelled, the connection is closed, and a
      * command still running loses its input and output. See [ExecSession] for backpressure, errors and what each
@@ -133,8 +141,8 @@ public interface KubeWriter {
      * `v4.channel.k8s.io`. Returns what [block] returns.
      *
      * One call is one connection. [pod] must be the pod itself, as for [exec]. The check is asked before the upgrade,
-     * and before its one retry after a 401; a local port forward over this writer asks it again for each connection
-     * it accepts.
+     * which is sent once, as for [exec]; a local port forward over this writer asks it again for each connection it
+     * accepts.
      *
      * The connection lives while [block] runs: when it returns, throws or is cancelled, the WebSocket is closed, and
      * the kubelet closes the connection in the pod. See [PortForwardConnection] for backpressure and the end of the

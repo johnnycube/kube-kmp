@@ -1420,6 +1420,8 @@ sealed class io.github.johnnycube.kubekmp.core/KubeException : kotlin/Exception 
             final fun <get-isBadRequest>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/KubeException.Api.isBadRequest.<get-isBadRequest>|<get-isBadRequest>(){}[0]
         final val isConflict // io.github.johnnycube.kubekmp.core/KubeException.Api.isConflict|{}isConflict[0]
             final fun <get-isConflict>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/KubeException.Api.isConflict.<get-isConflict>|<get-isConflict>(){}[0]
+        final val isCredentialRejection // io.github.johnnycube.kubekmp.core/KubeException.Api.isCredentialRejection|{}isCredentialRejection[0]
+            final fun <get-isCredentialRejection>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/KubeException.Api.isCredentialRejection.<get-isCredentialRejection>|<get-isCredentialRejection>(){}[0]
         final val isFieldManagerConflict // io.github.johnnycube.kubekmp.core/KubeException.Api.isFieldManagerConflict|{}isFieldManagerConflict[0]
             final fun <get-isFieldManagerConflict>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/KubeException.Api.isFieldManagerConflict.<get-isFieldManagerConflict>|<get-isFieldManagerConflict>(){}[0]
         final val isForbidden // io.github.johnnycube.kubekmp.core/KubeException.Api.isForbidden|{}isForbidden[0]
@@ -1472,7 +1474,10 @@ sealed class io.github.johnnycube.kubekmp.core/KubeException : kotlin/Exception 
 
     final class Unauthenticated : io.github.johnnycube.kubekmp.core/KubeException { // io.github.johnnycube.kubekmp.core/KubeException.Unauthenticated|null[0]
         constructor <init>(io.github.johnnycube.kubekmp.core/UnauthenticatedReason, kotlin/String? = ..., kotlin/Throwable? = ...) // io.github.johnnycube.kubekmp.core/KubeException.Unauthenticated.<init>|<init>(io.github.johnnycube.kubekmp.core.UnauthenticatedReason;kotlin.String?;kotlin.Throwable?){}[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/UnauthenticatedReason, kotlin/String?, kotlin/Throwable?, kotlin/Boolean) // io.github.johnnycube.kubekmp.core/KubeException.Unauthenticated.<init>|<init>(io.github.johnnycube.kubekmp.core.UnauthenticatedReason;kotlin.String?;kotlin.Throwable?;kotlin.Boolean){}[0]
 
+        final val credentialsRenewed // io.github.johnnycube.kubekmp.core/KubeException.Unauthenticated.credentialsRenewed|{}credentialsRenewed[0]
+            final fun <get-credentialsRenewed>(): kotlin/Boolean // io.github.johnnycube.kubekmp.core/KubeException.Unauthenticated.credentialsRenewed.<get-credentialsRenewed>|<get-credentialsRenewed>(){}[0]
         final val detail // io.github.johnnycube.kubekmp.core/KubeException.Unauthenticated.detail|{}detail[0]
             final fun <get-detail>(): kotlin/String? // io.github.johnnycube.kubekmp.core/KubeException.Unauthenticated.detail.<get-detail>|<get-detail>(){}[0]
         final val reason // io.github.johnnycube.kubekmp.core/KubeException.Unauthenticated.reason|{}reason[0]

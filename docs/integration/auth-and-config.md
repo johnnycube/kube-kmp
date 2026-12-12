@@ -168,7 +168,10 @@ Rules:
    - `Refused`: never send. `CA_NOT_VERIFIED` means pin first and check again.
 3. Per request: `bearerToken()`.
    - `Valid(token)`: send `Authorization: Bearer token.reveal()`.
-   - On a 401 call `onUnauthorized(token)` once and retry once if it returns `Valid`. Never loop.
+   - On a 401 of a read call `onUnauthorized(token)` once and retry once if it returns `Valid`. Never loop. A write
+     (an exec, a port-forward) is never sent again: after the API server's own 401 (`isCredentialRejection`) call
+     `onUnauthorized(token)` once, so the next request carries the new token, and fail the write; after any other
+     401 (an admission webhook's) leave the session alone. kube-kmp-client does both (`CredentialExecutor`).
    - `RejectedByServer`: fail the request as unauthenticated; tell the user the cluster does not accept this
      identity (audience, issuer or RBAC). Do not offer a re-login as the fix.
    - `LoginRequired(reason)`: show one login prompt. `MISSING_ID_TOKEN` and `NEEDS_REAUTHENTICATION`: try a
@@ -307,7 +310,8 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
 - Every request is sent once, never again: neither the client nor the OkHttp engine retries. A token request whose
   connection broke after it was sent is `TRANSPORT` with `ConnectionLost`, for a refresh a `TransientFailure`. Sent
   twice, a refresh with a rotating refresh token would come back as `invalid_grant` and end the session
-  (`OidcNoResendTest`).
+  (`OidcNoResendTest`). Before 0.4.1 OkHttp itself sent a token request again after a `503` with `Retry-After: 0`;
+  the engines now make every request body one-shot, so the 503 is the answer.
 - Discovery: `GET <issuer>/.well-known/openid-configuration`, then `ProviderMetadata.fromJson` (exact issuer, https
   endpoints, S256). Problems are `METADATA_REJECTED` with `metadataProblem`.
 - Client authentication: a public client sends `client_id` in the body. With a client secret, `AUTO` uses

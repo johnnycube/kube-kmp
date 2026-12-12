@@ -55,9 +55,11 @@ public sealed interface Credentials {
  *   storm on an identity shared by others.
  *
  * Contract of the client (see [CredentialExecutor], which implements it): attach the credentials of
- * [credentials] to every request; on 401 call [onUnauthorized] once and retry once if it returned different
- * credentials; never loop; a second 401 ends in `KubeException.Unauthenticated(REJECTED)`. Credentials are
- * never sent over `http://`.
+ * [credentials] to every request; for a read, on 401 call [onUnauthorized] once and retry once if it returned
+ * different credentials; never loop; a second 401 ends in `KubeException.Unauthenticated(REJECTED)`. A write is never
+ * sent again: on its 401 the client calls [onUnauthorized] once only when the answer is the API server's refusal of the
+ * credentials (`KubeException.Api.isCredentialRejection`), never for an admission webhook's 401, and fails; the
+ * credentials it returned go out with the next request. Credentials are never sent over `http://`.
  */
 public interface CredentialSource {
     /** The credentials for the next request. */
@@ -105,8 +107,9 @@ public class CredentialExecutor(
     private val source: CredentialSource,
 ) {
     /**
-     * Runs [attempt] with credentials from the source. On [AttemptOutcome.Unauthorized] it calls
-     * [CredentialSource.onUnauthorized] once and runs [attempt] at most once more.
+     * Runs [attempt] with credentials from the source, for a read. On [AttemptOutcome.Unauthorized] it calls
+     * [CredentialSource.onUnauthorized] once and runs [attempt] at most once more. Never for a write: see
+     * [executeOnce].
      *
      * Throws [KubeException.Unauthenticated] when the source needs a login, is unavailable, or the server
      * rejects the credentials after the one retry; [KubeException.Transport] with
@@ -124,6 +127,41 @@ public class CredentialExecutor(
                     is AttemptOutcome.Unauthorized -> throw rejected(retry.error)
                 }
             }
+        }
+    }
+
+    /**
+     * Runs [attempt] exactly once with credentials from the source, for a request that must never be sent twice: a
+     * write, the upgrade of an exec or a port-forward. [attempt] is not run again after an answer, whatever it is.
+     *
+     * On [AttemptOutcome.Unauthorized]:
+     * - when the answer is the API server's refusal of the credentials ([KubeException.Api.isCredentialRejection]), it
+     *   calls [CredentialSource.onUnauthorized] once, so that the next request goes out with renewed credentials, and
+     *   throws [KubeException.Unauthenticated]: `LOGIN_REQUIRED` or `CREDENTIALS_UNAVAILABLE` when the source says so
+     *   (its own failure suppressed), otherwise `REJECTED` with `credentialsRenewed` true when the source handed out
+     *   other credentials;
+     * - for any other 401, an admission webhook's for one, it does not ask the source, so the refusal of a webhook
+     *   cannot make it discard a valid token, and throws `REJECTED` with `credentialsRenewed` false.
+     *
+     * The cause of each is the 401, with the server's `Status`. Throws as [execute] does before the attempt.
+     */
+    public suspend fun <R> executeOnce(attempt: suspend (Credentials) -> AttemptOutcome<R>): R {
+        val first = usable(fetch { source.credentials() })
+        val error = when (val outcome = attempt(first)) {
+            is AttemptOutcome.Done -> return outcome.value
+            is AttemptOutcome.Unauthorized -> outcome.error
+        }
+        if (!error.isCredentialRejection) throw rejected(error, renewed = false)
+        throw when (val renewed = fetch { source.onUnauthorized(first) }) {
+            is Credentials.LoginRequired ->
+                KubeException.Unauthenticated(UnauthenticatedReason.LOGIN_REQUIRED, renewed.reason, error, credentialsRenewed = false)
+            is Credentials.Unavailable -> KubeException.Unauthenticated(
+                UnauthenticatedReason.CREDENTIALS_UNAVAILABLE,
+                renewed.reason,
+                error,
+                credentialsRenewed = false,
+            ).apply { renewed.cause?.takeIf { it !is CancellationException }?.let(::addSuppressed) }
+            is Credentials.Bearer, Credentials.None -> rejected(error, renewed = renewed != first)
         }
     }
 
@@ -154,4 +192,7 @@ public class CredentialExecutor(
 
     private fun rejected(error: KubeException.Api): KubeException.Unauthenticated =
         KubeException.Unauthenticated(UnauthenticatedReason.REJECTED, error.status.message, error)
+
+    private fun rejected(error: KubeException.Api, renewed: Boolean): KubeException.Unauthenticated =
+        KubeException.Unauthenticated(UnauthenticatedReason.REJECTED, error.status.message, error, credentialsRenewed = renewed)
 }

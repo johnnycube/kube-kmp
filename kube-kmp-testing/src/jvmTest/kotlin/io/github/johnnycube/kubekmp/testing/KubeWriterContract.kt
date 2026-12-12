@@ -23,7 +23,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -36,7 +35,9 @@ internal fun configMap(name: String): KubeObject =
 /**
  * How a writer honours its check, held equally for the client's writer (`KtorKubeClient` over a local TLS server) and
  * for [FakeKubeClient]'s: a test that writes through the fake sees what the client would do. The same cases as
- * talos-kmp's `TalosWriterContract`, with a 429 where talos-kmp has an unreachable endpoint.
+ * talos-kmp's `TalosWriterContract`, with a 429 where talos-kmp has an unreachable endpoint: kube-kmp never sends a
+ * write again after an answer, so a 429 ends the write, where talos-kmp tries the next endpoint of one that could not
+ * be reached.
  *
  * A check may be asked more than once per attempt (the client's OkHttp engines ask again where the request leaves
  * their queue), always with the same [OutgoingWrite] for one attempt; the cases look at the attempts, the distinct
@@ -145,26 +146,28 @@ abstract class KubeWriterContract {
     }
 
     @Test
-    fun `a refusal after a 429 sends nothing more and keeps that failure`() = contract {
+    fun `a throttled write is sent once and fails with the 429`() = contract {
         subject(throttled = 1).use { s ->
-            val check = Recording { it.attempt == 1 }
+            val check = Recording()
             val e =
-                assertFailsWith<KubeException.NotSent> {
+                assertFailsWith<KubeException.Api> {
                     s.client.writer(check).create(contractConfigMaps.inNamespace("shop"), configMap("c"))
                 }
-            assertEquals(NotSentReason.REFUSED to 2, e.reason to e.attempt)
-            assertEquals(429, assertIs<KubeException.Api>(e.suppressed.single()).status.code)
-            assertEquals(listOf(1, 2), check.attempts().map { it.attempt })
-            assertEquals(listOf("POST /api/v1/namespaces/shop/configmaps"), s.reached(), "only the throttled attempt")
+            assertEquals(429, e.code)
+            assertEquals(listOf(1), check.attempts().map { it.attempt })
+            assertEquals(listOf(emptyList()), check.attempts().map { it.earlierFailures })
+            assertEquals(listOf("POST /api/v1/namespaces/shop/configmaps"), s.reached(), "sent once, not again")
         }
     }
 
     @Test
-    fun `a throttled write is tried again, and the check is asked again`() = contract {
+    fun `after a throttled write the caller's next call is a write of its own`() = contract {
         subject(throttled = 1).use { s ->
             val check = Recording()
-            s.client.writer(check).create(contractConfigMaps.inNamespace("shop"), configMap("c"))
-            assertEquals(listOf(1, 2), check.attempts().map { it.attempt })
+            val writer = s.client.writer(check)
+            assertFailsWith<KubeException.Api> { writer.create(contractConfigMaps.inNamespace("shop"), configMap("c")) }
+            writer.create(contractConfigMaps.inNamespace("shop"), configMap("c"))
+            assertEquals(listOf(1, 1), check.attempts().map { it.attempt }, "each call is a first attempt")
             assertEquals(List(2) { "POST /api/v1/namespaces/shop/configmaps" }, s.reached())
         }
     }

@@ -36,6 +36,21 @@ internal actual fun platformFailure(related: List<Throwable>): TransportFailure?
     return if (chain.any { it is IOException }) TransportFailure.ConnectionLost else null
 }
 
+/**
+ * JVM and Android: the outermost failure is one of making the connection, and no TLS failure is in it. OkHttp and CIO
+ * resolve and connect before they write a request, and a request on a pooled connection never connects, so these come
+ * only before anything left: [UnknownHostException], [ConnectException] and [NoRouteToHostException]. Ktor's
+ * `ConnectTimeoutException`, which its OkHttp and CIO engines throw for a timeout of the TCP connect, is a
+ * [ConnectException]. A bare `SocketTimeoutException` is not taken, whatever its message: the client reports it as a
+ * read timeout. A TLS failure means a connection was made; its handshake comes before the request too, but it is never
+ * retried anyway.
+ */
+internal actual fun platformNeverSent(related: List<Throwable>): Boolean {
+    if (related.any { it is SSLException || it is CertificateException }) return false
+    val outer = related.first()
+    return outer is UnknownHostException || outer is ConnectException || outer is NoRouteToHostException
+}
+
 /** OkHttp's message for a refused WebSocket upgrade: `Expected HTTP 101 response but was '403 Forbidden'`. */
 private val EXPECTED_101 = Regex("""^Expected HTTP 101 response but was '(\d{3})[ ']""")
 

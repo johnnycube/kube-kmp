@@ -63,6 +63,7 @@ public final class io/github/johnnycube/kubekmp/transport/ClusterConnection {
 public final class io/github/johnnycube/kubekmp/transport/CredentialExecutor {
 	public fun <init> (Lio/github/johnnycube/kubekmp/transport/ServerEndpoint;Lio/github/johnnycube/kubekmp/transport/CredentialSource;)V
 	public final fun execute (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun executeOnce (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface class io/github/johnnycube/kubekmp/transport/CredentialSource {

@@ -40,6 +40,17 @@ internal actual fun platformFailure(related: List<Throwable>): TransportFailure?
 }
 
 /**
+ * iOS: a host NSURLSession could not find or connect to, which it reports only for a connection it could not make.
+ * Not `NSURLErrorNotConnectedToInternet` (also mapped to `Unreachable`), which it may report for a request under way
+ * when the network goes. Untested on a device or simulator, as [platformFailure].
+ */
+internal actual fun platformNeverSent(related: List<Throwable>): Boolean {
+    val darwin = related.firstOrNull() as? DarwinHttpRequestException ?: return false
+    val nsError = darwin.origin
+    return nsError.domain == NSURLErrorDomain && nsError.code in setOf(CANNOT_FIND_HOST, CANNOT_CONNECT_TO_HOST, DNS_LOOKUP_FAILED)
+}
+
+/**
  * iOS: none known. How the Darwin engine reports a refused WebSocket upgrade is untested; the client falls back to
  * [platformFailure] then.
  */

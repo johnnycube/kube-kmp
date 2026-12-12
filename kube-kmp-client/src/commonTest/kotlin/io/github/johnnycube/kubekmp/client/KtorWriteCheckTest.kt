@@ -17,9 +17,11 @@ import io.github.johnnycube.kubekmp.transport.Credentials
 import io.github.johnnycube.kubekmp.transport.InsecureTlsApi
 import io.github.johnnycube.kubekmp.transport.NoCredentialSource
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
+import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
 import io.github.johnnycube.kubekmp.writes.ConnectionTrust
+import io.github.johnnycube.kubekmp.writes.KubeWriter
 import io.github.johnnycube.kubekmp.writes.OutgoingWrite
 import io.github.johnnycube.kubekmp.writes.SendCheck
 import io.github.johnnycube.kubekmp.writes.TrustKind
@@ -60,12 +62,25 @@ private class Recording(vararg answers: Boolean) : SendCheck {
     }
 }
 
-/** A credential source that hands out `token-1`, and `token-2` after a 401. */
+/** A credential source that hands out `token-1`, and `token-2` from the 401 on, as an OIDC session renews its token. */
 private class Refreshing : CredentialSource {
-    override suspend fun credentials(): Credentials = Credentials.Bearer(Secret("token-1"))
+    var renewals = 0
+    private var token = "token-1"
 
-    override suspend fun onUnauthorized(rejected: Credentials): Credentials = Credentials.Bearer(Secret("token-2"))
+    override suspend fun credentials(): Credentials = Credentials.Bearer(Secret(token))
+
+    override suspend fun onUnauthorized(rejected: Credentials): Credentials {
+        renewals++
+        token = "token-2"
+        return credentials()
+    }
 }
+
+/** The API server's own answer to credentials it does not accept, as a 1.3x server sends it. */
+private const val API_SERVER_401 = "Unauthorized"
+
+/** An admission webhook's refusal with code 401, as the API server passes it on. */
+private const val WEBHOOK_401 = """admission webhook \"deny.example.com\" denied the request: not today"""
 
 /**
  * The writer of [KtorKubeClient] and its `SendCheck` (M4-5): when the check is asked, what it sees, and that a refusal
@@ -161,12 +176,12 @@ class KtorWriteCheckTest {
             ServerEndpoint.parse("http://10.0.0.1:8080", allowInsecureHttp = true) to TlsConfig(),
         )
         for ((endpoint, tls) in cases) {
-            val api = MockApi(this).status(429, "TooManyRequests", "slow down", "Retry-After" to "1").json(DEPLOYMENT)
+            val api = MockApi(this).json(DEPLOYMENT)
             val check = Recording(true)
             val connection = ClusterConnection(endpoint, tls, NoCredentialSource)
             KtorKubeClient(connection, api.engine, MockApi.fastConfig(), Random(7)).writer(check).delete(web)
             val unknown = ConnectionTrust(TrustKind.UNKNOWN)
-            assertEquals(listOf(unknown, unknown), check.seen.map { it.trust }, "every attempt, from $tls")
+            assertEquals(listOf(unknown), check.seen.map { it.trust }, "from $tls")
         }
     }
 
@@ -214,35 +229,129 @@ class KtorWriteCheckTest {
     }
 
     @Test
-    fun aRetryAfter429AsksAgainAfterTheWait() = runTest {
-        val api = MockApi(this).status(429, "TooManyRequests", "slow down", "Retry-After" to "3")
+    fun a429IsTheWritesAnswerSentOnceWithoutWaiting() = runTest {
+        val api = MockApi(this).status(429, "TooManyRequests", "slow down", "Retry-After" to "3").json(DEPLOYMENT)
         val askedAt = ArrayList<Long>()
         val check = SendCheck { write ->
             askedAt += currentTime
-            write.attempt == 1
+            true
         }
-        val error = assertFailsWith<KubeException.NotSent> { api.client().writer(check).delete(web) }
-        assertEquals(NotSentReason.REFUSED to 2, error.reason to error.attempt)
-        assertEquals(listOf(0L, 3_000L), askedAt, "the second time after the Retry-After")
-        assertEquals(1, api.seen.size, "the second attempt was not sent")
-        assertEquals(429, assertIs<KubeException.Api>(error.suppressedExceptions.single()).status.code)
+        val error = assertFailsWith<KubeException.Api> { api.client().writer(check).delete(web) }
+        assertTrue(error.isTooManyRequests)
+        assertEquals(listOf(0L), askedAt, "asked once, and no wait for the Retry-After")
+        assertEquals(1, api.seen.size, "not sent again")
     }
 
     @Test
-    fun aRetryAfter401AsksAgainWithTheNewCredentials() = runTest {
-        val api = MockApi(this).status(401, "Unauthorized").json(DEPLOYMENT)
+    fun anApiServer401RenewsTheCredentialsForTheNextRequestAndSendsTheWriteOnce() = runTest {
+        val api = MockApi(this).status(401, "Unauthorized", API_SERVER_401).json(DEPLOYMENT).json(DEPLOYMENT)
+        val source = Refreshing()
         val check = Recording(true)
-        api.client(credentials = Refreshing()).writer(check).patch(web, Patch.Merge("{}"))
-        assertEquals(listOf(1, 2), check.seen.map { it.attempt }, "the retry after a 401 is an attempt of its own")
-        assertEquals(listOf("Bearer token-1", "Bearer token-2"), api.seen.map { it.headers[HttpHeaders.Authorization] })
+        val client = api.client(credentials = source)
+        val error = assertFailsWith<KubeException.Unauthenticated> { client.writer(check).patch(web, Patch.Merge("{}")) }
+        assertEquals(UnauthenticatedReason.REJECTED, error.reason)
+        assertTrue(error.credentialsRenewed, "the source handed out a new token")
+        val answer = assertIs<KubeException.Api>(error.cause)
+        assertTrue(answer.isCredentialRejection)
+        assertEquals(API_SERVER_401, answer.status.message)
+        assertEquals(1, source.renewals)
+        assertEquals(listOf(1), check.seen.map { it.attempt })
+        assertEquals(listOf("Bearer token-1"), api.seen.map { it.headers[HttpHeaders.Authorization] }, "sent once")
 
-        val refused = MockApi(this).status(401, "Unauthorized")
-        val error = assertFailsWith<KubeException.NotSent> {
-            refused.client(credentials = Refreshing()).writer(Recording(true, false)).patch(web, Patch.Merge("{}"))
+        // The next request goes out with the renewed credentials, a read or a write the caller sends anew.
+        client.get(web)
+        client.writer(check).patch(web, Patch.Merge("{}"))
+        assertEquals(listOf("Bearer token-1", "Bearer token-2", "Bearer token-2"), api.seen.map { it.headers[HttpHeaders.Authorization] })
+        assertEquals(1, source.renewals)
+        assertEquals(listOf(1, 1), check.seen.map { it.attempt })
+    }
+
+    @Test
+    fun aWebhooks401IsSentOnceAndLeavesTheCredentialsAlone() = runTest {
+        val api = MockApi(this).status(401, "Unauthorized", WEBHOOK_401).json(DEPLOYMENT)
+        val source = Refreshing()
+        val check = Recording(true)
+        val error = assertFailsWith<KubeException.Unauthenticated> {
+            api.client(credentials = source).writer(check).create(deployments.inNamespace("shop"), KubeObject.parse(DEPLOYMENT))
         }
-        assertEquals(2, error.attempt)
-        assertEquals(1, refused.seen.size)
-        assertEquals(401, assertIs<KubeException.Api>(error.suppressedExceptions.single()).status.code)
+        assertEquals(UnauthenticatedReason.REJECTED, error.reason)
+        assertFalse(error.credentialsRenewed)
+        val answer = assertIs<KubeException.Api>(error.cause)
+        assertFalse(answer.isCredentialRejection)
+        assertEquals(WEBHOOK_401.replace("\\", ""), answer.status.message, "the webhook's Status, for the caller to read")
+        assertEquals(0, source.renewals, "a webhook cannot make the source drop a valid token")
+        assertEquals(1, api.seen.size)
+        assertEquals(1, check.seen.size)
+    }
+
+    @Test
+    fun aTokenAndACertificateStayAsTheyWereAfterA401() = runTest {
+        for (source in listOf(StaticTokenCredentialSource(Secret("static")), NoCredentialSource)) {
+            val api = MockApi(this).status(401, "Unauthorized", API_SERVER_401).json(DEPLOYMENT)
+            val error = assertFailsWith<KubeException.Unauthenticated>("$source") {
+                api.client(credentials = source).writer(Recording(true)).delete(web)
+            }
+            assertEquals(UnauthenticatedReason.REJECTED, error.reason)
+            assertFalse(error.credentialsRenewed, "$source has nothing better")
+            assertTrue(assertIs<KubeException.Api>(error.cause).isCredentialRejection)
+            assertEquals(1, api.seen.size, "$source: sent once")
+        }
+    }
+
+    @Test
+    fun aSourceThatCannotRenewAfterTheRejectionSaysWhyWithTheAnswerAsCause() = runTest {
+        val cases = listOf(
+            Credentials.LoginRequired("log in again") to UnauthenticatedReason.LOGIN_REQUIRED,
+            Credentials.Unavailable("offline", IllegalStateException("no network")) to UnauthenticatedReason.CREDENTIALS_UNAVAILABLE,
+        )
+        for ((answer, reason) in cases) {
+            val api = MockApi(this).status(401, "Unauthorized", API_SERVER_401)
+            val source = object : CredentialSource {
+                override suspend fun credentials(): Credentials = Credentials.Bearer(Secret("token-1"))
+
+                override suspend fun onUnauthorized(rejected: Credentials): Credentials = answer
+            }
+            val error =
+                assertFailsWith<KubeException.Unauthenticated> { api.client(credentials = source).writer(Recording(true)).delete(web) }
+            assertEquals(reason, error.reason)
+            assertFalse(error.credentialsRenewed)
+            assertEquals(401, assertIs<KubeException.Api>(error.cause).code)
+            assertEquals(1, api.seen.size)
+        }
+    }
+
+    @Test
+    fun noErrorAnswerOfAnyWriteIsSentAgain() = runTest {
+        val answers = listOf(
+            Triple(401, "Unauthorized", WEBHOOK_401),
+            Triple(401, "Unauthorized", API_SERVER_401),
+            Triple(429, "TooManyRequests", """admission webhook \"rate.example.com\" denied the request: busy"""),
+            Triple(429, "TooManyRequests", "too many requests"),
+            Triple(500, "InternalError", "etcdserver: request timed out"),
+            Triple(503, "ServiceUnavailable", "unavailable"),
+            Triple(504, "Timeout", "timed out"),
+        )
+        val dryRun = WriteOptions(dryRun = true)
+        val writes: List<suspend (KubeWriter) -> Unit> = listOf(
+            { it.create(deployments.inNamespace("shop"), KubeObject.parse(DEPLOYMENT)) },
+            { it.create(deployments.inNamespace("shop"), KubeObject.parse(DEPLOYMENT), CreateOptions(dryRun)) },
+            { it.update(web, KubeObject.parse(DEPLOYMENT)) },
+            { it.patch(web, Patch.Merge("{}")) },
+            { it.patch(web, Patch.Apply.of(KubeObject.parse(DEPLOYMENT), "pock8s")) },
+            { it.delete(web) },
+            { it.delete(web, DeleteOptions(dryRun = true)) },
+            { it.deleteCollection(deployments.inNamespace("shop")) },
+        )
+        for ((code, reason, message) in answers) {
+            for ((index, write) in writes.withIndex()) {
+                val api = MockApi(this).status(code, reason, message, "Retry-After" to "1").json(DEPLOYMENT)
+                val source = Refreshing()
+                val check = Recording(true)
+                assertFailsWith<KubeException>("$code $message, write $index") { write(api.client(credentials = source).writer(check)) }
+                assertEquals(1, api.seen.size, "$code $message, write $index: sent once")
+                assertEquals(1, check.seen.size, "$code $message, write $index: asked once")
+            }
+        }
     }
 
     @Test
@@ -356,9 +465,9 @@ class KtorWriteCheckTest {
 
     @Test
     fun withoutACheckEveryAttemptIsAllowed() = runTest {
-        val api = MockApi(this).status(429, "TooManyRequests", "later", "Retry-After" to "1").json(DEPLOYMENT)
+        val api = MockApi(this).json(DEPLOYMENT)
         api.client().writer().delete(web)
-        assertEquals(2, api.seen.size)
+        assertEquals(1, api.seen.size)
     }
 
     @Test

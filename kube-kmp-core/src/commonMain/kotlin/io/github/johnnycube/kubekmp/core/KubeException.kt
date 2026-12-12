@@ -68,8 +68,25 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
         /** Seconds to wait before a retry: the `Retry-After` header, else `details.retryAfterSeconds`. */
         public val retryAfterSeconds: Long? = retryAfterHeaderSeconds?.takeIf { it > 0 } ?: status.details?.retryAfterSeconds
 
-        /** 401. The client already called `CredentialSource.onUnauthorized` and retried once. */
+        /**
+         * 401. For a read the client already called `CredentialSource.onUnauthorized` and retried once. A write is never
+         * sent again after an answer; see [isCredentialRejection] for who refused it.
+         */
         public val isUnauthorized: Boolean get() = code == 401
+
+        /**
+         * True for the API server's own refusal of the request's credentials: a 401 whose `Status` is the one the
+         * authentication of a Kubernetes API server sends, reason `Unauthorized` and message `Unauthorized` (an
+         * unknown, expired or revoked token, a certificate it does not accept).
+         *
+         * False for every other 401, so for every answer a renewal of the credentials cannot fix: an admission webhook
+         * may refuse a write with any code from 400 up, 401 included, and the API server keeps the code and starts the
+         * message with `admission webhook "<name>" denied the request`; a proxy in front of the server may answer 401
+         * without a `Status`. After a write's 401 the client asks the credential source for renewed credentials only
+         * when this is true, so a webhook cannot make the source discard a valid token.
+         */
+        public val isCredentialRejection: Boolean
+            get() = code == 401 && status.reason == StatusReasons.UNAUTHORIZED && status.message == StatusReasons.UNAUTHORIZED
 
         /** 403: RBAC denies the call. */
         public val isForbidden: Boolean get() = code == 403
@@ -222,6 +239,10 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
     /**
      * No usable credentials. [reason] tells the UI what to offer: a login, unlocking the vault, or fixing the
      * credential. Never carries the credential itself.
+     *
+     * After a 401 its cause is the server's answer, a [KubeException.Api] with the `Status`: for a read the answer to its
+     * last attempt, for a write the answer to its only attempt. [KubeException.Api.isCredentialRejection] tells the API
+     * server's own refusal of the credentials from any other 401, an admission webhook's for one.
      */
     public class Unauthenticated(
         /** Why the call could not be authenticated. */
@@ -229,7 +250,36 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
         /** Explanation from the credential source, shown to the user. Must not contain secrets. */
         public val detail: String? = null,
         cause: Throwable? = null,
-    ) : KubeException("Unauthenticated (${reason.name.lowercase()})${detail?.let { ": ${sanitizeMessage(it)}" } ?: ""}", cause)
+    ) : KubeException("Unauthenticated (${reason.name.lowercase()})${detail?.let { ": ${sanitizeMessage(it)}" } ?: ""}", cause) {
+        /**
+         * The failure of a call after whose 401 the credential source renewed the credentials, see
+         * [credentialsRenewed].
+         */
+        public constructor(
+            reason: UnauthenticatedReason,
+            detail: String?,
+            cause: Throwable?,
+            credentialsRenewed: Boolean,
+        ) : this(reason, detail, cause) {
+            renewed = credentialsRenewed
+        }
+
+        private var renewed = false
+
+        /**
+         * True when the server refused this call's credentials with a 401 of its own
+         * ([KubeException.Api.isCredentialRejection]), the credential source then handed out other credentials, and
+         * the call did not send them: a write is never sent again after an answer, so the renewed credentials go out
+         * with the next request, not with this one. The write was not applied; whether to send it again is the
+         * caller's decision, with the user's confirmation.
+         *
+         * False when the source had nothing better (a static token, a client certificate, an OIDC token younger than
+         * 30 seconds), when it needs a login or is unavailable ([reason] says so), for a 401 that was not the API
+         * server's refusal of the credentials (an admission webhook's: the source is not asked then), and always for a
+         * read, which sends renewed credentials itself and fails only when they were refused too.
+         */
+        public val credentialsRenewed: Boolean get() = renewed
+    }
 
     /** The request did not get a usable HTTP answer. [failure] says why. */
     public class Transport(
@@ -247,15 +297,14 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
 
     /**
      * A write was not sent: the caller's last-moment check (`SendCheck` of kube-kmp-writes) refused the attempt, or
-     * threw, right before it would have left. Nothing of that attempt left the device. An earlier attempt of the same
-     * call may have reached the server, but only one that failed to connect or that the server refused with a 401 or
-     * a 429, each before the server applied anything: a write is tried again only after such an attempt. So the call
-     * as a whole changed nothing, and the outcome is certain: no read is needed to learn it.
+     * threw, right before it would have left. Nothing of that attempt left the device, and no earlier attempt of the
+     * same call reached the server: a write is tried again only after an attempt whose connect failed, never after an
+     * answer. So the call as a whole changed nothing, and the outcome is certain: no read is needed to learn it.
      *
-     * Strict and final: the check is asked before every attempt, also after the client waited on a `Retry-After`, on
-     * a credential refresh after a 401 or on a slow credential source, and a refusal at any of those moments ends the
-     * call here. The client never sends that attempt anyway, never tries again, and never treats a refusal as a
-     * credential problem: no `onUnauthorized`, no refresh, no login. Whether to ask the user again is the caller's
+     * Strict and final: the check is asked before every attempt, also after the client's backoff after a failed
+     * connect or a slow credential source, and a refusal at any of those moments ends the call here. The client never
+     * sends that attempt anyway, never tries again, and never treats a refusal as a credential problem: no
+     * `onUnauthorized`, no refresh, no login. Whether to ask the user again is the caller's
      * decision, with a new check.
      *
      * The message names the reason and the attempt, never the request: its body or query may carry Secret data.
@@ -264,8 +313,8 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
         /** Why the attempt was not sent. */
         public val reason: NotSentReason,
         /**
-         * The attempt that was stopped, from 1. Above 1 the client had waited between attempts (a `Retry-After`, a
-         * credential refresh after a 401) and the check refused after that wait.
+         * The attempt that was stopped, from 1. Above 1 the attempts before failed to connect, the client waited its
+         * backoff, and the check refused after that wait; their failures are the suppressed exceptions of this one.
          */
         public val attempt: Int,
         /** What the check threw, for [NotSentReason.CHECK_FAILED]. Never a [CancellationException]. */
@@ -294,7 +343,11 @@ public enum class UnauthenticatedReason {
     /** The credential exists but cannot be read now, for example a locked vault. */
     CREDENTIALS_UNAVAILABLE,
 
-    /** The server answered 401, the client called `onUnauthorized` once and the retry failed or was not possible. */
+    /**
+     * The server answered 401. For a read the client called `onUnauthorized` once and the retry failed or was not
+     * possible. A write is never sent again: the client called `onUnauthorized` only when the 401 was the API server's
+     * refusal of the credentials, and `KubeException.Unauthenticated.credentialsRenewed` says whether that renewed them.
+     */
     REJECTED,
 }
 

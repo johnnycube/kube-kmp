@@ -119,11 +119,19 @@ public sealed interface RetryDecision {
 /**
  * Automatic retries of single requests. Watches are never retried here; the informer owns that.
  *
- * Rules, all applied by [decide]:
+ * Writes. The client never sends a write (a request of a `KubeWriter`, dry runs included) again after the server
+ * answered it, whatever the answer, nor after a failure it cannot prove came before the request left: it asks this
+ * policy about a write only after an attempt whose engine failure proves nothing was sent (`EngineErrors.neverSent`:
+ * the connect failed), and then only for the number of attempts and the wait. A 429 or a 401 of a write is its
+ * failure: an admission webhook may refuse with either, and runs again on a resend.
+ *
+ * Rules, all applied by [decide], for the reads (GET, and the POST of a self-subject review) and the writes the client
+ * asks about:
  * - At most [maxAttempts] attempts in total.
  * - A connection that was never established ([TransportFailure.Unreachable], connect timeout) is retried for
  *   every method, because nothing reached the server.
- * - 429 is retried for every method: priority and fairness rejects before executing.
+ * - 429 is retried for every method the client asks about: priority and fairness rejects before executing. The client
+ *   never asks about a write's 429.
  * - Lost connections, read and request timeouts, 5xx and server timeouts are retried for idempotent methods
  *   only.
  * - The server's `Retry-After` is honoured as a lower bound; if it exceeds [maxRetryAfter], the client gives up.

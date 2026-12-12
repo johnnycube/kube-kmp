@@ -103,9 +103,22 @@ class KtorWarningsTest {
             .answer(status(429, "TooManyRequests"), 429, """299 - "throttled"""", extra = "Retry-After" to "1")
             .answer(CONFIG_MAP, 200, """299 - "accepted"""")
         val client = api.client()
-        val collected = collectWarnings { client.writer().patch(settings, Patch.Merge("""{"data":{"a":"2"}}""")) }
+        val collected = collectWarnings { client.get(settings) }
         assertEquals(2, api.seen.size)
         assertEquals(listOf("throttled", "accepted"), texts(collected.warnings))
+    }
+
+    @Test
+    fun aWritesThrottledAnswerReportsItsWarningsAndIsNotSentAgain() = runTest {
+        val api = MockApi(this)
+            .answer(status(429, "TooManyRequests"), 429, """299 - "throttled"""", extra = "Retry-After" to "1")
+        val client = api.client()
+        val collected = collectWarnings {
+            assertFailsWith<KubeException.Api> { client.writer().patch(settings, Patch.Merge("""{"data":{"a":"2"}}""")) }
+        }
+        assertEquals(1, api.seen.size)
+        assertEquals(listOf("throttled"), texts(collected.warnings))
+        assertEquals(listOf("throttled"), texts(collected.value.warnings))
     }
 
     @Test

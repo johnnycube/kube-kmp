@@ -490,7 +490,8 @@ TransportLimits.maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES
 #### How port-forward reuses this
 
 `KtorKubeClient` opens every WebSocket through one private path (`webSocket(spec, subprotocols, session)`): the
-token through `CredentialExecutor` with the 401 retry, the TLS engine of the connection, the origin and redirect
+token through `CredentialExecutor.executeOnce` (an upgrade is sent once: after a 401 the source may renew the token
+for the next request, but the exec never starts twice), the TLS engine of the connection, the origin and redirect
 checks, the mapping of a refused upgrade to `KubeException`, and the pings. It hands the session a `FrameSocket`
 (`@InternalKubeKmpApi` in `kube-kmp-stream`): binary frames in and out, a normal close as null, failures as
 `KubeException`. Only a close with code 1000 is the end of the stream; any other code (1001 going away, 1011, 1006
@@ -651,7 +652,8 @@ suspend fun clientFor(cluster: StoredCluster): KubeClient {
 ```
 
 (a) Token (service account, bootstrap token): `StaticTokenCredentialSource(Secret(token))`. A 401 is final: the
-source returns the rejected credentials, so the client throws `Unauthenticated(REJECTED)` without a retry.
+source returns the rejected credentials, so the client throws `Unauthenticated(REJECTED)` without a retry
+(`credentialsRenewed` false).
 
 (b) Client certificate: `NoCredentialSource` plus `TlsConfig(clientIdentity = identity)`. On Android and the JVM
 the identity implements `JvmClientIdentity`; over the Android Keystore that is a key manager whose
@@ -675,8 +677,13 @@ cluster.
 
 (c) OIDC: the consumer's `CredentialSource` over its `OidcSessionManager`, written as described in "Mapping the
 OIDC session onto CredentialSource". The client calls `credentials()` before every request and
-`onUnauthorized(rejected)` at most once per request after a 401, then retries once. Check the
-`ServerBinding` when the cluster is opened; the mapping per request is only the safety net.
+`onUnauthorized(rejected)` at most once per request after a 401. A read is then sent once more with the renewed
+credentials. A write, an exec or a port-forward is not: it fails with `Unauthenticated(REJECTED)`, its
+`credentialsRenewed` says whether the source handed out other credentials, and the next request carries them; ask the
+user again before sending the write anew. For a write, `onUnauthorized` is called only when the 401 is the API
+server's own refusal of the credentials (`KubeException.Api.isCredentialRejection`), never for an admission webhook's
+401, which says nothing about the token. Check the `ServerBinding` when the cluster is opened; the mapping per request
+is only the safety net.
 
 ```kotlin
 // OidcCredentialSource (kube-kmp-auth-ktor): the adapter described in that section.
@@ -699,15 +706,23 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
 ### What the client guarantees on top of the `KubeClient` contract
 
 - Every call: `KubeRequests` builds the request, the URL is `endpoint.url(pathAndQuery)`, `CredentialExecutor` adds
-  the token inside the attempt only, and `RetryPolicy` retries around it. A watch or a log is retried only when its
-  connection broke before any answer arrived, never after its answer started. Retry delays run on the caller's
-  coroutine clock.
-- Writes are sent at most once per attempt. The engines never send a request a second time on their own (see "TLS
-  per engine"), and `RetryPolicy` starts a new attempt of a POST, PUT, PATCH or DELETE only after a failure to
-  connect or a 429, which the server answers before it applies anything; a 401 is retried once by
-  `CredentialExecutor`. When the connection breaks after a write was sent, the call fails with
-  `Transport(ConnectionLost)` and the write is not sent again: the server may have applied it. Read the object
-  before repeating the write; a create with `generateName` in particular would make a second object.
+  the token inside the attempt only, and for a read `RetryPolicy` retries around it. A watch or a log is retried only
+  when its connection broke before any answer arrived, never after its answer started. Retry delays run on the
+  caller's coroutine clock.
+- A write is sent once: the client never sends it again after the server answered it, whatever the answer, and never
+  after a failure that may have come after the request left. Admission (and every webhook in it) runs before a write
+  is applied, and a webhook may deny with any code, a 401 or a 429 included; a proxy or an aggregated API server may
+  have acted before it answered. So a write's 401 is `Unauthenticated(REJECTED)` with the server's `Api` failure as
+  cause (see (c) above), and its 429, 5xx or `Timeout(READ)` is the call's failure; the engines never send a request a
+  second time on their own (see "TLS per engine"). Only an attempt whose connect failed is tried again, as
+  `RetryPolicy` says, because nothing of it left: `Transport(Unreachable)` from an unknown host, a refused connection
+  or no route, and `Timeout(CONNECT)` from Ktor's connect timeout (`EngineErrors.neverSent`; on iOS only "cannot find
+  host", "cannot connect to host" and "DNS lookup failed"). The check of that next attempt sees why
+  (`OutgoingWrite.earlierFailures`). Dry runs are writes here too: they run admission. When the connection breaks
+  after a write was sent, the call fails with `Transport(ConnectionLost)` and the write is not sent again: the server
+  may have applied it. Read the object before repeating the write; a create with `generateName` in particular would
+  make a second object. An app that relied on the retry of a write's 429 or 401 (before 0.4.1) must ask the user
+  again.
 - Reads on a pooled connection that the server closed (a keep-alive connection that timed out on the server, a NAT
   that forgot it) fail with `ConnectionLost` on the first attempt and are sent again by `RetryPolicy`, as GET.
 - Errors: 3xx is `Transport(RedirectRefused)` and nothing is followed; any other non-2xx is
@@ -744,7 +759,7 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
 | `InsecureAcknowledged` | Trust-all manager and verifier, the only such path | Server trust accepted without evaluation |
 | Client certificate | `JvmClientIdentity.keyManager()` | `DarwinClientIdentity.identity` in the client certificate challenge |
 | Redirects | `followRedirects` and `followSslRedirects` off | Ktor's session delegate refuses them |
-| Resending | `retryOnConnectionFailure` off, for requests and WebSockets: OkHttp never sends a request again on its own. Ktor's OkHttp engine turns it on over a preconfigured client, so the factory turns it off in the engine's `config` too | Not controlled and not verified: whether NSURLSession sends a write again on a reused connection that broke is open |
+| Resending | `retryOnConnectionFailure` off, for requests and WebSockets, and every request body one-shot (the gate's interceptor marks it so): OkHttp follows a `503` with `Retry-After: 0` and a `421` on a coalesced HTTP/2 connection by sending the request again whatever `retryOnConnectionFailure` says, unless the body is one-shot. Ktor's OkHttp engine turns `retryOnConnectionFailure` on over a preconfigured client, so the factory turns it off in the engine's `config` too. Left: the GET of a WebSocket upgrade has no body, so OkHttp would send an upgrade again after a `503` with `Retry-After: 0` (no exec starts on a 503; the API server sends `Retry-After` only with a positive value) | Not controlled and not verified: whether NSURLSession sends a write again on a reused connection that broke is open |
 
 Each OkHttp engine has its own connection pool and a dispatcher allowing 256 concurrent calls per host, because
 every watch holds a call. `EnginePool.evict(spec)` after the user confirmed a new CA drops the old engine and its
@@ -764,10 +779,18 @@ connection per request and never sends one again after it was written; only the 
 - `kube-kmp-client` `jvmTest`: `NoResendTest`, create, update, patch and delete over HTTP/1.1 and HTTP/2 (OkHttp)
   and over plain http (CIO), where the server reads the write and then closes the connection or resets the stream:
   the server sees each write once and the call fails with `ConnectionLost`; a GET and a watch on a pooled connection
-  that the server closed or reset are sent again by `RetryPolicy`, a watch whose answer started is not.
+  that the server closed or reset are sent again by `RetryPolicy`, a watch whose answer started is not; a write
+  answered with a `503` and `Retry-After: 0` is sent once (OkHttp would follow it); a write to a port nobody listens on
+  is tried again with the refusals in `OutgoingWrite.earlierFailures`. `WriteSentOnceTest`: which engine failures let
+  a write be tried again (a failed connect) and which end it.
+- `kube-kmp-client` `commonTest`: `KtorWriteCheckTest`, every write (dry runs included) answered with a webhook's or
+  the API server's 401, a 429, a 500, a 503 or a 504 is sent once and its check asked once; the API server's 401
+  renews an OIDC-like source for the next request, a webhook's leaves it alone, a static token and a client
+  certificate fail as before. `CredentialExecutorTest` (transport) holds `executeOnce` to the same.
 - `kube-kmp-client` `jvmTest`: `OkHttpTlsTest` against MockWebServer with `HeldCertificate`; `KtorExecTest`, exec
   through the OkHttp and CIO engines against MockWebServer's WebSocket server (handshake, frames, refused upgrades,
-  the 401 retry, a lost connection, a silent peer and the ping).
+  an upgrade sent once after the API server's or a webhook's 401 and a webhook's 429, a lost connection, a silent peer
+  and the ping).
 - `kube-kmp-stream` `commonTest`: `ExecSessionTest` and `ExecFailureReasonTest`, the session against a scripted
   `FrameSocket`.
 - `kube-kmp-client` `commonTest`: `KtorWritesTest` for apply, dry run, delete options and write errors on the wire;
@@ -860,6 +883,10 @@ Rules for the adapter:
   consent screen there. The per-request mapping of `ConsentRequired` and `Refused` is only a safety net, so a
   token never goes out without a binding.
 - `CredentialExecutor` already refuses any `Bearer` to an `http` endpoint, which matches `RefusalReason.NOT_HTTPS`.
+- For a write, an exec or a port-forward the client calls `onUnauthorized` only after the API server's own refusal of
+  the credentials (`isCredentialRejection`: code 401, reason and message `Unauthorized`), never after an admission
+  webhook's 401, so a webhook cannot make the session drop a valid token. The renewed token goes out with the next
+  request; the write itself is not sent again.
 
 Known gap: `Credentials.LoginRequired.reason` and `KubeException.Unauthenticated.detail` are user text, not a
 typed reason.
@@ -883,14 +910,18 @@ describes what was built.
 2. **Request flow per call.**
    - Build the request with `KubeRequests.*(…, config.defaultFieldManager)`.
    - The URL is `endpoint.url(spec.pathAndQuery)`. Never resolve a path against the endpoint.
-   - Wrap the HTTP call in `CredentialExecutor.execute`:
+   - Wrap the HTTP call of a read in `CredentialExecutor.execute`, of a write or an upgrade in
+     `CredentialExecutor.executeOnce` (amended in 0.4.1: never sent again after an answer):
      - a 401 returns `AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(401, body))`;
      - write `Authorization: Bearer ${token.reveal()}` only inside the attempt.
    - Wrap that in a retry loop driven by `RetryPolicy.decide`:
      - transient failures are retried for GET and HEAD only;
+     - a write is retried only after a failure `EngineErrors.neverSent` proves came before anything left (amended in
+       0.4.1: no retry of a write's 429);
      - when `spec.streaming` is set, only a `ConnectionLost` before any answer is retried (amended with the
        transport resend fix: OkHttp used to cover a stale pooled connection itself).
-   - The engines must not resend a request on their own: OkHttp's `retryOnConnectionFailure` off.
+   - The engines must not resend a request on their own: OkHttp's `retryOnConnectionFailure` off, and request bodies
+     one-shot so that OkHttp does not follow a `503` with `Retry-After: 0` (amended in 0.4.1).
 3. **Errors.**
    - Any non-2xx answer → `KubeException.Api.fromResponse(status.value, bodyTextBoundedBy(maxBodyBytes), headers["Retry-After"])`.
    - Any 3xx → `Transport(RedirectRefused)`. Set `followRedirects = false`.
@@ -965,7 +996,8 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
 ```
 
 - The writer is a view of the client, not a client of its own: the same server, TLS settings, engine and connection
-  pool, credential source with its refresh and its one retry after a 401, retry policy, timeouts and limits.
+  pool, credential source with its refresh, retry policy, timeouts and limits. A write is sent once (see "What the
+  client guarantees"): no retry after a 401 or a 429.
   `writer` takes nothing but the check. Closing the client ends its writers.
 - kube-kmp-client depends on kube-kmp-writes with `implementation`: in a JVM or Android compilation a module that
   does not declare kube-kmp-writes itself cannot name `KubeWriter` and so cannot write. That fence is the JVM
@@ -978,12 +1010,13 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   build its writer, so a new file of the client that writes does not compile without an opt-in of its own, and
   `ClientWritesApiTest` refuses that opt-in.
 - The check (`SendCheck.allows(OutgoingWrite)`) is asked once per attempt: after its credentials were resolved and
-  after every wait of the client (a `Retry-After`, the refresh after a 401, a slow credential source), right before
+  after every wait of the client (the backoff after a failed connect, a slow credential source), right before
   the request is handed to the engine, and before every WebSocket upgrade of an exec or port-forward, so before each
   connection of `forwardLocalPort`. `OutgoingWrite` is exactly what is about to leave: kind, method, server, the
   configured TLS server name, group, version, resource, subresource, namespace, name, the query as sent, the content
-  type and the body's bytes, which are the bytes sent, the attempt (the retry after a 401 counts), and the TLS trust
-  (`trust`, a `ConnectionTrust`, below).
+  type and the body's bytes, which are the bytes sent, the attempt, the failures of the attempts before
+  (`earlierFailures`, each a failed connect: the only reason a write is tried again), and the TLS trust (`trust`, a
+  `ConnectionTrust`, below).
 - `OutgoingWrite.trust` describes the TLS trust the attempt goes out with, from the TLS setup the client's engine was
   built with, never from the caller: each engine factory of kube-kmp records what its engine verifies, and the client
   reads it from the engine, not from the `connection` it was given with it, so a `KtorKubeClient(connection, engine)`
@@ -1057,8 +1090,8 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   Ktor keeps `config { }` in an internal field, so no check could see every change. Never reconfigure an engine of
   kube-kmp's factories; build another one.
 - False, or a check that throws an `Exception`, ends the call with `KubeException.NotSent` (`REFUSED`, `CHECK_FAILED`, the attempt):
-  nothing of that attempt was sent, it is not tried again, and the failures of the attempts before (a 429, a 401, a
-  failed connect, none of which applied anything) are its suppressed exceptions. A cancellation thrown by the check
+  nothing of that attempt was sent, it is not tried again, and the failures of the attempts before (each a failed
+  connect, so nothing reached the server) are its suppressed exceptions. A cancellation thrown by the check
   stays a cancellation, and an `Error` propagates unchanged; nothing is sent in either case. Reads never ask it. Without a check, `SendCheck.Always` allows every attempt.
 - A client of its own (a fake, a decorator) writes only as a `KubeWriterProvider` (`@InternalKubeKmpApi`); for any
   other `writer` throws `IllegalArgumentException`. `FakeKubeClient` is one: its writer asks the check once per

@@ -67,8 +67,13 @@ class FakeWarningsTest {
         val (fake, base) = seeded()
         fake.warnings(Verb.UPDATE, listOf("w"))
         fake.throttleNext(Verb.UPDATE)
+        // A write is sent once: the 429 is its failure, with the warnings of that answer.
+        val failed = collectWarnings { assertFailsWith<KubeException.Api> { fake.writer().update(settings, edited(base, "2")) } }
+        assertEquals(429, failed.value.code)
+        assertEquals(listOf("w"), failed.value.warnings.map { it.text })
+        assertEquals(listOf("w"), failed.warnings.map { it.text })
         val collected = collectWarnings { fake.writer().update(settings, edited(base, "2")) }
-        assertEquals(listOf("w", "w"), collected.warnings.map { it.text })
+        assertEquals(listOf("w"), collected.warnings.map { it.text })
     }
 
     @Test

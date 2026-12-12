@@ -231,6 +231,7 @@ final class io.github.johnnycube.kubekmp.transport/CredentialExecutor { // io.gi
     constructor <init>(io.github.johnnycube.kubekmp.transport/ServerEndpoint, io.github.johnnycube.kubekmp.transport/CredentialSource) // io.github.johnnycube.kubekmp.transport/CredentialExecutor.<init>|<init>(io.github.johnnycube.kubekmp.transport.ServerEndpoint;io.github.johnnycube.kubekmp.transport.CredentialSource){}[0]
 
     final suspend fun <#A1: kotlin/Any?> execute(kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.transport/Credentials, io.github.johnnycube.kubekmp.transport/AttemptOutcome<#A1>>): #A1 // io.github.johnnycube.kubekmp.transport/CredentialExecutor.execute|execute(kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.transport.Credentials,io.github.johnnycube.kubekmp.transport.AttemptOutcome<0:0>>){0§<kotlin.Any?>}[0]
+    final suspend fun <#A1: kotlin/Any?> executeOnce(kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.transport/Credentials, io.github.johnnycube.kubekmp.transport/AttemptOutcome<#A1>>): #A1 // io.github.johnnycube.kubekmp.transport/CredentialExecutor.executeOnce|executeOnce(kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.transport.Credentials,io.github.johnnycube.kubekmp.transport.AttemptOutcome<0:0>>){0§<kotlin.Any?>}[0]
 }
 
 final class io.github.johnnycube.kubekmp.transport/DarwinEngineFactory : io.github.johnnycube.kubekmp.transport/EngineFactory<io.ktor.client.engine/HttpClientEngine> { // io.github.johnnycube.kubekmp.transport/DarwinEngineFactory|null[0]

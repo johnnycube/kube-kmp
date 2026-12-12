@@ -60,6 +60,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -118,9 +119,24 @@ private class ExecServer : WebSocketListener() {
     }
 }
 
+/** The API server's refusal of a token it does not accept. */
+private const val API_SERVER_401 =
+    """{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure","message":"Unauthorized","reason":"Unauthorized","code":401}"""
+
+/** An admission webhook's refusal of the exec with 401, as the API server passes it on. */
+private const val WEBHOOK_401 =
+    """{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure",""" +
+        """"message":"admission webhook \"exec.example.com\" denied the request: no shell here","reason":"Unauthorized","code":401}"""
+
+/** An admission webhook's refusal of the exec with 429. */
+private const val WEBHOOK_429 =
+    """{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure",""" +
+        """"message":"admission webhook \"exec.example.com\" denied the request: busy","code":429}"""
+
 /**
  * The exec session of [KtorKubeClient] against a local WebSocket server: the handshake (path, subprotocols, the
- * token), the frames both ways, the refusals of the upgrade with their typed reasons, a 401 retried once, the CIO
+ * token), the frames both ways, the refusals of the upgrade with their typed reasons, an upgrade sent once after a 401
+ * or a 429, the CIO
  * engine of plain http clusters, and a connection that stops answering pings.
  */
 class KtorExecTest {
@@ -435,36 +451,82 @@ class KtorExecTest {
     }
 
     @Test
-    fun a401IsRetriedOnceWithNewCredentials() = execTest {
+    fun anUpgradeIsSentOnceAfterA401AndTheNextOneCarriesTheRenewedCredentials() = execTest {
         val server = tlsServer()
         val exec = ExecServer()
-        server.enqueue(refusal(401, """{"kind":"Status","status":"Failure","reason":"Unauthorized","code":401}"""))
+        // The API server's own refusal of the token: the source renews it, for the next request, not for this one.
+        server.enqueue(refusal(401, API_SERVER_401))
         server.enqueue(upgrade(exec))
         val rotating = object : CredentialSource {
             var token = "old"
+            var renewals = 0
 
             override suspend fun credentials(): Credentials = Credentials.Bearer(Secret(token))
 
             override suspend fun onUnauthorized(rejected: Credentials): Credentials {
+                renewals++
                 token = "new"
                 return credentials()
             }
         }
-        val exit = client(server, rotating).writer().exec(web, ExecOptions(listOf("ls"))) { session ->
-            exec.exit(0)
-            session.awaitExit()
-        }
-        assertEquals(0, exit.code)
-        assertEquals("Bearer old", server.takeRequest().headers["Authorization"])
-        assertEquals("Bearer new", server.takeRequest().headers["Authorization"])
-
-        server.enqueue(refusal(401, """{"kind":"Status","status":"Failure","reason":"Unauthorized","code":401}"""))
+        val client = client(server, rotating)
+        var started = 0
         val rejected = assertFailsWith<KubeException.Unauthenticated> {
-            client(server, StaticTokenCredentialSource(Secret("static"))).writer().exec(web, ExecOptions(listOf("ls"))) {
+            client.writer().exec(web, ExecOptions(listOf("ls"))) {
+                started++
                 error("no session")
             }
         }
         assertEquals(UnauthenticatedReason.REJECTED, rejected.reason)
+        assertTrue(rejected.credentialsRenewed)
+        assertTrue(assertIs<KubeException.Api>(rejected.cause).isCredentialRejection)
+        assertEquals(0, started, "no session, so no command")
+        assertEquals(1, server.requestCount, "the upgrade was sent once")
+        assertEquals("Bearer old", server.takeRequest().headers["Authorization"])
+
+        // The caller asks again: a new exec, with the renewed token.
+        val exit = client.writer().exec(web, ExecOptions(listOf("ls"))) { session ->
+            exec.exit(0)
+            session.awaitExit()
+        }
+        assertEquals(0, exit.code)
+        assertEquals("Bearer new", server.takeRequest().headers["Authorization"])
+        assertEquals(1, rotating.renewals)
+
+        server.enqueue(refusal(401, API_SERVER_401))
+        val static = assertFailsWith<KubeException.Unauthenticated> {
+            client(server, StaticTokenCredentialSource(Secret("static"))).writer().exec(web, ExecOptions(listOf("ls"))) {
+                error("no session")
+            }
+        }
+        assertEquals(UnauthenticatedReason.REJECTED, static.reason)
+        assertFalse(static.credentialsRenewed)
+    }
+
+    @Test
+    fun aWebhooksRefusalOfAnExecIsSentOnceAndLeavesTheCredentialsAlone() = execTest {
+        for ((code, body) in listOf(401 to WEBHOOK_401, 429 to WEBHOOK_429)) {
+            val server = tlsServer()
+            server.enqueue(refusal(code, body))
+            server.enqueue(upgrade(ExecServer()))
+            var renewals = 0
+            val source = object : CredentialSource {
+                override suspend fun credentials(): Credentials = Credentials.Bearer(Secret("token"))
+
+                override suspend fun onUnauthorized(rejected: Credentials): Credentials {
+                    renewals++
+                    return Credentials.Bearer(Secret("other"))
+                }
+            }
+            val error = assertFailsWith<KubeException>("$code") {
+                client(server, source).writer().exec(web, ExecOptions(listOf("ls"))) { error("no session") }
+            }
+            val answer = (error as? KubeException.Unauthenticated)?.cause ?: error
+            assertEquals(code, assertIs<KubeException.Api>(answer, "$code").code)
+            assertTrue(assertIs<KubeException.Api>(answer).status.message.orEmpty().startsWith("admission webhook"))
+            assertEquals(0, renewals, "$code")
+            assertEquals(1, server.requestCount, "$code: the upgrade was sent once")
+        }
     }
 
     @Test

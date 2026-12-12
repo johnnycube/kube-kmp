@@ -554,7 +554,7 @@ class ClientWritesApiTest {
             "KtorKubeClient.kt: val statement = http.prepareRequest {",
             "KtorKubeClient.kt: val write = WriteIntent.of(WriteKind.EXEC, pod.subresource(EXEC), check)",
             "KtorKubeClient.kt: val write = WriteIntent.of(WriteKind.PORT_FORWARD, pod.subresource(PORT_FORWARD), check)",
-            "KtorKubeClient.kt: webSocketAttempt(spec, credentials, subprotocols, gate, trace, session).also {",
+            "KtorKubeClient.kt: webSocketAttempt(spec, credentials, subprotocols, gate, trace, session)",
             "KubeClients.kt: import io.ktor.client.engine.HttpClientEngine",
             "KubeClients.kt: public val plainHttp: EnginePool<HttpClientEngine>? = null,",
             "KubeClients.kt: public val tls: EnginePool<HttpClientEngine>,",

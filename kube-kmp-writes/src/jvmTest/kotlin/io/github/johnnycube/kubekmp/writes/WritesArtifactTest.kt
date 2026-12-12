@@ -317,6 +317,9 @@ class WritesArtifactTest {
             "$KUBEKMP/core/CollectionRef",
             "$KUBEKMP/core/ObjectRef",
             "$KUBEKMP/core/KubeObject",
+            // What an earlier attempt of the same write failed with (OutgoingWrite.earlierFailures): a description,
+            // as the exceptions a write throws anyway; nothing in it sends or takes a credential.
+            "$KUBEKMP/core/KubeException",
             "$KUBEKMP/stream/ExecOptions",
             "$KUBEKMP/stream/ExecSession",
             "$KUBEKMP/stream/PortForwardOptions",

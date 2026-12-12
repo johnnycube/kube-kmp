@@ -40,6 +40,22 @@ public object EngineErrors {
         error !is CancellationException && io.github.johnnycube.kubekmp.transport.refusedByFence(error)
 
     /**
+     * True when [error], a failure of an engine of this platform, proves that nothing of the request left the device:
+     * the connection to the server could not be made, so the request was never written. Only then does the client send a
+     * write again. On the JVM and Android: an unknown host, a refused connection, no route, or a timeout of the TCP
+     * connect, as the outermost failure the engine reports, without a TLS failure in it (OkHttp and CIO connect before
+     * they write, and OkHttp's `retryOnConnectionFailure` is off, so no failure of an earlier, sent attempt hides
+     * under it). On iOS: `NSURLErrorCannotFindHost`, `NSURLErrorCannotConnectToHost` and `NSURLErrorDNSLookupFailed`,
+     * which NSURLSession reports only for a connection it could not make; not `NSURLErrorNotConnectedToInternet`, which
+     * it may report for a request under way when the network goes. False for everything else, a
+     * [CancellationException] included: the request may have left.
+     */
+    public fun neverSent(error: Throwable): Boolean {
+        if (error is CancellationException || refusedByFence(error)) return false
+        return platformNeverSent(related(error))
+    }
+
+    /**
      * The HTTP answer of a WebSocket upgrade that [error] reports, or null when [error] is no refused upgrade.
      * Engines that hand the client the refused answer as a response (CIO) never get here; OkHttp fails the upgrade
      * instead and drops the answer, so the engines of `OkHttpEngineFactory` keep its start in the exception, and
@@ -74,6 +90,9 @@ public object EngineErrors {
  * failure first, then its causes and suppressed exceptions.
  */
 internal expect fun platformFailure(related: List<Throwable>): TransportFailure?
+
+/** The platform part of [EngineErrors.neverSent]: [related] is the failure first, then its causes and suppressed ones. */
+internal expect fun platformNeverSent(related: List<Throwable>): Boolean
 
 /** The platform part of [EngineErrors.upgradeRefusal]. */
 internal expect fun platformUpgradeRefusal(related: List<Throwable>): UpgradeRefusal?

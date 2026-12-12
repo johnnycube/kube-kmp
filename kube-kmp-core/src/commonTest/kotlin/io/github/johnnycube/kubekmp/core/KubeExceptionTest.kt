@@ -111,6 +111,38 @@ class KubeExceptionTest {
     }
 
     @Test
+    fun theApiServersRefusalOfTheCredentialsIsToldFromAWebhooks401() {
+        val apiServer = KubeException.Api.fromResponse(
+            401,
+            """{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure","message":"Unauthorized","reason":"Unauthorized","code":401}""",
+        )
+        assertTrue(apiServer.isCredentialRejection)
+        val webhook = KubeException.Api.fromResponse(
+            401,
+            """{"kind":"Status","status":"Failure","message":"admission webhook \"a.example.com\" denied the request: Unauthorized",""" +
+                """"reason":"Unauthorized","code":401}""",
+        )
+        assertTrue(webhook.isUnauthorized)
+        assertFalse(webhook.isCredentialRejection)
+        // A 401 without a Status (a proxy in front of the server) gets the reason from its code, and no message.
+        assertFalse(KubeException.Api.fromResponse(401, "<html>401</html>").isCredentialRejection)
+        assertFalse(KubeException.Api(KubeStatus(code = 403, reason = "Unauthorized", message = "Unauthorized")).isCredentialRejection)
+    }
+
+    @Test
+    fun anUnauthenticatedFailureSaysWhetherTheCredentialsWereRenewed() {
+        val answer = KubeException.Api(KubeStatus(code = 401, reason = "Unauthorized", message = "Unauthorized"))
+        assertFalse(KubeException.Unauthenticated(UnauthenticatedReason.REJECTED, "Unauthorized", answer).credentialsRenewed)
+        val renewed = KubeException.Unauthenticated(UnauthenticatedReason.REJECTED, "Unauthorized", answer, credentialsRenewed = true)
+        assertTrue(renewed.credentialsRenewed)
+        assertEquals(answer, renewed.cause)
+        assertEquals("Unauthenticated (rejected): Unauthorized", renewed.message)
+        assertFailsWith<IllegalArgumentException> {
+            KubeException.Unauthenticated(UnauthenticatedReason.REJECTED, null, CancellationException("stop"), credentialsRenewed = true)
+        }
+    }
+
+    @Test
     fun statusReadsExpiredContinueToken() {
         val status = KubeStatus.fromJson(
             KubeJson.parseObject("""{"kind":"Status","code":410,"reason":"Expired","metadata":{"continue":"abc"}}""").element,

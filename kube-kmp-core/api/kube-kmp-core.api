@@ -501,6 +501,7 @@ public final class io/github/johnnycube/kubekmp/core/KubeException$Api : io/gith
 	public final fun isApplySchemaError ()Z
 	public final fun isBadRequest ()Z
 	public final fun isConflict ()Z
+	public final fun isCredentialRejection ()Z
 	public final fun isFieldManagerConflict ()Z
 	public final fun isForbidden ()Z
 	public final fun isGone ()Z
@@ -536,6 +537,8 @@ public final class io/github/johnnycube/kubekmp/core/KubeException$Transport : i
 public final class io/github/johnnycube/kubekmp/core/KubeException$Unauthenticated : io/github/johnnycube/kubekmp/core/KubeException {
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/UnauthenticatedReason;Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/core/UnauthenticatedReason;Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/UnauthenticatedReason;Ljava/lang/String;Ljava/lang/Throwable;Z)V
+	public final fun getCredentialsRenewed ()Z
 	public final fun getDetail ()Ljava/lang/String;
 	public final fun getReason ()Lio/github/johnnycube/kubekmp/core/UnauthenticatedReason;
 }

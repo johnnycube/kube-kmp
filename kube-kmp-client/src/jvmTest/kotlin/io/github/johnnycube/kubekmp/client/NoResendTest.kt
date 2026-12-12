@@ -20,6 +20,8 @@ import io.github.johnnycube.kubekmp.transport.Timeouts
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
 import io.github.johnnycube.kubekmp.transport.TransportConfig
+import io.github.johnnycube.kubekmp.writes.OutgoingWrite
+import io.github.johnnycube.kubekmp.writes.SendCheck
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -231,6 +233,31 @@ class NoResendTest {
 
     @Test
     fun aDeleteIsSentOnceAfterA503WithRetryAfter0() = writeIsSentOnceAfterA503RetryAfter0(Write.DELETE)
+
+    @Test
+    fun aWriteToAPortNobodyListensOnIsTriedAgainAndTheCheckIsToldWhy() = bounded {
+        // A port that was free a moment ago: the connect is refused, so nothing of the write left.
+        val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        val client = tlsClient(port)
+        val seen = CopyOnWriteArrayList<OutgoingWrite>()
+        val check = SendCheck {
+            seen += it
+            true
+        }
+        val failure = assertFailsWith<KubeException.Transport> {
+            client.writer(check).delete(pods.obj("a", "shop"))
+        }
+        assertEquals(TransportFailure.Unreachable, failure.failure)
+        // The OkHttp engine asks once more where the request leaves its queue, with the same OutgoingWrite.
+        val attempts = ArrayList<OutgoingWrite>()
+        seen.forEach { write -> if (attempts.none { it === write }) attempts += write }
+        assertEquals(listOf(1, 2, 3), attempts.map { it.attempt }, "the policy's three attempts, each asked")
+        assertEquals(listOf(0, 1, 2), attempts.map { it.earlierFailures.size })
+        assertEquals(
+            listOf(TransportFailure.Unreachable, TransportFailure.Unreachable),
+            attempts.last().earlierFailures.map { (it as KubeException.Transport).failure },
+        )
+    }
 
     @Test
     fun plainHttpWritesAreSentOnceToo() = bounded {

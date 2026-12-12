@@ -101,10 +101,14 @@ import kotlin.time.TimeSource
  * 1. The request comes from `KubeRequests`; its URL is `endpoint.url(pathAndQuery)`, appended to the base path,
  *    never resolved. A request to any other origin is refused before it is sent.
  * 2. Credentials come from the [ClusterConnection]'s source through [CredentialExecutor]: the token is written
- *    into `Authorization` only inside the attempt, never over `http`, and a 401 leads to one `onUnauthorized`
- *    call and at most one retry.
- * 3. Around that, `RetryPolicy` retries transient failures (connect failures and 429 for every method, other
- *    transient failures for idempotent methods only, `Retry-After` honoured). The engines never send a request a
+ *    into `Authorization` only inside the attempt, never over `http`. For a read a 401 leads to one `onUnauthorized`
+ *    call and at most one retry. A write or an upgrade is never sent again after an answer: its 401 ends the call
+ *    (`CredentialExecutor.executeOnce`, which asks the source for renewed credentials only when the 401 is the API
+ *    server's refusal of them, never for an admission webhook's).
+ * 3. Around that, `RetryPolicy` retries the transient failures of reads (connect failures and 429 for every method,
+ *    other transient failures for GET only, `Retry-After` honoured). A write is tried again only after an attempt
+ *    whose engine failure proves nothing left (`EngineErrors.neverSent`: the connect failed), never after an answer
+ *    (a 429, a 5xx) or a failure that may have come after the request left. The engines never send a request a
  *    second time on their own, so a write whose connection broke after it was sent fails with `ConnectionLost` and
  *    is not sent again. Watches and logs are retried only when the connection broke before any answer arrived (a
  *    pooled connection the server had closed), never after their answer started.
@@ -128,7 +132,7 @@ import kotlin.time.TimeSource
  * is asked once more there, for the same attempt.
  *
  * Exec upgrades one GET to a WebSocket through the same engine, credential executor and checks as every other call
- * (origin, redirects, a 401 retried once, the writer's check before each upgrade), and runs the session of
+ * (origin, redirects, the writer's check before the upgrade, which is sent once, a 401 included), and runs the session of
  * `ExecSessions` over it. A refused upgrade becomes the same `KubeException.Api` as a REST answer with that status;
  * 403 with an empty body is the server refusing every offered subprotocol and becomes `TransportFailure.Protocol`.
  *
@@ -400,6 +404,7 @@ public class KtorKubeClient(
             contentType = spec.contentType.takeIf { body != null },
             body = body,
             attempt = attempt,
+            earlierFailures = earlier,
         )
         val allowed = try {
             write.check.allows(outgoing)
@@ -506,22 +511,36 @@ public class KtorKubeClient(
         var result: Result<R>? = null
         val progress = AttemptProgress()
         val body = spec.body?.encodeToByteArray()
-        // Every HTTP attempt counts, the one retry after a 401 included: that is the attempt the check is told.
+        // Every HTTP attempt counts, a read's retry after a 401 included: for a write that is the attempt the check is
+        // told, and the failures before it are its earlier failures.
         var sent = 0
         val earlier = ArrayList<KubeException>()
         while (result == null) {
+            progress.reset()
             try {
                 result = Result.success(
-                    executor.execute { credentials ->
-                        progress.reset()
-                        sent++
-                        val gate = write?.let { lastWord(it, askCheck(it, spec, body, sent, earlier), earlier) }
-                        attempt(spec, body, credentials, headers, allowNotModified, progress, gate, trace, handle)
-                            .also { if (it is AttemptOutcome.Unauthorized) earlier += it.error }
+                    if (write == null) {
+                        executor.execute { credentials ->
+                            progress.reset()
+                            sent++
+                            attempt(spec, body, credentials, headers, allowNotModified, progress, null, trace, handle)
+                        }
+                    } else {
+                        // A write is never sent again after an answer: a 401 ends it here (executeOnce), any other
+                        // error answer below.
+                        executor.executeOnce { credentials ->
+                            progress.reset()
+                            sent++
+                            val gate = lastWord(write, askCheck(write, spec, body, sent, earlier), earlier)
+                            attempt(spec, body, credentials, headers, allowNotModified, progress, gate, trace, handle)
+                        }
                     },
                 )
             } catch (e: KubeException) {
                 val decision = when {
+                    // Again only when the engine's failure proves the attempt never left: the connect failed.
+                    write != null ->
+                        if (progress.neverSent) transport.retry.decide(attempt, spec.method, e, random) else RetryDecision.GiveUp
                     !spec.streaming -> transport.retry.decide(attempt, spec.method, e, random)
                     // A stream is retried only when its connection broke before any answer, as on a pooled connection
                     // the server had closed: nothing reached the collector yet. Once the answer started, never. A watch
@@ -598,6 +617,7 @@ public class KtorKubeClient(
         } catch (e: Throwable) {
             // Refused where it left the engine's queue: nothing was sent, and there is no failure to report.
             gate?.failure?.let { throw it }
+            progress.neverSent = EngineErrors.neverSent(e)
             val mapped = engineFailure(e)
             if (mapped is KubeException.Transport && sentHeaders.isNotEmpty()) {
                 report(spec, null, mapped.failure, started, sentHeaders, null)
@@ -608,8 +628,8 @@ public class KtorKubeClient(
 
     /**
      * One WebSocket for [spec], offering [subprotocols], open while [session] runs: lifecycle guard, credential
-     * executor (a 401 of the upgrade is retried once), one upgrade attempt, never retried otherwise. Exec and
-     * port-forward run their sessions here, over the same [FrameSocket].
+     * executor, one upgrade attempt, never sent again: a 401 of the upgrade ends the call ([CredentialExecutor.executeOnce]),
+     * so a command never starts twice. Exec and port-forward run their sessions here, over the same [FrameSocket].
      */
     private suspend fun <R> webSocket(
         spec: RequestSpec,
@@ -617,17 +637,9 @@ public class KtorKubeClient(
         write: WriteIntent,
         session: suspend (FrameSocket) -> R,
     ): R = guarded { trace ->
-        var sent = 0
-        val earlier = ArrayList<KubeException>()
-        executor.execute { credentials ->
-            sent++
-            val gate = lastWord(write, askCheck(write, spec, null, sent, earlier), earlier)
-            webSocketAttempt(spec, credentials, subprotocols, gate, trace, session).also {
-                if (it is AttemptOutcome.Unauthorized) {
-                    earlier +=
-                        it.error
-                }
-            }
+        executor.executeOnce { credentials ->
+            val gate = lastWord(write, askCheck(write, spec, null, 1, emptyList()), emptyList())
+            webSocketAttempt(spec, credentials, subprotocols, gate, trace, session)
         }
     }
 
@@ -955,6 +967,9 @@ public class KtorKubeClient(
             private set
         var headerDeadline: Job? = null
 
+        /** Set when the attempt failed in the engine with a failure that proves nothing of it left (`EngineErrors.neverSent`). */
+        var neverSent = false
+
         fun headersArrived() {
             arrived = true
             headerDeadline?.cancel()
@@ -963,6 +978,7 @@ public class KtorKubeClient(
         fun reset() {
             arrived = false
             headerDeadline = null
+            neverSent = false
         }
     }
 

@@ -1,5 +1,8 @@
 package io.github.johnnycube.kubekmp.writes
 
+import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.TimeoutPhase
+import io.github.johnnycube.kubekmp.core.TransportFailure
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -15,6 +18,7 @@ class OutgoingWriteTest {
         query: List<Pair<String, String>> = listOf("dryRun" to "All", "fieldManager" to "pock8s"),
         group: String = "",
         attempt: Int = 1,
+        earlierFailures: List<KubeException> = emptyList(),
     ) = OutgoingWrite(
         kind = kind,
         method = "PATCH",
@@ -31,6 +35,7 @@ class OutgoingWriteTest {
         contentType = "application/merge-patch+json",
         body = body,
         attempt = attempt,
+        earlierFailures = earlierFailures,
     )
 
     @Test
@@ -68,6 +73,31 @@ class OutgoingWriteTest {
     fun attemptsCountFromOne() {
         assertFailsWith<IllegalArgumentException> { write(attempt = 0) }
         assertEquals(3, write(attempt = 3).attempt)
+    }
+
+    @Test
+    fun theEarlierFailuresAreACopyOnePerEarlierAttempt() {
+        val refused = KubeException.Transport(TransportFailure.Unreachable, "Connection refused")
+        val failures = mutableListOf<KubeException>(refused)
+        val outgoing = write(attempt = 2, earlierFailures = failures)
+        failures += KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.CONNECT))
+        assertEquals(listOf<KubeException>(refused), outgoing.earlierFailures)
+        assertFalse(outgoing.earlierFailures is MutableList<*>, "read-only, also to a cast")
+        assertEquals(emptyList(), write().earlierFailures)
+        assertFailsWith<IllegalArgumentException> { write(attempt = 1, earlierFailures = listOf(refused)) }
+        assertFailsWith<IllegalArgumentException> { write(attempt = 2, earlierFailures = listOf(refused, refused)) }
+        assertEquals(write().toString(), write(attempt = 1).toString())
+        assertFalse("refused" in write(attempt = 2, earlierFailures = listOf(refused)).toString())
+    }
+
+    @Test
+    fun theConstructorOf040StillBuildsAWriteWithoutEarlierFailures() {
+        val outgoing = OutgoingWrite(
+            WriteKind.DELETE, "DELETE", "https://api.example:6443", null, ConnectionTrust(TrustKind.SYSTEM_ROOTS),
+            "", "v1", "configmaps", null, "shop", "db", emptyList(), null, null, 2,
+        )
+        assertEquals(2, outgoing.attempt)
+        assertEquals(emptyList(), outgoing.earlierFailures)
     }
 
     @Test

@@ -4,20 +4,22 @@ package io.github.johnnycube.kubekmp.writes
  * The caller's last word on a write, asked by the client right before each attempt of it leaves.
  *
  * When it is asked, for every write of a [KubeWriter]:
- * - after the credentials of that attempt are resolved, a refresh included, and right before the engine gets the
- *   request;
- * - before every further attempt, so also after the client waited on a `Retry-After` of a 429, after the refresh
- *   that follows a 401, and after a slow credential source;
+ * - after the credentials of that attempt are resolved, and right before the engine gets the request;
+ * - before every further attempt, after the client's backoff. There is one only after an attempt that provably never
+ *   left (the connect failed); the client never sends a write again after the server answered it, whatever the
+ *   answer (a 401, a 429, any other), nor after a failure it cannot prove came before the request left.
+ *   [OutgoingWrite.earlierFailures] says what failed before;
+ * - after a slow credential source;
  * - before every WebSocket upgrade of an exec or a port-forward, and so before each connection of a local port
- *   forward.
+ *   forward. An upgrade is tried once.
  *
  * Reads never ask it.
  *
  * [allows] gets exactly what is about to leave, see [OutgoingWrite]. False ends the call with `KubeException.NotSent`
- * (`REFUSED`): nothing of that attempt is sent, no earlier attempt was applied (the client tries again only after an
- * attempt that failed to connect, or that the server refused with a 401 or a 429 before it applied anything), and the
- * client neither tries again nor turns to the credential source. A check that throws an `Exception` counts as false
- * (`CHECK_FAILED`, with what it threw as the cause); a cancellation it throws stays a cancellation, and an `Error`
+ * (`REFUSED`): nothing of that attempt is sent, no earlier attempt reached the server (the client tries again only
+ * after an attempt that failed to connect), and the client neither tries again nor turns to the credential source. A
+ * check that throws an `Exception` counts as false (`CHECK_FAILED`, with what it threw as the cause); a cancellation
+ * it throws stays a cancellation, and an `Error`
  * (an `AssertionError`, the `NotImplementedError` of `TODO()`) propagates unchanged: in both cases nothing of the
  * attempt is sent either. There is no grace: a check that turns false while the client waits stops the write, also
  * when it was true for the first attempt.
