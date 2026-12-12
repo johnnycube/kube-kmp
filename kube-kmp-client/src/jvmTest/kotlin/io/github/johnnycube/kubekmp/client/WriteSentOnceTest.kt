@@ -101,8 +101,9 @@ class WriteSentOnceTest {
             SocketTimeoutException("timeout") to TransportFailure.Timeout(TimeoutPhase.READ),
             EOFException("\\n not found: limit=0") to TransportFailure.ConnectionLost,
             IOException("unexpected end of stream") to TransportFailure.ConnectionLost,
-            // Classified as unreachable by the cause it carries, yet the outermost failure is of a connection that was made.
-            broken to TransportFailure.Unreachable,
+            // A read would call it unreachable by the cause it carries, yet the outermost failure is of a connection that
+            // was made: for a write the outcome is not known, so it is a lost connection, never "nothing was sent".
+            broken to TransportFailure.ConnectionLost,
             tls to TransportFailure.Tls,
         )
         for ((thrown, failure) in cases) {
@@ -113,6 +114,28 @@ class WriteSentOnceTest {
             assertEquals(1, api.seen.size, "$thrown: not sent again")
             assertEquals(1, check.seen.size)
         }
+    }
+
+    @Test
+    fun aWriteIsUnreachableOnlyWhenTheEngineProvesNothingLeft() = runTest {
+        // A read keeps the engine's classification; a write gets it only when proven (exec and port-forward alike).
+        val reset = { SocketException("Connection reset").apply { initCause(ConnectException("an earlier route")) } }
+        val read = MockApi(this)
+        repeat(3) { read.reply { throw reset() } }
+        assertEquals(TransportFailure.Unreachable, assertFailsWith<KubeException.Transport> { read.client().get(web) }.failure)
+        val write = MockApi(this).reply { throw reset() }
+        val lost = assertFailsWith<KubeException.Transport> { write.client().writer().delete(web) }
+        assertEquals(TransportFailure.ConnectionLost, lost.failure)
+        assertEquals(1, write.seen.size)
+        // Proven: the connect was refused.
+        val refused = MockApi(this)
+        repeat(3) { refused.reply { throw ConnectException("Connection refused") } }
+        assertEquals(
+            TransportFailure.Unreachable,
+            assertFailsWith<KubeException.Transport> {
+                refused.client().writer().delete(web)
+            }.failure,
+        )
     }
 
     @Test

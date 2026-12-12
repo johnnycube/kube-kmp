@@ -718,7 +718,10 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
   `RetryPolicy` says, because nothing of it left: `Transport(Unreachable)` from an unknown host, a refused connection
   or no route, and `Timeout(CONNECT)` from Ktor's connect timeout (`EngineErrors.neverSent`; on iOS only "cannot find
   host", "cannot connect to host" and "DNS lookup failed"). The check of that next attempt sees why
-  (`OutgoingWrite.earlierFailures`). Dry runs are writes here too: they run admission. When the connection breaks
+  (`OutgoingWrite.earlierFailures`). So for a write, an exec and a port-forward `Unreachable` and `Timeout(CONNECT)`
+  mean nothing of it left; an engine failure that a read is told is `Unreachable` (the JVM classifies by the whole
+  cause chain, so a reset connection whose cause was a refused connect is one; iOS's "not connected to the internet")
+  is `ConnectionLost` for a write when it does not prove that. Dry runs are writes here too: they run admission. When the connection breaks
   after a write was sent, the call fails with `Transport(ConnectionLost)` and the write is not sent again: the server
   may have applied it. Read the object before repeating the write; a create with `generateName` in particular would
   make a second object. An app that relied on the retry of a write's 429 or 401 (before 0.4.1) must ask the user

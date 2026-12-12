@@ -509,7 +509,7 @@ public class KtorKubeClient(
     ): R = guarded { trace ->
         var attempt = 1
         var result: Result<R>? = null
-        val progress = AttemptProgress()
+        val progress = AttemptProgress(sentOnce = write != null)
         val body = spec.body?.encodeToByteArray()
         // Every HTTP attempt counts, a read's retry after a 401 included: for a write that is the attempt the check is
         // told, and the failures before it are its earlier failures.
@@ -618,7 +618,7 @@ public class KtorKubeClient(
             // Refused where it left the engine's queue: nothing was sent, and there is no failure to report.
             gate?.failure?.let { throw it }
             progress.neverSent = EngineErrors.neverSent(e)
-            val mapped = engineFailure(e)
+            val mapped = engineFailure(e).let { if (progress.sentOnce) maybeSent(it, progress.neverSent) else it }
             if (mapped is KubeException.Transport && sentHeaders.isNotEmpty()) {
                 report(spec, null, mapped.failure, started, sentHeaders, null)
             }
@@ -708,7 +708,7 @@ public class KtorKubeClient(
                 report(spec, refusal.status, null, started, sentHeaders, null)
                 return@gated refusedUpgrade(refusal.status, refusal.body, subprotocols)
             }
-            val mapped = engineFailure(e)
+            val mapped = maybeSent(engineFailure(e), EngineErrors.neverSent(e))
             if (mapped is KubeException.Transport && sentHeaders.isNotEmpty()) {
                 report(spec, null, mapped.failure, started, sentHeaders, null)
             }
@@ -892,6 +892,22 @@ public class KtorKubeClient(
     private suspend fun errorBody(response: HttpResponse): String? =
         BoundedBody.readOrNull(response.bodyAsChannel(), limits.maxBodyBytes, response.contentLength())?.decodeToString()
 
+    /**
+     * For a write or an upgrade, whose caller reads `Unreachable` and a `Timeout` of the connect as "nothing was sent":
+     * [mapped] keeps such a failure only when the engine proved it ([neverSent]). Otherwise (a connection reset whose
+     * cause was a refused connect, an iOS "not connected to the internet" for a request under way) something of the
+     * request may have left, so it is `ConnectionLost`, the shape of an outcome that is not known.
+     */
+    private fun maybeSent(mapped: Throwable, neverSent: Boolean): Throwable {
+        if (neverSent || mapped !is KubeException.Transport) return mapped
+        val failure = mapped.failure
+        if (failure != TransportFailure.Unreachable && failure != TransportFailure.Timeout(TimeoutPhase.CONNECT)) return mapped
+        return KubeException.Transport(
+            TransportFailure.ConnectionLost,
+            "ConnectionLost (the engine reported $failure, but not before the request left)",
+        )
+    }
+
     private fun engineFailure(error: Throwable): Throwable = when {
         // The fence refused a request of this client: a fault of kube-kmp, not of the network (SendGates).
         EngineErrors.refusedByFence(error) -> KubeFenceRefusedException()
@@ -962,7 +978,10 @@ public class KtorKubeClient(
      * which the retry loop reads (a stream is retried only before it did), and stops the header deadline of a watch
      * ([untilHeaders]).
      */
-    private class AttemptProgress {
+    private class AttemptProgress(
+        /** A write: an engine failure that does not prove nothing left is reported as one that may have ([maybeSent]). */
+        val sentOnce: Boolean,
+    ) {
         var arrived = false
             private set
         var headerDeadline: Job? = null

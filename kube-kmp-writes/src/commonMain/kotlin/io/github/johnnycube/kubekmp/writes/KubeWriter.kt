@@ -49,9 +49,11 @@ import io.github.johnnycube.kubekmp.stream.PortForwardOptions
  * **Sent once.** kube-kmp never sends a write again after the server answered it, whatever the answer: a 429, a 401
  * (an admission webhook may refuse with either, and run again if the write came back), a 5xx. The call fails with that
  * answer; whether to send the write again is the caller's decision, after asking the user. A new attempt follows only
- * a failure the client can prove came before the request left (the connect failed: `TransportFailure.Unreachable` or
- * a `Timeout` of the `CONNECT` phase, on an engine that reports only such failures so), and the check is asked again
- * for it, with that failure in [OutgoingWrite.earlierFailures]. After a 401 that is the API server's refusal of the
+ * a failure the client can prove came before the request left: the connect failed. For a write, an exec and a
+ * port-forward `TransportFailure.Unreachable` and a `Timeout` of the `CONNECT` phase mean exactly that, nothing of it
+ * left; a failure the engine cannot prove so (a reset connection whose cause was an earlier refused connect, iOS's "not
+ * connected to the internet" for a request under way) is reported as `TransportFailure.ConnectionLost`. The check is
+ * asked again for the new attempt, with the failure in [OutgoingWrite.earlierFailures]. After a 401 that is the API server's refusal of the
  * credentials (`KubeException.Api.isCredentialRejection`) the client asks the credential source once for renewed
  * credentials, for the next request, and fails with `KubeException.Unauthenticated` (`credentialsRenewed` says whether
  * there are new ones); after any other 401 it does not ask the source. When the connection breaks after a write was

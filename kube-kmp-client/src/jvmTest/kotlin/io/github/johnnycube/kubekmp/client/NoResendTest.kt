@@ -7,6 +7,7 @@ import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.WatchEvent
+import io.github.johnnycube.kubekmp.stream.ExecOptions
 import io.github.johnnycube.kubekmp.transport.Backoff
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.EnginePool
@@ -257,6 +258,15 @@ class NoResendTest {
             listOf(TransportFailure.Unreachable, TransportFailure.Unreachable),
             attempts.last().earlierFailures.map { (it as KubeException.Transport).failure },
         )
+    }
+
+    @Test
+    fun anExecToAPortNobodyListensOnIsUnreachableAndTriedOnce() = bounded {
+        val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        val failure = assertFailsWith<KubeException.Transport> {
+            tlsClient(port).writer().exec(pods.obj("a", "shop"), ExecOptions(listOf("ls"))) { error("no session") }
+        }
+        assertEquals(TransportFailure.Unreachable, failure.failure, "proven: the connect was refused")
     }
 
     @Test
