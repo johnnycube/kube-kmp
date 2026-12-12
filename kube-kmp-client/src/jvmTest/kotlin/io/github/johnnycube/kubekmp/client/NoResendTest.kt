@@ -56,7 +56,8 @@ private const val ADDED_LINE =
 private const val INTERNAL_ERROR = 2
 
 /**
- * A write is sent at most once. The engines never send a request again on their own: OkHttp's
+ * A write is sent at most once. The engines never send a request again on their own (also not after a `503` with
+ * `Retry-After: 0`, which OkHttp follows whatever `retryOnConnectionFailure` says, unless the body is one-shot): OkHttp's
  * `retryOnConnectionFailure`, which Ktor's OkHttp engine turns on by default, re-sent a POST, PUT, PATCH or DELETE on
  * a new connection when the first one broke after the server had read it, so an applied create came back as 409 and
  * an applied delete as 404 (pock8s write-safety review). Each write case reads the write whole on the server, then
@@ -193,6 +194,43 @@ class NoResendTest {
 
     @Test
     fun aDeleteIsSentOnceWhenTheConnectionBreaksAfterTheServerReadIt() = writeIsSentOnceOverTls(Write.DELETE)
+
+    /**
+     * OkHttp sends a request again on its own after a `503` with `Retry-After: 0`, whatever `retryOnConnectionFailure`
+     * says, below the gate: the server would run admission (and a webhook) twice. kube-kmp's engines make every request
+     * body one-shot, so OkHttp hands the answer over instead.
+     */
+    private fun writeIsSentOnceAfterA503RetryAfter0(write: Write) = bounded {
+        for (protocols in listOf(listOf(Protocol.HTTP_1_1), listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))) {
+            val server = tlsServer(protocols)
+            val client = tlsClient(server.port)
+            val label = "$write over $protocols"
+            server.enqueue(
+                MockResponse.Builder().code(503).addHeader("Retry-After", "0")
+                    .body("""{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"ServiceUnavailable","code":503}""").build(),
+            )
+            val resend =
+                """{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"${write.resendReason}","code":${write.resendCode}}"""
+            server.enqueue(MockResponse.Builder().code(write.resendCode).body(resend).build())
+
+            val failure = assertFailsWith<KubeException.Api>(label) { client.send(write) }
+
+            assertEquals(503, failure.code, label)
+            assertEquals(1, server.requestCount, "$label: sent once")
+        }
+    }
+
+    @Test
+    fun aCreateIsSentOnceAfterA503WithRetryAfter0() = writeIsSentOnceAfterA503RetryAfter0(Write.CREATE)
+
+    @Test
+    fun anUpdateIsSentOnceAfterA503WithRetryAfter0() = writeIsSentOnceAfterA503RetryAfter0(Write.UPDATE)
+
+    @Test
+    fun aPatchIsSentOnceAfterA503WithRetryAfter0() = writeIsSentOnceAfterA503RetryAfter0(Write.PATCH)
+
+    @Test
+    fun aDeleteIsSentOnceAfterA503WithRetryAfter0() = writeIsSentOnceAfterA503RetryAfter0(Write.DELETE)
 
     @Test
     fun plainHttpWritesAreSentOnceToo() = bounded {

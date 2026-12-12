@@ -38,7 +38,26 @@ class OidcNoResendTest {
         .build()
 
     @Test
-    fun aRefreshIsSentOnceWhenTheConnectionBreaksAfterTheProviderReadIt() = runBlocking {
+    fun aRefreshIsSentOnceWhenTheConnectionBreaksAfterTheProviderReadIt() = refreshSentOnce(
+        MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build(),
+    ) { result, protocols ->
+        val failure = assertIs<OidcHttpException>(assertIs<RefreshResult.TransientFailure>(result, "$protocols").cause)
+        assertEquals(OidcHttpProblem.TRANSPORT, failure.problem, "$protocols")
+        assertEquals(TransportFailure.ConnectionLost, failure.transportFailure, "$protocols")
+    }
+
+    /**
+     * OkHttp follows a `503` with `Retry-After: 0` by sending the request again, whatever `retryOnConnectionFailure`
+     * says, unless the body is one-shot; the engines of [OkHttpEngineFactory] make every body one-shot.
+     */
+    @Test
+    fun aRefreshIsSentOnceAfterA503WithRetryAfter0() = refreshSentOnce(
+        MockResponse.Builder().code(503).addHeader("Retry-After", "0").body("busy").build(),
+    ) { result, protocols ->
+        assertIs<RefreshResult.TransientFailure>(result, "$protocols")
+    }
+
+    private fun refreshSentOnce(answer: MockResponse, verify: (RefreshResult, List<Protocol>) -> Unit) = runBlocking {
         withTimeout(60.seconds) {
             for (protocols in listOf(listOf(Protocol.HTTP_1_1), listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))) {
                 val server = MockWebServer()
@@ -63,16 +82,14 @@ class OidcNoResendTest {
                                 """"code_challenge_methods_supported":["S256"]}""",
                         ).build(),
                     )
-                    // The provider reads the refresh whole, then the connection breaks before its answer.
-                    server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build())
+                    // The provider reads the refresh whole, then answers it.
+                    server.enqueue(answer)
                     // What a resend of the rotated refresh token would get.
                     server.enqueue(MockResponse.Builder().code(400).body("""{"error":"invalid_grant"}""").build())
 
                     val result = client.refresh(OidcIdentity(issuer, "kubernetes", setOf("openid")), Secret("refresh-1"))
 
-                    val failure = assertIs<OidcHttpException>(assertIs<RefreshResult.TransientFailure>(result, "$protocols").cause)
-                    assertEquals(OidcHttpProblem.TRANSPORT, failure.problem, "$protocols")
-                    assertEquals(TransportFailure.ConnectionLost, failure.transportFailure, "$protocols")
+                    verify(result, protocols)
                     assertEquals(2, server.requestCount, "$protocols: discovery and one token request")
                     assertEquals("GET", server.takeRequest().method)
                     assertEquals("POST", server.takeRequest().method)

@@ -47,7 +47,13 @@ import java.util.concurrent.TimeUnit
  *     came back as 409 `AlreadyExists`, a delete as 404, a create with `generateName` made two objects. A broken
  *     connection is now `TransportFailure.ConnectionLost`, and the client's `RetryPolicy` decides, which retries it for
  *     GET and HEAD only, so a read on a pooled connection that the server had closed still succeeds. OkHttp still
- *     tries every address of the host while connecting: nothing was sent then.
+ *     tries every address of the host while connecting: nothing was sent then. Whatever the setting says, OkHttp
+ *     also sends a request again after a `503` with `Retry-After: 0` and after a `421` on a coalesced HTTP/2
+ *     connection, unless its body is one-shot: [SendGateInterceptor] makes every request body one-shot
+ *     ([SentOnce]), so the answer reaches the client instead. A WebSocket upgrade has no body and no interceptor of
+ *     this client sees it there: OkHttp would send an upgrade again after a `503` with `Retry-After: 0`, which no
+ *     exec or port-forward survives as started (a 503 is no upgrade), and which the API server does not send (it
+ *     sets `Retry-After` only to a positive value).
  * 12. The dispatcher runs up to 256 calls per host; a call past that waits in its queue. A write's check is asked
  *     before the call is queued, so [SendGateInterceptor] asks the write's gate ([SendGates]) again once the call
  *     leaves the queue, for REST calls and upgrades alike, and fails it unsent when the gate is closed. What is left

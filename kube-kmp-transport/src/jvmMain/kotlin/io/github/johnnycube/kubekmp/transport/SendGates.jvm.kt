@@ -3,7 +3,10 @@ package io.github.johnnycube.kubekmp.transport
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttpConfig
 import okhttp3.Interceptor
+import okhttp3.MediaType
+import okhttp3.RequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import java.io.IOException
 import java.security.SecureRandom
 
@@ -55,8 +58,28 @@ internal class SendGateInterceptor(private val withClientCertificate: Boolean) :
                 )
             if (!allowed) throw SendFenceException(request.method)
         }
-        return chain.proceed(request.newBuilder().removeHeader(SendGates.HEADER).removeHeader(SendGates.MARK_HEADER).build())
+        val leaving = request.newBuilder().removeHeader(SendGates.HEADER).removeHeader(SendGates.MARK_HEADER)
+        request.body?.let { leaving.method(request.method, SentOnce(it)) }
+        return chain.proceed(leaving.build())
     }
+}
+
+/**
+ * A request body OkHttp must not send again: [isOneShot] true. OkHttp sends a request a second time on its own,
+ * whatever `retryOnConnectionFailure` says, after an answer `503` with `Retry-After: 0` and after a `421` on a
+ * coalesced HTTP/2 connection, and it does so below the application interceptors, so neither the gate nor the client
+ * sees it. It never does for a one-shot body: it hands the answer to the caller instead. Every request of kube-kmp
+ * with a body is a write, a self-subject review or a request of the OIDC client (a token or a refresh, which must
+ * never go twice); a GET has none, and is a read. The bytes are the ones Ktor built, written once.
+ */
+internal class SentOnce(private val delegate: RequestBody) : RequestBody() {
+    override fun contentType(): MediaType? = delegate.contentType()
+
+    override fun contentLength(): Long = delegate.contentLength()
+
+    override fun isOneShot(): Boolean = true
+
+    override fun writeTo(sink: BufferedSink) = delegate.writeTo(sink)
 }
 
 /** The gate of a request said no where it left the engine's queue; nothing of it was sent. */
