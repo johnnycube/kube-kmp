@@ -5,4 +5,9 @@
 
 # kube-kmp, unreleased
 
-Nothing yet since 0.5.0.
+Nothing in the libraries has changed since 0.5.0; the build has.
+
+## Build
+
+- `ktlintCheck` and `ktlintFormat` run ktlint in a forked JVM with a heap of at most 1 GB. Without a limit that JVM
+  could take a quarter of the machine's memory.

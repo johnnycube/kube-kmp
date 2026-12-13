@@ -171,6 +171,8 @@ val ktlintCheck = tasks.register<JavaExec>("ktlintCheck") {
     mainClass.set("com.pinterest.ktlint.Main")
     // ktlint embeds the IntelliJ PSI, which still uses sun.misc.Unsafe.
     jvmArgs("--sun-misc-unsafe-memory-access=allow")
+    // The forked JVM's heap; without a limit it may take a quarter of the machine's memory.
+    maxHeapSize = "1g"
     workingDir = rootDir
     // The plain reporter prints to the console; the second one writes the report that makes the task up to date.
     args(listOf("--relative", "--reporter=plain", "--reporter=plain,output=${report.get().asFile}") + ktlintPatterns)
@@ -183,6 +185,8 @@ tasks.register<JavaExec>("ktlintFormat") {
     mainClass.set("com.pinterest.ktlint.Main")
     // ktlint embeds the IntelliJ PSI, which still uses sun.misc.Unsafe.
     jvmArgs("--sun-misc-unsafe-memory-access=allow")
+    // The forked JVM's heap; without a limit it may take a quarter of the machine's memory.
+    maxHeapSize = "1g"
     workingDir = rootDir
     args(listOf("--relative", "--format") + ktlintPatterns)
 }
