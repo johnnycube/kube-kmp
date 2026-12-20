@@ -29,7 +29,7 @@ the tested window, and nothing is promised for them. Below the floor the state i
 
 No cell is "tested": no results of a live run have been committed so far.
 
-The four numbered columns are the four newest Kubernetes minors: the window kube-kmp tests, decided by the owner on
+The four numbered columns are the four newest Kubernetes minors: the window kube-kmp tests, as decided on
 7 December 2026. Older versions are best effort down to the floor the feature list gives: "expected", never
 promised. 1.37 is the newest minor this repository has met: kubectl v1.37.3 and k3s v1.37.3+k3s1 on the development
 machine. On 7 December 2026 it is also the newest Kubernetes minor released (release tags of the upstream
@@ -292,7 +292,7 @@ made, and why:
 
 ### 3. Support policy
 
-Decided by the owner on 7 December 2026:
+Decided on 7 December 2026:
 
 - kube-kmp tests the four newest Kubernetes minors.
 - Older versions are best effort down to the floor the feature list above gives: "expected", never promised.

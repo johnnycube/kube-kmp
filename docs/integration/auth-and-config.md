@@ -262,7 +262,7 @@ class LoopbackRedirectReceiver : RedirectReceiver {
 
 The caller chooses the redirect of each login by the `RedirectReceiverFactory` it passes to `login`: the loopback
 receiver or `AppLinkRedirects`. pock8s uses the loopback redirect by default and the app link where the user turned it
-on for a cluster (owner decision of 7 December 2026).
+on for a cluster, as decided on 7 December 2026.
 
 #### Loopback
 
@@ -348,7 +348,7 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
 
 3. Identity from a kubeconfig `Oidc(issuerUrl, clientId, clientSecret, extraScopes)` plan:
    `OidcIdentity(issuerUrl, clientId, extraScopes + "offline_access")` (drop `offline_access` if the provider or
-   the owner decides against offline sessions; finding 19). Spell the issuer exactly as the provider does.
+   the app decides against offline sessions; finding 19). Spell the issuer exactly as the provider does.
 
 4. Login, from a scope that survives configuration changes (a ViewModel), because the app goes to the background
    while Custom Tabs is open. The loopback redirect:
