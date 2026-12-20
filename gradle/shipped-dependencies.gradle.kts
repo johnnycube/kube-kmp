@@ -13,6 +13,9 @@ import javax.xml.parsers.DocumentBuilderFactory
 //   checkLicenses            each of those has a licence of the list below
 //   checkUnusedDependencies  the code uses every library the build file declares
 //
+// The versions are those Gradle resolves. Maven resolves in its own way and may take an older one that a POM names, of
+// kotlin-stdlib for example.
+//
 // No Gradle plugin does this, so that none has to be trusted for it.
 
 // By the name in the POM. Add one only when it is compatible with the Apache License 2.0 of this library, and nobody who uses
@@ -69,10 +72,22 @@ fun Project.licences(components: Collection<ResolvedComponentResult>): Map<Compo
     }
 }
 
+/** What is on [classpath] and comes from no repository and no module, `files("x.jar")` for example. */
+fun filesOf(classpath: Configuration): FileCollection = classpath.incoming.artifactView {
+    componentFilter { it !is ModuleComponentIdentifier && it !is ProjectComponentIdentifier }
+}.files
+
+fun refuseFiles(files: FileCollection) {
+    if (files.isEmpty) return
+    val names = files.files.map { it.name }
+    throw GradleException("Added as a file, so it can be in no list, has no known licence and reaches no user: $names")
+}
+
 subprojects {
     if (!name.startsWith("${rootProject.name}-")) return@subprojects
     plugins.withId("org.jetbrains.kotlin.multiplatform") {
         val runtime = provider { configurations.getByName("jvmRuntimeClasspath") }
+        val looseFiles = files(runtime.map { filesOf(it) })
 
         val writeSbom = tasks.register("writeSbom") {
             group = "publishing"
@@ -85,8 +100,10 @@ subprojects {
             inputs.files(jars.map { it.artifactFiles }).withNormalizer(ClasspathNormalizer::class.java)
             inputs.property("components", runtime.map { classpath -> graph(classpath.incoming.resolutionResult.root).keys.map { "$it" } })
             inputs.file(rootProject.file("gradle/shipped-dependencies.gradle.kts")).withPathSensitivity(PathSensitivity.NONE)
+            inputs.files(looseFiles).withPathSensitivity(PathSensitivity.NAME_ONLY)
             outputs.file(sbom)
             doLast {
+                refuseFiles(looseFiles)
                 val graph = graph(runtime.get().incoming.resolutionResult.root)
                 val licences = project.licences(graph.keys)
                 val files = jars.get().artifacts.associate { it.id.componentIdentifier to it.file }
@@ -133,8 +150,10 @@ subprojects {
             val report = layout.buildDirectory.file("reports/licences.txt")
             inputs.property("components", runtime.map { classpath -> graph(classpath.incoming.resolutionResult.root).keys.map { "$it" } })
             inputs.property("allowed", allowedLicences.keys.sorted() + inheritedLicences.map { "$it" })
+            inputs.files(looseFiles).withPathSensitivity(PathSensitivity.NAME_ONLY)
             outputs.file(report)
             doLast {
+                refuseFiles(looseFiles)
                 val found = project.licences(graph(runtime.get().incoming.resolutionResult.root).keys)
                 val refused = found.filterValues { names -> names.isEmpty() || names.any { it !in allowedLicences } }
                 if (refused.isNotEmpty()) {

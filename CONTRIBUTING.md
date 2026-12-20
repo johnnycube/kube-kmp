@@ -76,12 +76,17 @@ version `V`, download `kotlin-native-prebuilt-V-macos-aarch64.tar.gz` from
 the `.asc` signature next to it, and add its `sha256sum` as an `<artifact>` of the `kotlin-native-prebuilt`
 component.
 
+No signing key is trusted, only sums. Not covered are `-sources.jar` and `-javadoc.jar` files, which an IDE downloads and no
+classpath has, and what the Kotlin/Native compiler downloads by itself on macOS (LLVM and the sysroot). The Gradle wrapper has
+sums of its own: `distributionSha256Sum` for the distribution, and CI checks `gradle-wrapper.jar`.
+
 Renovate proposes updates (`renovate.json`): a version that is a week old, a security fix at once, and nothing is merged by
 itself. It may not write the sums; then its pull request fails until you have written them as above.
 
 `gradle/shipped-dependencies.gradle.kts` reads what the published modules bring to their users. A library under a licence that
-is not in its list fails the build, and so does one that the code does not use. `writeSbom` lists them in
-`<module>/build/sbom/`. The workflow "Vulnerabilities" looks them up, and what the build itself uses, on pull requests and each
+is not in its list fails the build, and so does one that the code does not use, or a jar that is added as a file. `writeSbom`
+lists them in `<module>/build/sbom/`, in the versions Gradle resolves: with Maven a user may get the older `kotlin-stdlib` that a
+POM names. The workflow "Vulnerabilities" looks them up, and what the build itself uses, on pull requests and each
 week. The same by hand:
 
 ```
@@ -95,7 +100,9 @@ time in `gradle/osv-scanner.toml`, with a reason and a date.
 
 ### Workflows
 
-Actions are pinned by commit, with the version in a comment, the same pins in every workflow. A job gets `contents: read`
+Actions are pinned by commit, with the version in a comment, the same pins in every workflow. To update one by hand, look up the
+commit of the new release tag (`gh api repos/OWNER/REPO/git/ref/tags/TAG`; when that answers with a `tag` object and not a
+`commit`, look that one up too: `gh api repos/OWNER/REPO/git/tags/SHA`). A job gets `contents: read`
 and no secret; only CodeQL may write its results. `actionlint` and `zizmor` check them, in the hook and in CI. kind and its
 node images move together: take the images a kind release names in its notes, by digest.
 

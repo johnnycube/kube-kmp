@@ -27,7 +27,6 @@
     <ID>SwallowedException:JvmTls.kt:PinningTrustManager$e: CertificateFormatException</ID>
     <ID>SwallowedException:KtorFrameSocket.kt:KtorFrameSocket$e: CancellationException</ID>
     <ID>SwallowedException:KtorFrameSocket.kt:KtorFrameSocket$e: Exception</ID>
-    <ID>SwallowedException:KtorKubeClient.kt:KtorKubeClient$e: Exception</ID>
     <ID>SwallowedException:KtorOidcClient.kt:KtorOidcClient$e: ProviderMetadataException</ID>
     <ID>SwallowedException:KubeException.kt:KubeException.Api.Companion$e: Decode</ID>
     <ID>SwallowedException:KubeYaml.kt:KubeYaml$e: MarkedYamlEngineException</ID>

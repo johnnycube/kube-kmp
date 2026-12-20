@@ -724,8 +724,8 @@ public class KtorKubeClient(
         errorBody(response)
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
-        null
+    } catch (ignored: Exception) {
+        null // The refusal itself is the failure and is thrown by the caller; its text is only an addition.
     }
 
     /**
