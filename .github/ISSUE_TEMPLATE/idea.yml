@@ -1,0 +1,27 @@
+name: Idea
+description: Something the library should do, or do differently
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [The roadmap](https://github.com/johnnycube/kube-kmp/blob/main/docs/ROADMAP.md) says what is planned and what is left out on purpose.
+
+        **Never paste a kubeconfig, a token or a key.**
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do, and what is in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should the library offer?
+      description: A call, a setting, a type. If `kubectl` can do it, name the command.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you get by today?

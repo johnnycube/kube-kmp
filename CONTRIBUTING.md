@@ -1,0 +1,206 @@
+# Contributing to kube-kmp
+
+kube-kmp is a pure Kotlin Multiplatform client for Kubernetes: dynamic first, discovery driven, built on Ktor, under the Apache
+License 2.0. This file says how to build and test it, how to send a change, and which rules the code follows. The
+[README](README.md) says what the library does, [docs/ROADMAP.md](docs/ROADMAP.md) what is planned and what is not. The pock8s
+app is its first consumer, not its owner: nothing in this repository may depend on the app.
+
+Never put a kubeconfig, a token, a key or a log with your own addresses into an issue, a pull request or a test. Report a
+vulnerability privately, see [SECURITY.md](SECURITY.md).
+
+## Sending a change
+
+1. For anything larger than a small fix, open an issue first. A change to the writes, to trust or to the sign-in needs one, and
+   a decision before the code.
+2. Fork the repository and make a branch from `main`. One subject per pull request.
+3. Write the test first. A bug fix starts with a test that fails without it.
+4. Run `./gradlew build detektCheck`. It must pass; CI runs the same.
+5. A change of the public API comes with its dumps (`./gradlew updateKotlinAbi`). A change that a user of the library notices
+   gets a line in `docs/releases/unreleased.md`, and the README and the KDoc say the same as the code.
+6. Keep commits small and coherent, with a plain message in the imperative and the reason in its body when the change does not
+   show it.
+7. Open the pull request against `main` and say what you ran, and what you did not.
+
+What you send is under the Apache License 2.0 like the rest, as section 5 of the [license](LICENSE) says. The
+[code of conduct](CODE_OF_CONDUCT.md) holds for everybody here.
+
+## Building and testing
+
+You need Linux on x86-64 and JDK 27. `mise.toml` names the JDK and the tools CI uses: with [mise](https://mise.jdx.dev),
+`mise trust && mise install` gets them, and `mise exec -- prek install` lets the checks of `.pre-commit-config.yaml` (whitespace,
+secrets, ktlint, the workflows, fleetlint) run on each commit, in a few seconds. The Gradle wrapper fetches the rest, the
+Kotlin/Native compiler for the iOS targets included.
+
+```
+./gradlew build                      # JVM tests, iOS klib compilation, checkKotlinAbi, ktlintCheck and the checks below
+./gradlew :kube-kmp-core:jvmTest     # the tests of one module
+./gradlew iosSimulatorArm64Test      # macOS only, run by hand
+./gradlew updateKotlinAbi            # after a deliberate public API change; commit <module>/api/, and for the client
+                                     # api/public-api.txt (ClientWritesApiTest writes what it expects to build/public-api/)
+./gradlew ktlintFormat               # fixes what ktlint can fix; the rules live in .editorconfig
+./gradlew detektCheck                # looks for faults, with the rules of config/detekt.yml; not part of build
+./gradlew koverHtmlReport            # which lines the tests run, per module in build/reports/kover/; koverVerify holds the bounds
+./gradlew checkAndroidApi            # the JVM code calls only what Android API level 30 has
+./gradlew writeSbom checkLicenses checkUnusedDependencies     # what the modules bring to their users, see "Dependencies"
+```
+
+No test of `build` needs the internet, a cluster or a key of yours. The live tests need a throwaway cluster or a Dex container, are
+skipped unless their variables are set, and refuse a server that is not on this machine: see "Status" in the
+[README](README.md#status) and `kube-kmp-auth-ktor/dex/README.md`. `.github/workflows/compatibility.yml` runs them against each
+supported Kubernetes minor: weekly, on pushes to `main` that change the library, and by hand. `compatibility/versions.json` is the
+single source of the minors and their images; `checkCompatibilityDoc` fails when `docs/COMPATIBILITY.md` shows something else.
+
+Addresses in tests and examples come from the documentation ranges (`192.0.2.0/24`, `example.org`), never from a real network.
+
+### Dependencies
+
+Every dependency is checked against the sums in `gradle/verification-metadata.xml`. After a change of a version in
+`gradle/libs.versions.toml`, of a plugin or of Kotlin, write the sums again on Linux with empty caches, and review the
+diff before you commit it. A warm Gradle home skips some files that a fresh CI runner downloads and verifies, and a task that
+is up to date reads none: hence `clean`.
+
+```
+tmp=$(mktemp -d)
+GRADLE_USER_HOME=$tmp/gradle KONAN_DATA_DIR=$tmp/konan ./gradlew --no-daemon \
+  --write-verification-metadata sha256 help clean build detektCheck compileTestKotlinIosSimulatorArm64 compileTestKotlinIosArm64
+rm -rf "$tmp"
+```
+
+The command adds entries and keeps the old ones. To drop entries that are no longer used, empty `<components>` first (keep
+`<configuration>`), then run it. When a build fails the verification, Gradle writes what it found to
+`build/reports/dependency-verification/`. Never add an entry without knowing why the file changed.
+
+Linux cannot resolve the macOS Kotlin/Native distribution, so its entry is added by hand. For a new Kotlin
+version `V`, download `kotlin-native-prebuilt-V-macos-aarch64.tar.gz` from
+`https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-native-prebuilt/V/`, check it against the `.sha1` and
+the `.asc` signature next to it, and add its `sha256sum` as an `<artifact>` of the `kotlin-native-prebuilt`
+component.
+
+Renovate proposes updates (`renovate.json`): a version that is a week old, a security fix at once, and nothing is merged by
+itself. It may not write the sums; then its pull request fails until you have written them as above.
+
+`gradle/shipped-dependencies.gradle.kts` reads what the published modules bring to their users. A library under a licence that
+is not in its list fails the build, and so does one that the code does not use. `writeSbom` lists them in
+`<module>/build/sbom/`. The workflow "Vulnerabilities" looks them up, and what the build itself uses, on pull requests and each
+week. The same by hand:
+
+```
+./gradlew writeSbom
+mise exec -- osv-scanner scan source --offline-vulnerabilities --download-offline-databases --no-resolve \
+  --lockfile kube-kmp-client/build/sbom/kube-kmp-client.cdx.json
+```
+
+A finding in what the library brings is fixed or decided before the next release. One in the build's own tools may be accepted for a
+time in `gradle/osv-scanner.toml`, with a reason and a date.
+
+### Workflows
+
+Actions are pinned by commit, with the version in a comment, the same pins in every workflow. A job gets `contents: read`
+and no secret; only CodeQL may write its results. `actionlint` and `zizmor` check them, in the hook and in CI. kind and its
+node images move together: take the images a kind release names in its notes, by digest.
+
+### Android
+
+Android consumes the JVM artifacts. `checkAndroidApi` checks the classes of every module against the signature of Android API
+level 30 (`gummy-bears-api-30`), and does not look into dependencies. A call that only the JDK has, such as
+`ServerSocketChannel.open(ProtocolFamily)` (Android 34), fails it: use what Android 30 has.
+
+## Modules
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows how they fit together, and [docs/decisions/](docs/decisions/) says why.
+
+| Module | Content | State |
+| --- | --- | --- |
+| `kube-kmp-core` | `KubeObject` with dynamic accessors, group version types, validated paths and scope (`ResourceRef`, `CollectionRef`, `ObjectRef`), `KubeStatus` with causes and `FieldManagerConflict`, sealed `KubeException` (with `NotSent`), the two failures outside it (`KubeFenceRefusedException`, `KubeClientClosedException` with `maybeSent`), JSON limits, watch and Table watch decoding, `Secret`; the server's `Warning` headers (`collectWarnings`, `KubeWarning`, `KubeException.Api.warnings`; parser `KubeWarnings`, `@InternalKubeKmpApi`); the `managedFields` reader (`ManagedFields`, `FieldSet`, `PathStep`, `Owner`); the option and result types of the writes (`Patch`, `ListOptions`, `WriteOptions`, `CreateOptions`, `UpdateOptions`, `PatchOptions`, `DeleteOptions`, `DeleteResult`, `DeleteCollectionResult` and what they name), in the package `io.github.johnnycube.kubekmp.client` | Tested; both parsers of untrusted headers and sets with random input (`WarningsTest`, `ManagedFieldsTest`) |
+| `kube-kmp-transport` | `CredentialSource` and the 401 contract (`CredentialExecutor`), `TlsTrust`, `ClientIdentity`, `ServerEndpoint`, timeouts, retry policy, limits, `EngineFactory` and `EnginePool`, header redaction; engine factories (OkHttp and CIO for opted-in http on JVM/Android, Darwin on iOS), each recording what its engine verifies (`EngineTrust`), `JvmClientIdentity`, `EngineErrors` | Contracts tested, OkHttp engine TLS-tested against a local TLS server. Darwin engine compiled, not run |
+| `kube-kmp-client` | `KubeClient` interface (reads, and `review` with the three self-subject reviews), `writer(check)` and `KubeWriterProvider` (the writes of a client, asking the caller's `SendCheck` before each attempt and upgrade; `KtorKubeClient`'s writer is a private inner class over its own pipeline; on the OkHttp engines `SendGates` asks the check again where a write leaves the queue, and fails closed: only a marked read of the client, a write with a writer's gate, or a request of the OIDC client leaves), per-verb options, request builders and response decoders, server-side apply and dry run (`KubeWriter.serverSideApply`, `ApplyOptions`, `Patch.Apply.of`), pod log streaming (`logs`, `LogOptions`, `LogLine`, `LogUnavailableReason`), exec over WebSocket (`KubeWriter.exec`, `execAndCollect`, `KtorFrameSocket`), port-forward over WebSocket (`KubeWriter.portForward`; `forwardLocalPort` on loopback, JVM and Android, over the `LoopbackListener` port), discovery index and cache, `Informer` state machine and runner, `KeyedStore`, `KtorKubeClient`, `KubeClients`, `KubeEngines` | Tested with MockEngine, a local TLS server and the shared contract; the writer and the fake's against one contract of the check (`KubeWriterContract`); every public entry classified in `api/public-api.txt` (`ClientWritesApiTest`), every READ entry called against an allow-list (`ReadEntriesTest`), the bytes of an update and an apply on the wire against what the check was shown (`EditWireTest`), the run-time fence (`SendFenceTest`), what a consumer can compile (`consumer-check`); the informer's acceptance test against a simulated API server (`InformerConsistencyTest`); live tests (`LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest`, `LiveInformerTest`) gated by `KUBEKMP_IT_KUBECONFIG`, run per minor by `compatibility.yml` |
+| `kube-kmp-stream` | Channel codec for exec and attach with negotiated protocol; the exec session (`ExecOptions`, `ExecSession`, `ExecExit`, `ExecFailureReason`) over the `FrameSocket` port (`ExecSessions`); the port-forward connection (`PortForwardOptions`, `PortForwardConnection`, `PortForwardFailureReason`, `PortForwardSessions`) | Codec and sessions tested against a scripted socket; the sessions also through the Ktor client against a local WebSocket server and a real cluster. Attach open |
+| `kube-kmp-writes` | The write API and nothing else: `KubeWriter` (create, update, patch, delete, delete collection, exec, port-forward), `SendCheck` (asked right before each attempt of a write leaves; a refusal is `KubeException.NotSent`), `OutgoingWrite` with `WriteKind` and its TLS trust `ConnectionTrust` with `TrustKind`, the opt-in marker `KubeWriteApi`. No implementation: kube-kmp-client implements the writer over its own pipeline and hands it out with `client.writer(check)`, one session for reads and writes | `WritesArtifactTest` holds it to these types, to no transport, credential or client type, and to no writer factory, over its ABI dumps. |
+| `kube-kmp-auth` | OIDC session manager, PKCE, authorization URL, callback and ID token validation, server allow-list. Pure, no I/O | Tested. Cloud logins open |
+| `kube-kmp-auth-ktor` | OIDC over HTTP: `KtorOidcClient` (discovery, code exchange, refresh, RFC 7009 revocation), `OidcCredentialSource`, `OidcLoginFlow`, `RedirectReceiver`, `AppLinkRedirects` (https app link, callback handed in by the app); `LoopbackRedirectReceiver` (kubelogin ports 8000/18000) on JVM/Android | Tested with MockEngine and real loopback sockets; live Dex test gated by `KUBEKMP_IT_DEX_ISSUER` (`kube-kmp-auth-ktor/dex`) |
+| `kube-kmp-config` | Kubeconfig model and YAML parsing (`Kubeconfig.fromYaml`), exec plugin mapping, import report | Tested, golden files per distribution |
+| `kube-kmp-yaml` | `KubeYaml`: safe YAML decoding to the JSON tree with limits and kubectl semantics, kubectl-style emitter | Tested |
+| `kube-kmp-crypto` | `Sha256`, `SecureRandomBytes`, `PlatformCrypto` (JCA, CommonCrypto), `Spki` pins | Tested on JVM, iOS compiled |
+| `kube-kmp-testing` | `FakeKubeClient`: scriptable in-memory client and `KubeWriterProvider` (its writer asks the check once per attempt, before the attempt is recorded; `throttleNext` answers attempts with 429: a write fails with it once, as the client's writer, a review is tried again; `unreachableNext` scripts failed connects, tried again with the failures in `OutgoingWrite.earlierFailures`) with controllable watches, log streams, exec processes (`FakeExecProcess`) and port-forward connections (`FakePortForward`), field managers, update preconditions (resource version and uid), dry run, `Warning` headers per verb (`warnings`) and the scale and status subresources; `FakeLogErrors`, `FakeWriteErrors`, `FakeExecErrors`, `FakePortForwardErrors` | Tested; the contracts run against the fake and the Ktor client (`FakeApiServer`), and the write contract against a real cluster too (`LiveWriteContractTest`, gated by `KUBEKMP_IT_KUBECONFIG`). Its class KDoc lists where the fake differs from a server |
+
+Module dependencies: core <- transport <- client <- testing (core uses kotlinx-coroutines-core with `implementation`,
+for `collectWarnings`) (transport's engine source sets also use crypto, for CA
+pins and the SHA-256 of the anchors `EngineTrust` records);
+client and testing depend on writes with `implementation`; their main code opts in to `KubeWriteApi` only where the
+writer is built, their tests in the build files;
+stream depends on core and transport; client depends on stream (api), for exec;
+writes depends on core and stream (api) and holds no code that sends;
+yaml stands alone; config depends on core and yaml; auth depends on core and crypto;
+auth-ktor depends on auth, transport and Ktor core (not on client: it takes `KubeEngines.tls`).
+
+## Rules
+
+- Explicit API mode is on. Every public declaration is deliberate and documented.
+- Dynamic first. No feature may require a compiled model of a kind. Typed models are an
+  optional layer for later.
+- Nothing is hard-coded about which kinds exist. Kinds, short names, verbs and scope come
+  from discovery.
+- Parsing never throws on a missing or mistyped field of a Kubernetes object. Clusters
+  serve arbitrary CRDs.
+- Protocol logic is pure and separate from I/O, so it is tested without a server. See
+  `ChannelCodec` and `ResourcePaths`.
+- Never swallow `CancellationException`. `KubeException` refuses one as cause.
+- Shared plumbing (JSON helpers, query builders, media types, request and response codecs) is marked
+  `@InternalKubeKmpApi`. The root build opts the library modules in; consumers must not.
+- Writes are methods of `KubeWriter` in `kube-kmp-writes`, reached only through `client.writer(check)`. `KubeClient`
+  is read-only: nothing else in the client's public API writes, InternalKubeKmpApi included (`api/public-api.txt`,
+  `ClientWritesApiTest`, `ReadEntriesTest`). A read is a GET without `Upgrade` that reaches no exec, attach,
+  port-forward or proxy, or a POST of one of the three self-subject reviews; `RawGet` and `get` refuse the rest. In the
+  client's main code only the writer's declarations carry or opt in to `KubeWriteApi` (the writer classes are marked,
+  only `newWriter` opts in); no `Suppress`, no `runBlocking`, no GlobalScope, thread or new scope, `launch` and
+  `async` only in the files that use them today, and a new line that can send a write or an upgrade, or reach the
+  engine, is a reviewed change to `ClientWritesApiTest`.
+  `kube-kmp-writes` stays an `implementation` dependency of client and testing, without code that sends. That fences
+  JVM and Android compilations only: Kotlin/Native and shared metadata compilations see the writes artifact
+  transitively through the client's `commonMain` `implementation` dependency, so there the opt-in is the fence; say so
+  wherever the fence is described. Consumers look for writes in their bytecode by the name `writer`: any
+  future public entry that returns a writer is classified GATED in `api/public-api.txt` and is named `writer`.
+- A write, an exec and a port-forward are sent once: never again after any answer (a 401 or a 429 included: an
+  admission webhook may answer with either after acting), and never after a failure that may have come after the
+  request left. Only an attempt whose connect failed (`EngineErrors.neverSent`) is tried again, with that failure in
+  `OutgoingWrite.earlierFailures`; for a write `Unreachable` and `Timeout(CONNECT)` mean nothing left; one of
+  them that `neverSent` does not prove is reported as `ConnectionLost`. A write's 401 renews the credentials only when it is the API server's own refusal
+  (`KubeException.Api.isCredentialRejection`), for the next request (`CredentialExecutor.executeOnce`). Reads keep
+  renewing and retrying. On the OkHttp engines OkHttp itself never sends one again either: every request body is
+  one-shot (`SentOnce`), and each write and upgrade gets a cookie jar of its own (`SendsOnce`), which OkHttp asks right
+  before it writes each request, follow-ups included, and which fails a second one before any byte of it is written.
+  Darwin and CIO rely on the check before the engine.
+- The `SendCheck` is asked right before every attempt of a write and before every upgrade, after the client's own
+  waits, with what is about to leave; a refusal, or a check that throws an `Exception`, is `KubeException.NotSent`
+  with nothing sent and never retried; an `Error` or a cancellation from it propagates. On the OkHttp engines it is
+  asked again where the request leaves the engine's queue (`SendGates`, a single-use random gate per attempt), and the
+  same interceptor fails closed: a request leaves only as a read with the client's mark, with a gate, or with the OIDC
+  client's mark (GET or POST, no bearer token, no client certificate); unmarked requests are refused. The marks are
+  random per process and handed out only by `SendGates`; the client's main code never names the OIDC mark. A refusal is
+  `KubeFenceRefusedException` (an `IllegalStateException`), a fault of kube-kmp with nothing sent, never a transport
+  failure and never retried; only the OIDC client keeps reporting it as `OidcHttpProblem.TRANSPORT`. A closed client is
+  `KubeClientClosedException`, `maybeSent` true only once the call had handed a request to the engine. Neither is a
+  `KubeException`.
+- `OutgoingWrite.trust` (and `tlsServerName`) come from the client's engine, never from the caller nor from the
+  `connection` the client was given with the engine: each factory records what its engine verifies (`EngineTrust`,
+  for a custom CA the SHA-256 of the DER of each anchor its trust manager holds, in order, as talos-kmp hashes the
+  anchors it trusts), and the client reads it with `EngineTrust.of(engine)`. An engine no factory built reports
+  `TrustKind.UNKNOWN`, which a check must treat as matching nothing. The type and its property names
+  (`ConnectionTrust`, `TrustKind`, `kind`, `caCertificatesSha256`) are shared with talos-kmp; change them in both.
+  The kinds only partly overlap: `CUSTOM_CA` and `UNKNOWN` are in both, `SYSTEM_ROOTS`, `INSECURE_SKIP_VERIFY`,
+  `PLAIN_HTTP` and the pins are kube-kmp's only. A new kind goes last (compiled `when`s depend on the ordinals).
+- The engines of `OkHttpEngineFactory` serve only kube-kmp's clients. Darwin, CIO and foreign engines rely on the
+  check before the engine and on the source rules alone.
+- Paths are built only from validated references (`ResourceRef`, `CollectionRef`, `ObjectRef`, `RawGet`).
+  There is no "null namespace means all namespaces".
+- Change detection compares uid and resource version, never object trees. `KubeObject` equality is identity.
+- No platform crypto or secure storage in common code. They are ports: `Sha256`,
+  `SecureRandomBytes` (in `kube-kmp-crypto`, with `PlatformCrypto` as the platform
+  implementation), `TokenStore`.
+- YAML only through `KubeYaml` in `kube-kmp-yaml`. Never call snakeyaml-engine-kmp directly,
+  and never let its exceptions or input text reach a message.
+- The OIDC guarantees in the KDoc of `OidcSessionManager` are the reason this library
+  exists. Any change there needs a test that proves the guarantee still holds.
+- Tests first. Fakes, not mocks. Common code is tested in `commonTest`.
+- Supported clusters: the last four Kubernetes minor versions. The conformance suite
+  against kind (`compatibility.yml`) decides, not the documentation.

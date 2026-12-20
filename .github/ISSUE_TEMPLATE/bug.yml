@@ -1,0 +1,56 @@
+name: Bug
+description: The library does something other than it says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste a kubeconfig, a token or a key**, not even a part of one: a kubeconfig opens your cluster. Replace addresses and host names of your own network in logs.
+
+        A vulnerability does not belong here: report it privately, see [SECURITY.md](https://github.com/johnnycube/kube-kmp/blob/main/SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: With the exception's type and message, if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      description: The smallest code that shows it, without the kubeconfig it reads.
+      render: kotlin
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit of kube-kmp
+    validations:
+      required: true
+  - type: input
+    id: kubernetes
+    attributes:
+      label: Version of Kubernetes
+      description: What `kubectl version` says of the server, and the distribution.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Where does your code run?
+      description: The JDK and its version, or the version of Android and the device.
+    validations:
+      required: true
+  - type: input
+    id: kubectl
+    attributes:
+      label: Does `kubectl` do the same against this cluster?
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before you send it
+      options:
+        - label: There is no kubeconfig, key, certificate or token in this report.
+          required: true
