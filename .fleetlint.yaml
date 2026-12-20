@@ -1,37 +1,42 @@
-# .fleetlint.yaml: https://github.com/fleetlint/fleetlint
+# The setup of this repository is checked with fleetlint (https://fleetlint.org): `mise exec -- fleetlint check`.
 version: 1
 extends:
   - fleetlint:recommended
 facts:
   tier: 1
-# artifacts: none detected. When a publish step hides in a reusable workflow, list it under `facts.artifacts`
-# as `{kind, name, workflows}`.
-scopes:   # each directory is checked as a project of the stacks listed, as detected at init
-  - path: .
-    stacks: [kotlin]
-  - path: kube-kmp-auth
-    stacks: [kotlin]
-  - path: kube-kmp-auth-ktor
-    stacks: [kotlin]
-  - path: kube-kmp-client
-    stacks: [kotlin]
-  - path: kube-kmp-config
-    stacks: [kotlin]
-  - path: kube-kmp-core
-    stacks: [kotlin]
-  - path: kube-kmp-crypto
-    stacks: [kotlin]
-  - path: kube-kmp-stream
-    stacks: [kotlin]
-  - path: kube-kmp-testing
-    stacks: [kotlin]
-  - path: kube-kmp-transport
-    stacks: [kotlin]
-  - path: kube-kmp-writes
-    stacks: [kotlin]
-  - path: kube-kmp-yaml
-    stacks: [kotlin]
-# discovered: forge=github visibility=unknown tier=1 (configured) layout=workspace release=no taskrunner=gradle container=none
-# The stacks and artifacts listed above are what fleetlint checks: the lists replace detection, and `fleetlint check`
-# notes what detection finds beyond them. Everything else is re-detected on every run; pin tier or visibility under
-# `facts:` when detection is wrong.
+scopes: []   # one Gradle build: the root's rules read every module's build file
+overrides:
+  ci/check-workflow:
+    accept:
+      - name: gradle-build
+        expr: 'workflows().exists(w, "pull_request" in triggers(w) && steps(w).exists(s, s.run.matches(r"\./gradlew build(\s|$)") && !s.run.matches(r"\s(-x|--exclude-task)\s")))'
+  # Our own tasks do what these rules look for a Gradle plugin for, see docs/decisions/0003-tools-without-plugins.md.
+  lint/configured/kotlin:
+    accept:
+      - name: detekt-from-maven-central
+        expr: 'grep("build.gradle.kts", "dev.detekt.cli.Main").size() > 0 && grep(".github/workflows/ci.yml", "gradlew build detektCheck").size() > 0'
+  deps/license-check/kotlin:
+    accept:
+      - name: check-licenses-task
+        expr: 'grep("gradle/shipped-dependencies.gradle.kts", "dependsOn\\(.*checkLicenses").size() > 0'
+  deps/unused-check/kotlin:
+    accept:
+      - name: check-unused-dependencies-task
+        expr: 'grep("gradle/shipped-dependencies.gradle.kts", "dependsOn\\(.*checkUnusedDependencies").size() > 0'
+exceptions:
+  - rule: changelog/present
+    reason: "one notes file per version in docs/releases/, the changelog of this project"
+  - rule: changelog/generator-configured
+    reason: "the notes in docs/releases/ are written by hand for the reader, not generated from commits"
+  - rule: hooks/conventional-commits
+    reason: "commit messages here are plain sentences; nothing generates a version or a changelog from them"
+  - rule: hooks/pre-push-check
+    reason: "the full build takes minutes; CI runs it on every pull request, and CONTRIBUTING.md asks for it before"
+  - rule: lint/strict/kotlin
+    reason: "detekt looks for faults only; how long or nested code is, and which exception is caught, is judged in the review"
+  - rule: quality/duplication-gate/kotlin
+    reason: "tried on 2026-12-20: PMD CPD finds one duplicate of 100 tokens in the main code, a bounded read of 14 lines in two modules that share no place for it"
+  - rule: quality/mutation-gate/kotlin
+    reason: "tried on 2026-12-20 on kube-kmp-writes: pitest 1.31 does not know what Kotlin generates, so most survivors are in such code; what it found in real code, three checks of empty parts and a digit range, has tests now"
+  - rule: repo/codeowners
+    reason: "one maintainer, who sees every pull request anyway"
