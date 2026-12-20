@@ -1,0 +1,139 @@
+# The rules of `./gradlew detektCheck`: only what is listed here runs. They look for faults. How code looks is ktlint's, how
+# long or nested it is the review's, and what is deprecated the compiler says.
+#
+# detekt-baseline.xml beside it has the findings that are no faults. Those of 20 December 2026 are failures that become a
+# KubeException, or a plain "no", on purpose without their cause, because a parser's message may quote a credential;
+# cancellations that a suspend function tells apart before it throws them again; hash codes that are 0 so that they say nothing of
+# a secret, or leave out what equals compares; values dropped on purpose; and one `!!` that the line before guarantees. A new
+# finding is fixed. One that is no fault goes there with `./gradlew detektCheck --args=--create-baseline`, and the commit says
+# why.
+#
+# detekt reads the common and the JVM code as one module and says that this makes compiler errors: an `expect` function and its
+# `actual` look like two. Only what stands beside such a call is judged less well.
+#
+# Left out because they find nothing but false alarms here: MissingUseCall (an interceptor hands its answer on and must not
+# close it) and PropertyUsedBeforeDeclaration (constants at the end of a class).
+
+coroutines:
+  CoroutineLaunchedInTestWithoutRunTest:
+    active: true
+  GlobalCoroutineUsage:
+    active: true
+  SleepInsteadOfDelay:
+    active: true
+  SuspendFunInFinallySection:
+    active: true
+  SuspendFunSwallowedCancellation:
+    active: true
+  SuspendFunWithCoroutineScopeReceiver:
+    active: true
+  SuspendFunWithFlowReturnType:
+    active: true
+
+empty-blocks:
+  EmptyCatchBlock:
+    active: true
+  EmptyElseBlock:
+    active: true
+  EmptyFinallyBlock:
+    active: true
+  EmptyIfBlock:
+    active: true
+  EmptyWhenBlock:
+    active: true
+  EmptyWhileBlock:
+    active: true
+
+exceptions:
+  ErrorUsageWithThrowable:
+    active: true
+  ExceptionRaisedInUnexpectedLocation:
+    active: true
+  ObjectExtendsThrowable:
+    active: true
+  PrintStackTrace:
+    active: true
+  ReturnFromFinally:
+    active: true
+  SwallowedException:
+    active: true
+  ThrowingExceptionFromFinally:
+    active: true
+  ThrowingExceptionsWithoutMessageOrCause:
+    active: true
+
+potential-bugs:
+  AvoidReferentialEquality:
+    active: true
+  CastNullableToNonNullableType:
+    active: true
+  EqualsAlwaysReturnsTrueOrFalse:
+    active: true
+  EqualsWithHashCodeExist:
+    active: true
+  EqualsWithHashCodeUseSameFields:
+    active: true
+  ExitOutsideMain:
+    active: true
+  ExplicitGarbageCollectionCall:
+    active: true
+  HasPlatformType:
+    active: true
+  IgnoredReturnValue:
+    active: true
+  ImplicitDefaultLocale:
+    active: true
+  InvalidRange:
+    active: true
+  MissingSuperCall:
+    active: true
+  UnconditionalJumpStatementInLoop:
+    active: true
+  UnnecessaryNotNullCheck:
+    active: true
+  UnnecessaryNotNullOperator:
+    active: true
+  UnnecessarySafeCall:
+    active: true
+  UnreachableCatchBlock:
+    active: true
+  UnreachableCode:
+    active: true
+  UnsafeCallOnNullableType:
+    active: true
+  UnsafeCast:
+    active: true
+  UnusedUnaryOperator:
+    active: true
+  UselessPostfixExpression:
+    active: true
+  WrongEqualsTypeParameter:
+    active: true
+
+standard-library:
+  CharArrayToStringCall:
+    active: true
+  DoubleMutabilityForCollection:
+    active: true
+  IteratorHasNextCallsNextMethod:
+    active: true
+  IteratorNotThrowingNoSuchElementException:
+    active: true
+  MapGetWithNotNullAssertionOperator:
+    active: true
+  UselessCallOnNotNull:
+    active: true
+
+style:
+  EqualsNullCall:
+    active: true
+  UnusedParameter:
+    active: true
+  UnusedPrivateClass:
+    active: true
+  UnusedPrivateFunction:
+    active: true
+  UnusedPrivateProperty:
+    active: true
+  UnusedVariable:
+    active: true

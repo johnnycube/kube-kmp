@@ -7,6 +7,8 @@ ktor = "3.6.2"
 snakeyaml-engine-kmp = "5.0.0"
 okhttp = "5.5.1"
 ktlint = "1.8.0"
+detekt = "2.0.0-alpha.8"
+kover = "0.9.11"
 animal-sniffer = "1.29.2"
 gummy-bears = "0.16.0"
 
@@ -27,9 +29,14 @@ okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver3", version
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
 okhttp-tls = { module = "com.squareup.okhttp3:okhttp-tls", version.ref = "okhttp" }
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
+# Newer than what detekt and Kover ask for, see build.gradle.kts.
+guava = { module = "com.google.guava:guava", version = "33.7.2-jre" }
+freemarker = { module = "org.freemarker:freemarker", version = "2.3.35" }
+detekt-cli = { module = "dev.detekt:detekt-cli", version.ref = "detekt" }
 animal-sniffer = { module = "org.codehaus.mojo:animal-sniffer", version.ref = "animal-sniffer" }
 # The animal-sniffer signature of the Android API level 30, the minSdk of pock8s (checkAndroidApi in build.gradle.kts).
 gummy-bears-api30 = { module = "com.toasttab.android:gummy-bears-api-30", version.ref = "gummy-bears" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }

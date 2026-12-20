@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CastNullableToNonNullableType:FakeKubeClient.kt:FakeKubeClient$as</ID>
+    <ID>DoubleMutabilityForCollection:InformerMachine.kt:InformerMachine$private var pendingPages: MutableList&lt;T>? = null</ID>
+    <ID>EqualsWithHashCodeUseSameFields:Credentials.kt:Credentials$Bearer : Credentials</ID>
+    <ID>EqualsWithHashCodeUseSameFields:Kubeconfig.kt:ExecConfig</ID>
+    <ID>EqualsWithHashCodeUseSameFields:Secret.kt:Secret</ID>
+    <ID>EqualsWithHashCodeUseSameFields:ServerOrigin.kt:ServerOrigin</ID>
+    <ID>EqualsWithHashCodeUseSameFields:ServerOrigin.kt:WebUrl</ID>
+    <ID>IgnoredReturnValue:FakeKubeClient.kt:FakeKubeClient$remove(resource)</ID>
+    <ID>SuspendFunSwallowedCancellation:KtorFrameSocket.kt:KtorFrameSocket$catch (e: CancellationException) { // Called in a NonCancellable context: this is the channel of a connection that is gone already. currentCoroutineContext().ensureActive() }</ID>
+    <ID>SuspendFunSwallowedCancellation:KtorFrameSocket.kt:KtorFrameSocket$catch (e: CancellationException) { currentCoroutineContext().ensureActive() null }</ID>
+    <ID>SuspendFunSwallowedCancellation:KtorFrameSocket.kt:KtorFrameSocket$catch (e: CancellationException) { currentCoroutineContext().ensureActive() throw lost(e) }</ID>
+    <ID>SuspendFunSwallowedCancellation:KtorKubeClient.kt:KtorKubeClient$catch (e: CancellationException) { if (closed &amp;&amp; currentCoroutineContext().isActive) throw KubeClientClosedException(maybeSent = trace.handed) throw e }</ID>
+    <ID>SuspendFunSwallowedCancellation:LocalPortForward.jvm.kt:JvmLoopbackListener$catch (e: CancellationException) { close() throw e }</ID>
+    <ID>SuspendFunSwallowedCancellation:LocalPortForward.jvm.kt:JvmLoopbackListener$catch (e: Throwable) { accepted.getAndSet(null)?.closeQuietly() // The listener closed by a cancellation: that is the cancellation, not a failure. if (e is IOException) currentCoroutineContext().ensureActive() throw e }</ID>
+    <ID>SuspendFunSwallowedCancellation:LocalPortForward.kt:LocalPortForwards.Forward$catch (e: Throwable) { slots.release() throw e }</ID>
+    <ID>SwallowedException:ChannelCodec.kt:ChannelCodec$e: IllegalArgumentException</ID>
+    <ID>SwallowedException:ChannelCodec.kt:ChannelCodec$e: SerializationException</ID>
+    <ID>SwallowedException:Discovery.kt:DiscoveryDocuments$e: InvalidPathException</ID>
+    <ID>SwallowedException:DiscoveryCache.kt:DefaultDiscoveryCache$e: InvalidPathException</ID>
+    <ID>SwallowedException:FakeKubeClient.kt:FakeKubeClient$e: IllegalArgumentException</ID>
+    <ID>SwallowedException:JvmTls.kt:CaChain$e: GeneralSecurityException</ID>
+    <ID>SwallowedException:JvmTls.kt:JvmCertificates$e: CertificateException</ID>
+    <ID>SwallowedException:JvmTls.kt:PinningTrustManager$e: CertificateFormatException</ID>
+    <ID>SwallowedException:KtorFrameSocket.kt:KtorFrameSocket$e: CancellationException</ID>
+    <ID>SwallowedException:KtorFrameSocket.kt:KtorFrameSocket$e: Exception</ID>
+    <ID>SwallowedException:KtorKubeClient.kt:KtorKubeClient$e: Exception</ID>
+    <ID>SwallowedException:KtorOidcClient.kt:KtorOidcClient$e: ProviderMetadataException</ID>
+    <ID>SwallowedException:KubeException.kt:KubeException.Api.Companion$e: Decode</ID>
+    <ID>SwallowedException:KubeYaml.kt:KubeYaml$e: MarkedYamlEngineException</ID>
+    <ID>SwallowedException:Kubeconfig.kt:Kubeconfig.Companion$e: KubeconfigException</ID>
+    <ID>SwallowedException:Kubeconfig.kt:Kubeconfig.Companion$e: YamlDecodeException</ID>
+    <ID>SwallowedException:Limits.kt:KubeJson$e: IllegalArgumentException</ID>
+    <ID>SwallowedException:Limits.kt:KubeJson$e: SerializationException</ID>
+    <ID>SwallowedException:LocalPortForward.jvm.kt:JvmLocalSocket$e: IOException</ID>
+    <ID>SwallowedException:LocalPortForward.jvm.kt:JvmLoopbackListener$e: IOException</ID>
+    <ID>SwallowedException:LocalPortForward.jvm.kt:e: IOException</ID>
+    <ID>SwallowedException:ManagedFields.kt:FieldSetReader$e: KubeException.Decode</ID>
+    <ID>SwallowedException:OidcSession.kt:OidcSessionManager$e: TimeoutCancellationException</ID>
+    <ID>SwallowedException:OkHttpEngineFactory.kt:UpgradeRefusalInterceptor$e: IOException</ID>
+    <ID>SwallowedException:SendGates.kt:SendGates$e: Throwable</ID>
+    <ID>UnsafeCallOnNullableType:KtorOidcClient.kt:KtorOidcClient$secret!!</ID>
+    <ID>UnusedPrivateProperty:Informer.kt:Informer$val</ID>
+    <ID>UnusedPrivateProperty:KtorKubeClient.kt:KtorKubeClient$val</ID>
+    <ID>UnusedVariable:Informer.kt:Informer$signal</ID>
+  </CurrentIssues>
+</SmellBaseline>
