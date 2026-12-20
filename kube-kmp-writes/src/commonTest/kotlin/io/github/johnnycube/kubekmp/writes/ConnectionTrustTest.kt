@@ -45,6 +45,8 @@ class ConnectionTrustTest {
 
     @Test
     fun aDigestIsSha256InHex() {
+        val everyDigit = "0123456789abcdef".repeat(4)
+        assertEquals(listOf(everyDigit), ConnectionTrust(TrustKind.CUSTOM_CA, listOf(everyDigit)).caCertificatesSha256)
         for (bad in listOf("", "ab", "0f".repeat(31), "0g".repeat(32), "sha256:" + a, a.chunked(2).joinToString(":"))) {
             assertFailsWith<IllegalArgumentException>(bad) { ConnectionTrust(TrustKind.CUSTOM_CA, listOf(bad)) }
         }

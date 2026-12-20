@@ -14,6 +14,9 @@ import kotlin.test.assertTrue
 class OutgoingWriteTest {
     private fun write(
         kind: WriteKind = WriteKind.PATCH,
+        server: String = "https://api.example:6443",
+        version: String = "v1",
+        resource: String = "secrets",
         body: ByteArray? = """{"data":{"password":"aHVudGVyMg=="}}""".encodeToByteArray(),
         query: List<Pair<String, String>> = listOf("dryRun" to "All", "fieldManager" to "pock8s"),
         group: String = "",
@@ -22,12 +25,12 @@ class OutgoingWriteTest {
     ) = OutgoingWrite(
         kind = kind,
         method = "PATCH",
-        server = "https://api.example:6443",
+        server = server,
         tlsServerName = null,
         trust = ConnectionTrust(TrustKind.SYSTEM_ROOTS),
         group = group,
-        version = "v1",
-        resource = "secrets",
+        version = version,
+        resource = resource,
         subresource = null,
         namespace = "shop",
         name = "db",
@@ -67,6 +70,13 @@ class OutgoingWriteTest {
         assertFalse("secret" in text.substringAfter("/db"))
         assertFalse("aHVudGVyMg" in text)
         assertTrue("/apis/apps/v1/" in write(group = "apps").toString())
+    }
+
+    @Test
+    fun aWriteNamesItsServerVersionAndResource() {
+        assertFailsWith<IllegalArgumentException> { write(server = "") }
+        assertFailsWith<IllegalArgumentException> { write(version = "") }
+        assertFailsWith<IllegalArgumentException> { write(resource = "") }
     }
 
     @Test
