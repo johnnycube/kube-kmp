@@ -31,6 +31,9 @@ tasks.test {
     val withWrites = configurations.testCompileClasspath
     inputs.files(readOnly).withNormalizer(ClasspathNormalizer::class.java)
     inputs.files(withWrites).withNormalizer(ClasspathNormalizer::class.java)
+    val readme = rootProject.layout.projectDirectory.file("README.md")
+    inputs.file(readme).withPathSensitivity(PathSensitivity.NONE).withPropertyName("readme")
+    systemProperty("kubekmp.consumer.readme", readme.asFile.absolutePath)
     jvmArgumentProviders.add(
         CommandLineArgumentProvider {
             listOf(

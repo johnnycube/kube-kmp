@@ -56,6 +56,16 @@ class ConsumerFenceTest {
         assertCompiles(APPLY, withWrites, OPT_IN)
     }
 
+    /** The Kotlin under "Usage" in the README, as one file. What it needs is imported by the package, as an IDE would by name. */
+    @Test
+    fun theUsageExamplesOfTheReadmeCompile() {
+        val usage = java.io.File(classpath("kubekmp.consumer.readme")).readText().substringAfter("\n## Usage\n").substringBefore("\n## ")
+        val examples = Regex("```kotlin\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(usage).map { it.groupValues[1] }
+            .filterNot { it.startsWith("// settings.gradle.kts") }.toList()
+        assertEquals(2, examples.size, usage)
+        assertCompiles((listOf(README_IMPORTS) + examples).joinToString("\n"), withWrites)
+    }
+
     private fun assertCompiles(source: String, classpath: String, vararg options: String) {
         val (code, output) = compile(source, classpath, *options)
         assertEquals(ExitCode.OK, code, output)
@@ -99,6 +109,15 @@ class ConsumerFenceTest {
     private companion object {
         const val OPT_IN = "-opt-in=io.github.johnnycube.kubekmp.writes.KubeWriteApi"
         const val OPT_IN_INTERNAL = "-opt-in=io.github.johnnycube.kubekmp.core.InternalKubeKmpApi"
+
+        val README_IMPORTS = """
+            package probe
+
+            import io.github.johnnycube.kubekmp.client.*
+            import io.github.johnnycube.kubekmp.core.*
+            import io.github.johnnycube.kubekmp.transport.*
+            import io.github.johnnycube.kubekmp.writes.*
+        """.trimIndent()
 
         val READ = """
             package probe

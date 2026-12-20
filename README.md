@@ -18,6 +18,57 @@ pod.condition("Ready")?.status                     // works for any kind, includ
 
 Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`). Web follows.
 
+## Usage
+
+Nothing is published to a Maven repository yet. Use the sources as an included build, next to your project:
+
+```kotlin
+// settings.gradle.kts
+includeBuild("../kube-kmp")
+
+// build.gradle.kts
+dependencies {
+    implementation("io.github.johnnycube:kube-kmp-client")
+    implementation("io.github.johnnycube:kube-kmp-writes") // only in the module that writes
+}
+```
+
+Make the engines once per process and a client per cluster, and close both:
+
+```kotlin
+val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
+
+suspend fun printPods(url: String, caPem: String, token: Secret) {
+    val connection = ClusterConnection(
+        ServerEndpoint.parse(url),
+        TlsConfig(TlsTrust.CustomCa(caPem)),
+        StaticTokenCredentialSource(token),
+    )
+    val engines = KubeEngines.platformDefault()
+    try {
+        KubeClients.create(connection, engines).use { client ->
+            val page = client.list(pods.inNamespace("shop"), ListOptions(limit = 100))
+            page.items.forEach { println("${it.name}: ${it.string("status", "phase")}") }
+        }
+    } finally {
+        engines.close()
+    }
+}
+```
+
+A write goes through a writer, whose check sees each request right before it leaves and may refuse it:
+
+```kotlin
+@OptIn(KubeWriteApi::class)
+suspend fun deletePod(client: KubeClient, name: String) {
+    val writer = client.writer { write -> write.namespace == "shop" }
+    writer.delete(pods.obj(name, "shop"))
+}
+```
+
+[docs/integration/transport-and-client.md](docs/integration/transport-and-client.md) goes on with watches, the informer, logs, exec and
+port-forward, [docs/integration/auth-and-config.md](docs/integration/auth-and-config.md) with kubeconfig files and OIDC logins.
+
 ## Status
 
 Version 0.5.0 (tagged `v0.5.0`, notes in `docs/releases/v0.5.0.md`), made for the pock8s app as its first consumer;
@@ -75,6 +126,11 @@ Not there yet: attach, a local port-forward listener on iOS, cloud provider logi
 
 What 1.0 needs is in [docs/ROADMAP.md](docs/ROADMAP.md). Which Kubernetes versions each release was tested against,
 and where to see the latest run of the test matrix, is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test the library, how to send a change and which rules it follows.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows on one page how it is put together.
 
 ## Security
 
