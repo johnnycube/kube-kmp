@@ -2,6 +2,12 @@
 
 A Kotlin Multiplatform Kubernetes client: pure Kotlin, dynamic first, discovery driven, built on Ktor.
 
+Its write calls change and delete things in real clusters, and the caller is responsible for what they do. Try them
+on a non-production cluster first, and use read-only credentials unless you need more. kube-kmp is provided as is,
+without warranty. It is developed with the best intentions and with security in mind, but no guarantees are given.
+
+kube-kmp is an unofficial library. It is not affiliated with or endorsed by the Kubernetes project.
+
 ```kotlin
 val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
 ResourcePaths.item(pods.obj("api-1", "shop").subresource("log"))   // /api/v1/namespaces/shop/pods/api-1/log

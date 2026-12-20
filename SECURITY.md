@@ -33,3 +33,8 @@ and JSON limits, and the build's supply chain (Gradle wrapper, dependency verifi
 
 Out of scope: vulnerabilities in Kubernetes, in OIDC providers or in third-party dependencies themselves. Report
 those upstream, but do tell us if kube-kmp uses a dependency in a way that makes it exploitable.
+
+## Warranty
+
+kube-kmp is provided as is, without warranty. It is developed with the best intentions and with security in mind,
+but no guarantees are given.

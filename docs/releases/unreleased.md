@@ -11,3 +11,8 @@ Nothing in the libraries has changed since 0.5.0; the build has.
 
 - `ktlintCheck` and `ktlintFormat` run ktlint in a forked JVM with a heap of at most 1 GB. Without a limit that JVM
   could take a quarter of the machine's memory.
+
+## Documentation
+
+- The README says what the writes do, who is responsible for them, that the library is provided as is, without guarantees, and
+  that it is unofficial. `SECURITY.md` says the part about the guarantees too.
