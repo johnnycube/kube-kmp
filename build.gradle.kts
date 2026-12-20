@@ -21,6 +21,9 @@ allprojects {
     version = "0.5.0"
 }
 
+// What the published modules bring along: the SBOMs, the licences, and no dependency that nothing uses.
+apply(from = "gradle/shipped-dependencies.gradle.kts")
+
 // Modules that use plumbing marked with InternalKubeKmpApi. Consumers outside this build must opt in
 // explicitly, which is the point of the marker.
 val sharesInternals = setOf(
