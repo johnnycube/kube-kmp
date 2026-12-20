@@ -1,0 +1,67 @@
+name: Vulnerabilities
+
+# Looks for known vulnerabilities in what the library brings to its users and in what its build uses. Every week too, because
+# they become known without a change here. The database is downloaded and read on the runner: nobody is told what is looked up.
+on:
+  pull_request:
+  schedule:
+    # Wednesdays, 05:17 UTC. GitHub disables a schedule in a public repository after 60 days without activity.
+    - cron: '17 5 * * 3'
+  workflow_dispatch:
+
+# Every job only reads the repository. Nothing here needs a secret.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+# Actions are pinned by commit, the same pins as ci.yml.
+
+jobs:
+  osv:
+    name: OSV-Scanner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the JDK and OSV-Scanner of mise.toml
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.0
+          sha256: b917962e5d89fb23b9b7ae313bcae836b8270f52a8627b2c62451bb36db0615c
+          install_args: java osv-scanner
+          cache_save: false
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-read-only: true
+
+      - name: List what the library brings
+        run: ./gradlew writeSbom
+
+      # No exception is possible here: a finding needs an update, or a decision.
+      - name: Scan what the library brings
+        run: |
+          lists=()
+          for list in kube-kmp-*/build/sbom/*.cdx.json; do lists+=(--lockfile "$list"); done
+          mise exec -- osv-scanner scan source --offline-vulnerabilities --download-offline-databases --no-resolve "${lists[@]}"
+
+      # Every file Gradle ever verifies: plugins, compilers, linters, test libraries. What is accepted there, and until when, is
+      # in gradle/osv-scanner.toml.
+      - name: Scan what the build uses
+        if: ${{ !cancelled() }}
+        run: |
+          mise exec -- osv-scanner scan source --offline-vulnerabilities --download-offline-databases --no-resolve \
+            --config gradle/osv-scanner.toml --lockfile gradle/verification-metadata.xml
