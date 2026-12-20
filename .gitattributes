@@ -1,0 +1,8 @@
+# Text is LF in every checkout, whatever the machine's setting.
+* text=auto eol=lf
+
+# Kept byte for byte: Gradle's start script for Windows has its own line ends, and a licence text is never changed.
+*.bat -text
+LICENSE* -text
+
+*.jar binary

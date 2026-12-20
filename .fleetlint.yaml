@@ -1,0 +1,37 @@
+# .fleetlint.yaml: https://github.com/fleetlint/fleetlint
+version: 1
+extends:
+  - fleetlint:recommended
+facts:
+  tier: 1
+# artifacts: none detected. When a publish step hides in a reusable workflow, list it under `facts.artifacts`
+# as `{kind, name, workflows}`.
+scopes:   # each directory is checked as a project of the stacks listed, as detected at init
+  - path: .
+    stacks: [kotlin]
+  - path: kube-kmp-auth
+    stacks: [kotlin]
+  - path: kube-kmp-auth-ktor
+    stacks: [kotlin]
+  - path: kube-kmp-client
+    stacks: [kotlin]
+  - path: kube-kmp-config
+    stacks: [kotlin]
+  - path: kube-kmp-core
+    stacks: [kotlin]
+  - path: kube-kmp-crypto
+    stacks: [kotlin]
+  - path: kube-kmp-stream
+    stacks: [kotlin]
+  - path: kube-kmp-testing
+    stacks: [kotlin]
+  - path: kube-kmp-transport
+    stacks: [kotlin]
+  - path: kube-kmp-writes
+    stacks: [kotlin]
+  - path: kube-kmp-yaml
+    stacks: [kotlin]
+# discovered: forge=github visibility=unknown tier=1 (configured) layout=workspace release=no taskrunner=gradle container=none
+# The stacks and artifacts listed above are what fleetlint checks: the lists replace detection, and `fleetlint check`
+# notes what detection finds beyond them. Everything else is re-detected on every run; pin tier or visibility under
+# `facts:` when detection is wrong.

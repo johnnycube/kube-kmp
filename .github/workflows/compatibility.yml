@@ -154,12 +154,14 @@ jobs:
           ref: ${{ needs.versions.outputs.commit }}
           persist-credentials: false
 
-      - name: Set up JDK 27
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      # The JDK of mise.toml, checked against its sum in mise.lock. Reads the cache ci.yml writes on main.
+      - name: Set up the JDK
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          distribution: temurin
-          java-version: '27'
-          verify-signature: true
+          version: 2026.12.0
+          sha256: b917962e5d89fb23b9b7ae313bcae836b8270f52a8627b2c62451bb36db0615c
+          install_args: java
+          cache_save: false
 
       # Also validates gradle/wrapper/gradle-wrapper.jar. Reads the cache ci.yml writes on main and never writes one.
       - name: Set up Gradle

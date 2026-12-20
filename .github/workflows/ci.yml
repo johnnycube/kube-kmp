@@ -32,6 +32,33 @@ defaults:
 # comes back with the iOS app.
 
 jobs:
+  checks:
+    name: Hooks, secrets and workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The whole history, for the search for secrets.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # mise.lock has the sum of each tool, and the action then installs nothing that is not in it.
+      - name: Set up the tools of mise.toml
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.0
+          sha256: b917962e5d89fb23b9b7ae313bcae836b8270f52a8627b2c62451bb36db0615c
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+
+      # The hooks of .pre-commit-config.yaml over every file: ktlint, actionlint, zizmor and fleetlint among them.
+      - name: Run the hooks
+        run: mise exec -- prek run --all-files --show-diff-on-failure
+
+      - name: Look for secrets in the history
+        run: mise exec -- gitleaks git --redact --no-banner
+
   jvm:
     name: Build and JVM tests (Linux)
     runs-on: ubuntu-24.04
@@ -49,12 +76,14 @@ jobs:
         timeout-minutes: 1
         run: compatibility/images.sh --check
 
-      - name: Set up JDK 27
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      # The JDK of mise.toml, checked against its sum in mise.lock. Only main writes the cache.
+      - name: Set up the JDK
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          distribution: temurin
-          java-version: '27'
-          verify-signature: true
+          version: 2026.12.0
+          sha256: b917962e5d89fb23b9b7ae313bcae836b8270f52a8627b2c62451bb36db0615c
+          install_args: java
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
 
       # Also validates gradle/wrapper/gradle-wrapper.jar against the checksums Gradle publishes. The basic cache
       # provider is the open-source one; it writes the cache only on main.
@@ -63,8 +92,9 @@ jobs:
         with:
           cache-provider: basic
 
-      # build runs the JVM tests, the ABI check (checkKotlinAbi), ktlint and the iOS klib compilations, which
-      # Kotlin cross-compiles on Linux. Every dependency is checked against gradle/verification-metadata.xml.
+      # build runs the JVM tests, the ABI check (checkKotlinAbi), ktlint, the coverage bounds and the iOS klib
+      # compilations, which Kotlin cross-compiles on Linux. Every dependency is checked
+      # against gradle/verification-metadata.xml.
       - name: Build
         run: ./gradlew build --continue --stacktrace
 

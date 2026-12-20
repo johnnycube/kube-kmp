@@ -1,0 +1,49 @@
+# Runs on each commit once you have said `prek install`, and in CI over every file. The tools come from mise.toml. Nothing here
+# builds: that is `./gradlew build`.
+minimum_prek_version: "0.6.0"
+repos:
+  - repo: builtin
+    hooks:
+      - id: trailing-whitespace
+        # Copied or generated, and kept as they came.
+        exclude: ^(LICENSE|gradlew.*|.*\.api)$
+      - id: end-of-file-fixer
+        exclude: ^(LICENSE|gradlew.*|gradle/verification-metadata\.xml|.*\.api)$
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: check-json
+      - id: check-toml
+      - id: check-xml
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: no secrets in what is committed
+        language: system
+        entry: mise exec -- gitleaks git --staged --redact --no-banner --log-level warn
+        pass_filenames: false
+      - id: ktlint
+        name: ktlint formats the changed Kotlin
+        language: system
+        entry: mise exec -- ktlint --relative --format --log-level=error
+        types_or: [kotlin]
+        require_serial: true
+      - id: actionlint
+        name: actionlint
+        language: system
+        entry: mise exec -- actionlint
+        files: ^\.github/workflows/
+      - id: zizmor
+        name: zizmor
+        language: system
+        entry: mise exec -- zizmor --quiet --offline
+        files: ^\.github/
+        pass_filenames: false
+        args: [.github]
+      - id: fleetlint
+        name: fleetlint, the setup of the repository
+        language: system
+        entry: mise exec -- fleetlint check --fail-on warning
+        pass_filenames: false
+        always_run: true
