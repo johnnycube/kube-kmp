@@ -2,8 +2,10 @@ import kotlinx.kover.gradle.plugin.dsl.KoverProjectExtension
 import org.codehaus.mojo.animal_sniffer.ClassListBuilder
 import org.codehaus.mojo.animal_sniffer.SignatureChecker
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 
 buildscript {
     dependencies {
@@ -43,6 +45,23 @@ val sharesInternals = setOf(
 subprojects {
     plugins.withId("org.jetbrains.kotlin.multiplatform") {
         extensions.configure<KotlinMultiplatformExtension> {
+            // What a consumer needs: its compiler reads class files up to one version above its own. So the code and the
+            // standard library it asks for stay at 2.3 while the build's compiler moves on; consumer-check compiles with
+            // Kotlin 2.3.0. (kotlinx.serialization brings the standard library 2.4, so Kotlin 2.2 is not enough, see
+            // gradle/libs.versions.toml.)
+            compilerOptions {
+                languageVersion = KotlinVersion.KOTLIN_2_3
+                apiVersion = KotlinVersion.KOTLIN_2_3
+            }
+            coreLibrariesVersion = libs.versions.kotlin.consumer.stdlib.get()
+            // The class library of Java 17, which the JVM artifacts need, and not the one of the JDK that builds: what came
+            // later would compile, pass every test here and be missing at run time. The tests may use it. checkAndroidApi
+            // below holds the same classes to Android API 30.
+            targets.withType<KotlinJvmTarget>().configureEach {
+                compilations.named("main") {
+                    compileTaskProvider.configure { compilerOptions.freeCompilerArgs.add("-Xjdk-release=17") }
+                }
+            }
             // Kotlin's built-in ABI validation: the public API of every module is recorded in api/ (a JVM dump and
             // a klib dump for the iOS targets) and `check` fails when it changes. After a deliberate API change, run
             // `./gradlew updateKotlinAbi` and commit the dumps. Plumbing marked InternalKubeKmpApi is not public API

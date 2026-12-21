@@ -143,6 +143,11 @@ auth-ktor depends on auth, transport and Ktor core (not on client: it takes `Kub
 ## Rules
 
 - Explicit API mode is on. Every public declaration is deliberate and documented.
+- The published modules are compiled for Kotlin 2.3 (language, API and standard library) by the build's newer compiler, and
+  their JVM main code against the class library of Java 17 (`-Xjdk-release`), both in the root `build.gradle.kts`.
+  `compileWithOlderKotlin` in `consumer-check` compiles `OlderKotlinUse.kt` with Kotlin 2.3.0, the oldest a consumer can use:
+  kotlinx.serialization 1.13.0 brings the standard library 2.4, which Kotlin 2.2 (that of the Android Gradle plugin 9.5)
+  cannot read. Raise a level only in a minor release, with a note.
 - Dynamic first. No feature may require a compiled model of a kind. Typed models are an
   optional layer for later.
 - Nothing is hard-coded about which kinds exist. Kinds, short names, verbs and scope come
