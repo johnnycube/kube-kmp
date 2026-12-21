@@ -143,6 +143,11 @@ auth-ktor depends on auth, transport and Ktor core (not on client: it takes `Kub
 ## Rules
 
 - Explicit API mode is on. Every public declaration is deliberate and documented.
+- No public data class ([decision 0004](docs/decisions/0004-api-that-can-grow.md)): a model or an options class is a plain
+  class with `equals`, `hashCode` and `toString`. A new property goes last in the constructor, with a default, and into all
+  three; the old constructor stays, hidden. `checkNoDataClasses` refuses a public `copy` or `componentN` in the dumps, and
+  `PublicModelsTest`, run in every module, changes each constructor parameter of such a class on its own and wants to see it in
+  all three, or a reason in the test why not.
 - The published modules are compiled for Kotlin 2.3 (language, API and standard library) by the build's newer compiler, and
   their JVM main code against the class library of Java 17 (`-Xjdk-release`), both in the root `build.gradle.kts`.
   `compileWithOlderKotlin` in `consumer-check` compiles `OlderKotlinUse.kt` with Kotlin 2.3.0, the oldest a consumer can use:

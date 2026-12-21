@@ -397,3 +397,53 @@ val checkCompatibilityDoc = tasks.register<CheckCompatibilityDoc>("checkCompatib
 tasks.named("check") {
     dependsOn(checkCompatibilityDoc)
 }
+
+/**
+ * No public class is a data class (docs/decisions/0004-api-that-can-grow.md): its generated `copy` and `componentN` would make
+ * every property added later a break. Reads the ABI dumps, which checkKotlinAbi ties to the code, and fails on any public
+ * `copy` or `componentN` in them, so a data class that comes back fails the build with the next dump update.
+ */
+abstract class CheckNoDataClasses : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val dumps: ConfigurableFileCollection
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val generated = Regex("""\bfun (copy|component\d+) ?\(""")
+        val found = dumps.files.sortedBy { it.path }.flatMap { dump ->
+            var owner = ""
+            dump.readLines().mapNotNull { line ->
+                if (CLASS.containsMatchIn(line)) owner = line.trim().substringBefore(" {")
+                if (generated.containsMatchIn(line)) "${dump.name}: $owner: ${line.trim().substringBefore(" //")}" else null
+            }
+        }
+        if (found.isNotEmpty()) {
+            throw GradleException(
+                "Public data classes, or functions that look like theirs, are in the API. Write a plain class with equals, " +
+                    "hashCode and toString instead (CONTRIBUTING.md, \"The public API\"):\n" + found.joinToString("\n"),
+            )
+        }
+        report.get().asFile.writeText("No public copy or componentN in ${dumps.files.size} dumps.\n")
+    }
+
+    private companion object {
+        val CLASS = Regex("""^\s*(public |final |open |abstract |sealed |data )*(class|interface|object) """)
+    }
+}
+
+val checkNoDataClasses = tasks.register<CheckNoDataClasses>("checkNoDataClasses") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Checks that no public class is a data class, by the ABI dumps."
+    dumps.from(fileTree(rootDir) { include("kube-kmp-*/api/*.api") })
+    report.set(layout.buildDirectory.file("reports/api/no-data-classes.txt"))
+    // After a dump update in the same build.
+    mustRunAfter(published.map { "${it.path}:updateKotlinAbi" })
+}
+
+tasks.named("check") {
+    dependsOn(checkNoDataClasses)
+}
