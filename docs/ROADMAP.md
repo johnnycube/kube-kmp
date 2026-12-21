@@ -87,15 +87,8 @@ released versions are frozen, and every release's notes state the tested range.
   - Open: the Darwin engine (NSURLSession) and CIO have no such guard and rely on the check before the engine.
     Whether NSURLSession sends a request again on a device is untested; the Darwin engine has not run.
   - Open: verify the guard again at every OkHttp version bump: read the four classes above and run the tests above.
-- **API questions from the review of server-side apply,** for the API review before 1.0. Not decided:
-  - Data classes in the public API (`ApplyOptions`, `DeleteOptions`, `FieldManagerConflict`, `Patch.*`,
-    `DeleteResult.*` and others): their constructors and `copy` are part of the ABI, so a new property is a
-    breaking change once the API is frozen.
-  - The field manager lives in four places: `WriteOptions.fieldManager`, `ApplyOptions.fieldManager`,
-    `Patch.Apply.fieldManager` and `KubeClientConfig.defaultFieldManager`. With it: `ApplyOptions` is flat, where
-    the options of the other writes nest a `WriteOptions`.
-  - `FieldManagerConflict.time` is a `String`; an `Instant` would be the type the rest of the library uses for
-    times.
-  - The edit pipeline of the app: apply the edited object, or `update` with its resource version. The library
-    offers both and describes what each does to the fields of others
-    (`docs/integration/transport-and-client.md`, "Saving an edit"); which one to use is the app's decision.
+- **API questions from the review of server-side apply:** decided on 21 December 2026. No public data class
+  ([decision 0004](decisions/0004-api-that-can-grow.md)); the field manager keeps its four places, each with one job,
+  `ApplyOptions` stays flat, and times read from the cluster stay text
+  ([decision 0006](decisions/0006-field-manager-and-times.md)). Whether the app saves an edit by apply or by update is
+  the app's choice. 1.0 publishes the JVM artifacts only ([decision 0005](decisions/0005-jvm-artifacts-only.md)).
