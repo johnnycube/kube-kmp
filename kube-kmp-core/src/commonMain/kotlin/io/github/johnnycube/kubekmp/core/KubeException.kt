@@ -220,7 +220,7 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
                     }
                 }
                 val fromBody = parsed?.takeIf { KubeStatus.isStatus(it) }?.let { KubeStatus.fromJson(it) }
-                val status = fromBody?.copy(code = httpStatus, status = fromBody.status ?: "Failure")
+                val status = fromBody?.withCode(httpStatus, fromBody.status ?: "Failure")
                     ?: KubeStatus(code = httpStatus, status = "Failure", reason = REASONS[httpStatus])
                 return Api(status, parseRetryAfter(retryAfterHeader), warnings)
             }
@@ -228,7 +228,7 @@ public sealed class KubeException(message: String, cause: Throwable?) : Exceptio
             /** Builds the exception for an `ERROR` event of a watch stream. */
             @InternalKubeKmpApi
             public fun fromWatchError(status: KubeStatus): Api =
-                Api(if (status.code in 100..599) status else status.copy(code = 500))
+                Api(if (status.code in 100..599) status else status.withCode(500))
 
             /** `Retry-After` as seconds. HTTP dates are ignored: they need a clock and the API server never sends them. */
             @InternalKubeKmpApi
@@ -390,15 +390,33 @@ public sealed interface TransportFailure {
      * The server presented a chain without any of the pinned CA keys. The connection is blocked until the user
      * confirms the new CA; [presentedSpkiSha256] is what to show and, after confirmation, to pin.
      */
-    public data class CaChanged(
+    public class CaChanged(
         /** The pins that were expected. */
-        val pinnedSpkiSha256: Set<Sha256Fingerprint>,
+        public val pinnedSpkiSha256: Set<Sha256Fingerprint>,
         /** SHA-256 of the SPKI of each CA certificate the server presented, closest to the leaf first. */
-        val presentedSpkiSha256: List<Sha256Fingerprint>,
-    ) : TransportFailure
+        public val presentedSpkiSha256: List<Sha256Fingerprint>,
+    ) : TransportFailure {
+        override fun equals(other: Any?): Boolean = other is CaChanged &&
+            other.pinnedSpkiSha256 == pinnedSpkiSha256 &&
+            other.presentedSpkiSha256 == presentedSpkiSha256
+
+        override fun hashCode(): Int {
+            var result = pinnedSpkiSha256.hashCode()
+            result = 31 * result + presentedSpkiSha256.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "CaChanged(pinnedSpkiSha256=$pinnedSpkiSha256, presentedSpkiSha256=$presentedSpkiSha256)"
+    }
 
     /** A timeout in [phase]. */
-    public data class Timeout(val phase: TimeoutPhase) : TransportFailure
+    public class Timeout(public val phase: TimeoutPhase) : TransportFailure {
+        override fun equals(other: Any?): Boolean = other is Timeout && other.phase == phase
+
+        override fun hashCode(): Int = phase.hashCode()
+
+        override fun toString(): String = "Timeout(phase=$phase)"
+    }
 
     /** DNS failure, connection refused, no route. */
     public data object Unreachable : TransportFailure
@@ -411,7 +429,17 @@ public sealed interface TransportFailure {
     public data object ConnectionLost : TransportFailure
 
     /** A response exceeded [limit], configured as [limitBytes]. */
-    public data class ResponseTooLarge(val limit: SizeLimit, val limitBytes: Long) : TransportFailure
+    public class ResponseTooLarge(public val limit: SizeLimit, public val limitBytes: Long) : TransportFailure {
+        override fun equals(other: Any?): Boolean = other is ResponseTooLarge && other.limit == limit && other.limitBytes == limitBytes
+
+        override fun hashCode(): Int {
+            var result = limit.hashCode()
+            result = 31 * result + limitBytes.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "ResponseTooLarge(limit=$limit, limitBytes=$limitBytes)"
+    }
 
     /** The server answered with a redirect. Redirects are never followed, so credentials cannot leak to another origin. */
     public data object RedirectRefused : TransportFailure
@@ -420,7 +448,13 @@ public sealed interface TransportFailure {
     public data object InsecureTransportRefused : TransportFailure
 
     /** The answer was not valid HTTP or not what the protocol requires, for example a WebSocket subprotocol that was not offered. */
-    public data class Protocol(val detail: String) : TransportFailure
+    public class Protocol(public val detail: String) : TransportFailure {
+        override fun equals(other: Any?): Boolean = other is Protocol && other.detail == detail
+
+        override fun hashCode(): Int = detail.hashCode()
+
+        override fun toString(): String = "Protocol(detail=$detail)"
+    }
 }
 
 /**

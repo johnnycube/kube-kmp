@@ -16,28 +16,28 @@ import kotlin.time.Duration.Companion.seconds
  * Timeouts of one client. Each expiry fails with [KubeException.Transport] and [TransportFailure.Timeout]
  * naming the phase.
  */
-public data class Timeouts(
+public class Timeouts(
     /** TCP plus TLS setup. */
-    val connect: Duration = 10.seconds,
+    public val connect: Duration = 10.seconds,
     /**
      * Longest silence between two reads of a response, including a pod log without follow. Applied to a watch only
      * until its headers arrive (see [watchIdle] for its body), and not to a followed log, which stays open while the
      * container is quiet.
      */
-    val read: Duration = 30.seconds,
+    public val read: Duration = 30.seconds,
     /** A whole non-streaming request, body included. Not applied to watches, logs and WebSockets. */
-    val request: Duration = 60.seconds,
+    public val request: Duration = 60.seconds,
     /**
      * Longest silence on a watch. Servers send a bookmark about once a minute when bookmarks are allowed,
      * so a silent watch is a dead connection.
      */
-    val watchIdle: Duration = 3.minutes,
+    public val watchIdle: Duration = 3.minutes,
     /**
      * Interval of the WebSocket pings of exec sessions, so that a connection that died without a word (a phone that
      * lost its network) ends the session instead of waiting for ever: a ping without pong within the interval fails
      * it. Zero sends no pings. Applied by the OkHttp engine; the CIO and Darwin engines send none.
      */
-    val webSocketPing: Duration = 30.seconds,
+    public val webSocketPing: Duration = 30.seconds,
 ) {
     init {
         require(connect.isPositive() && read.isPositive() && request.isPositive() && watchIdle.isPositive()) {
@@ -45,6 +45,25 @@ public data class Timeouts(
         }
         require(!webSocketPing.isNegative()) { "webSocketPing must not be negative" }
     }
+
+    override fun equals(other: Any?): Boolean = other is Timeouts &&
+        other.connect == connect &&
+        other.read == read &&
+        other.request == request &&
+        other.watchIdle == watchIdle &&
+        other.webSocketPing == webSocketPing
+
+    override fun hashCode(): Int {
+        var result = connect.hashCode()
+        result = 31 * result + read.hashCode()
+        result = 31 * result + request.hashCode()
+        result = 31 * result + watchIdle.hashCode()
+        result = 31 * result + webSocketPing.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "Timeouts(connect=$connect, read=$read, request=$request, watchIdle=$watchIdle, " +
+        "webSocketPing=$webSocketPing)"
 }
 
 /**
@@ -52,15 +71,15 @@ public data class Timeouts(
  * multiplied by a random factor in `[1 - jitter, 1 + jitter]`. The random source is injected, so tests are
  * deterministic.
  */
-public data class Backoff(
+public class Backoff(
     /** Delay before the first retry. */
-    val initial: Duration = 1.seconds,
+    public val initial: Duration = 1.seconds,
     /** Upper bound before jitter. */
-    val max: Duration = 30.seconds,
+    public val max: Duration = 30.seconds,
     /** Growth per attempt. */
-    val multiplier: Double = 2.0,
+    public val multiplier: Double = 2.0,
     /** Relative jitter, 0 to 1. */
-    val jitter: Double = 0.2,
+    public val jitter: Double = 0.2,
 ) {
     init {
         require(initial.isPositive() && max >= initial) { "need 0 < initial <= max" }
@@ -77,6 +96,22 @@ public data class Backoff(
         val factor = 1.0 - jitter + 2.0 * jitter * random.nextDouble()
         return capped * factor
     }
+
+    override fun equals(other: Any?): Boolean = other is Backoff &&
+        other.initial == initial &&
+        other.max == max &&
+        other.multiplier.compareTo(multiplier) == 0 &&
+        other.jitter.compareTo(jitter) == 0
+
+    override fun hashCode(): Int {
+        var result = initial.hashCode()
+        result = 31 * result + max.hashCode()
+        result = 31 * result + multiplier.hashCode()
+        result = 31 * result + jitter.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "Backoff(initial=$initial, max=$max, multiplier=$multiplier, jitter=$jitter)"
 
     private companion object {
         const val MAX_EXPONENT = 30
@@ -110,7 +145,13 @@ public enum class HttpMethod(
 /** What [RetryPolicy.decide] concluded. */
 public sealed interface RetryDecision {
     /** Retry after [delay]. */
-    public data class Retry(val delay: Duration) : RetryDecision
+    public class Retry(public val delay: Duration) : RetryDecision {
+        override fun equals(other: Any?): Boolean = other is Retry && other.delay == delay
+
+        override fun hashCode(): Int = delay.hashCode()
+
+        override fun toString(): String = "Retry(delay=$delay)"
+    }
 
     /** Give up and throw the failure. */
     public data object GiveUp : RetryDecision
@@ -139,13 +180,13 @@ public sealed interface RetryDecision {
  *   failures are never retried, nor a write that the caller's last-moment check stopped
  *   ([KubeException.NotSent]).
  */
-public data class RetryPolicy(
+public class RetryPolicy(
     /** Attempts in total, including the first. 1 disables retries. */
-    val maxAttempts: Int = 3,
+    public val maxAttempts: Int = 3,
     /** Delay between attempts. */
-    val backoff: Backoff = Backoff(initial = 500.milliseconds, max = 5.seconds),
+    public val backoff: Backoff = Backoff(initial = 500.milliseconds, max = 5.seconds),
     /** Longest `Retry-After` the client waits for. */
-    val maxRetryAfter: Duration = 30.seconds,
+    public val maxRetryAfter: Duration = 30.seconds,
 ) {
     init {
         require(maxAttempts >= 1) { "maxAttempts must be at least 1" }
@@ -173,28 +214,42 @@ public data class RetryPolicy(
         if (retryAfter != null && retryAfter > maxRetryAfter) return RetryDecision.GiveUp
         return RetryDecision.Retry(if (retryAfter != null && retryAfter > backoffDelay) retryAfter else backoffDelay)
     }
+
+    override fun equals(other: Any?): Boolean = other is RetryPolicy &&
+        other.maxAttempts == maxAttempts &&
+        other.backoff == backoff &&
+        other.maxRetryAfter == maxRetryAfter
+
+    override fun hashCode(): Int {
+        var result = maxAttempts.hashCode()
+        result = 31 * result + backoff.hashCode()
+        result = 31 * result + maxRetryAfter.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "RetryPolicy(maxAttempts=$maxAttempts, backoff=$backoff, maxRetryAfter=$maxRetryAfter)"
 }
 
 /** Size limits per client. Exceeding one fails with [TransportFailure.ResponseTooLarge]; JSON limits truncate. */
-public data class TransportLimits(
+public class TransportLimits(
     /** Largest response body read into memory. */
-    val maxBodyBytes: Long = KubeLimits.MAX_BODY_BYTES,
+    public val maxBodyBytes: Long = KubeLimits.MAX_BODY_BYTES,
     /** Longest watch line. */
-    val maxWatchLineBytes: Int = KubeLimits.MAX_WATCH_LINE_BYTES,
+    public val maxWatchLineBytes: Int = KubeLimits.MAX_WATCH_LINE_BYTES,
     /**
      * Largest WebSocket frame. The exec session checks every frame it receives against it; the OkHttp engine has no
      * frame limit of its own and has read the frame into memory by then.
      */
-    val maxWebSocketFrameBytes: Int = KubeLimits.MAX_WEBSOCKET_FRAME_BYTES,
+    public val maxWebSocketFrameBytes: Int = KubeLimits.MAX_WEBSOCKET_FRAME_BYTES,
     /** Depth and element limits applied before any `KubeObject` is built. */
-    val json: JsonLimits = JsonLimits(),
+    public val json: JsonLimits = JsonLimits(),
     /** Longest pod log line kept. Longer lines are cut and flagged as truncated instead of failing the stream. */
-    val maxLogLineBytes: Int = KubeLimits.MAX_LOG_LINE_BYTES,
+    public val maxLogLineBytes: Int = KubeLimits.MAX_LOG_LINE_BYTES,
     /**
      * Most output of an exec session held for a consumer that has not read it yet. More fails the session with
      * `ResponseTooLarge(STREAM_BACKLOG)`.
      */
-    val maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES,
+    public val maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES,
 ) {
     init {
         require(
@@ -203,26 +258,66 @@ public data class TransportLimits(
             "limits must be positive"
         }
     }
+
+    override fun equals(other: Any?): Boolean = other is TransportLimits &&
+        other.maxBodyBytes == maxBodyBytes &&
+        other.maxWatchLineBytes == maxWatchLineBytes &&
+        other.maxWebSocketFrameBytes == maxWebSocketFrameBytes &&
+        other.json == json &&
+        other.maxLogLineBytes == maxLogLineBytes &&
+        other.maxStreamBacklogBytes == maxStreamBacklogBytes
+
+    override fun hashCode(): Int {
+        var result = maxBodyBytes.hashCode()
+        result = 31 * result + maxWatchLineBytes.hashCode()
+        result = 31 * result + maxWebSocketFrameBytes.hashCode()
+        result = 31 * result + json.hashCode()
+        result = 31 * result + maxLogLineBytes.hashCode()
+        result = 31 * result + maxStreamBacklogBytes.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "TransportLimits(maxBodyBytes=$maxBodyBytes, maxWatchLineBytes=$maxWatchLineBytes, " +
+        "maxWebSocketFrameBytes=$maxWebSocketFrameBytes, json=$json, maxLogLineBytes=$maxLogLineBytes, " +
+        "maxStreamBacklogBytes=$maxStreamBacklogBytes)"
 }
 
 /** Transport settings shared by all requests of one client. */
-public data class TransportConfig(
+public class TransportConfig(
     /** Timeouts. */
-    val timeouts: Timeouts = Timeouts(),
+    public val timeouts: Timeouts = Timeouts(),
     /** Retries of single requests. */
-    val retry: RetryPolicy = RetryPolicy(),
+    public val retry: RetryPolicy = RetryPolicy(),
     /** Size limits. */
-    val limits: TransportLimits = TransportLimits(),
+    public val limits: TransportLimits = TransportLimits(),
     /** `User-Agent` header. Printable ASCII, at most 256 characters. */
-    val userAgent: String = DEFAULT_USER_AGENT,
+    public val userAgent: String = DEFAULT_USER_AGENT,
     /** Ask for gzip responses. Decompressed size still counts against [TransportLimits.maxBodyBytes]. */
-    val gzip: Boolean = true,
+    public val gzip: Boolean = true,
 ) {
     init {
         require(userAgent.isNotEmpty() && userAgent.length <= MAX_USER_AGENT && userAgent.all { it.code in 0x20..0x7E }) {
             "userAgent must be 1 to 256 printable ASCII characters"
         }
     }
+
+    override fun equals(other: Any?): Boolean = other is TransportConfig &&
+        other.timeouts == timeouts &&
+        other.retry == retry &&
+        other.limits == limits &&
+        other.userAgent == userAgent &&
+        other.gzip == gzip
+
+    override fun hashCode(): Int {
+        var result = timeouts.hashCode()
+        result = 31 * result + retry.hashCode()
+        result = 31 * result + limits.hashCode()
+        result = 31 * result + userAgent.hashCode()
+        result = 31 * result + gzip.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "TransportConfig(timeouts=$timeouts, retry=$retry, limits=$limits, userAgent=$userAgent, gzip=$gzip)"
 
     public companion object {
         /** Default `User-Agent`. */

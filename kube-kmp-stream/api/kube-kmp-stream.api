@@ -26,10 +26,6 @@ public final class io/github/johnnycube/kubekmp/stream/ChannelProtocol$Companion
 
 public final class io/github/johnnycube/kubekmp/stream/ExecExit {
 	public fun <init> (ILio/github/johnnycube/kubekmp/core/KubeStatus;)V
-	public final fun component1 ()I
-	public final fun component2 ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
-	public final fun copy (ILio/github/johnnycube/kubekmp/core/KubeStatus;)Lio/github/johnnycube/kubekmp/stream/ExecExit;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/stream/ExecExit;ILio/github/johnnycube/kubekmp/core/KubeStatus;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/stream/ExecExit;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCode ()I
 	public final fun getStatus ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
@@ -59,16 +55,6 @@ public final class io/github/johnnycube/kubekmp/stream/ExecKt {
 public final class io/github/johnnycube/kubekmp/stream/ExecOptions {
 	public fun <init> (Ljava/util/List;Ljava/lang/String;ZZZZLio/github/johnnycube/kubekmp/stream/TerminalSize;Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;ZZZZLio/github/johnnycube/kubekmp/stream/TerminalSize;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/util/List;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Z
-	public final fun component4 ()Z
-	public final fun component5 ()Z
-	public final fun component6 ()Z
-	public final fun component7 ()Lio/github/johnnycube/kubekmp/stream/TerminalSize;
-	public final fun component8 ()Ljava/util/List;
-	public final fun copy (Ljava/util/List;Ljava/lang/String;ZZZZLio/github/johnnycube/kubekmp/stream/TerminalSize;Ljava/util/List;)Lio/github/johnnycube/kubekmp/stream/ExecOptions;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/stream/ExecOptions;Ljava/util/List;Ljava/lang/String;ZZZZLio/github/johnnycube/kubekmp/stream/TerminalSize;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/stream/ExecOptions;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCommand ()Ljava/util/List;
 	public final fun getContainer ()Ljava/lang/String;
@@ -134,10 +120,6 @@ public final class io/github/johnnycube/kubekmp/stream/PortForwardOptions {
 	public static final field DEFAULT_MAX_BUFFERED_BYTES I
 	public fun <init> (II)V
 	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()I
-	public final fun component2 ()I
-	public final fun copy (II)Lio/github/johnnycube/kubekmp/stream/PortForwardOptions;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/stream/PortForwardOptions;IIILjava/lang/Object;)Lio/github/johnnycube/kubekmp/stream/PortForwardOptions;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getMaxBufferedBytes ()I
 	public final fun getPort ()I
@@ -173,10 +155,6 @@ public final class io/github/johnnycube/kubekmp/stream/StreamFrame$Empty : io/gi
 
 public final class io/github/johnnycube/kubekmp/stream/StreamFrame$Exit : io/github/johnnycube/kubekmp/stream/StreamFrame {
 	public fun <init> (Ljava/lang/Integer;Lio/github/johnnycube/kubekmp/core/KubeStatus;)V
-	public final fun component1 ()Ljava/lang/Integer;
-	public final fun component2 ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
-	public final fun copy (Ljava/lang/Integer;Lio/github/johnnycube/kubekmp/core/KubeStatus;)Lio/github/johnnycube/kubekmp/stream/StreamFrame$Exit;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/stream/StreamFrame$Exit;Ljava/lang/Integer;Lio/github/johnnycube/kubekmp/core/KubeStatus;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/stream/StreamFrame$Exit;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getExitCode ()Ljava/lang/Integer;
 	public final fun getStatus ()Lio/github/johnnycube/kubekmp/core/KubeStatus;
@@ -196,9 +174,6 @@ public final class io/github/johnnycube/kubekmp/stream/StreamFrame$Stdout : io/g
 
 public final class io/github/johnnycube/kubekmp/stream/StreamFrame$Unknown : io/github/johnnycube/kubekmp/stream/StreamFrame {
 	public fun <init> (I)V
-	public final fun component1 ()I
-	public final fun copy (I)Lio/github/johnnycube/kubekmp/stream/StreamFrame$Unknown;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/stream/StreamFrame$Unknown;IILjava/lang/Object;)Lio/github/johnnycube/kubekmp/stream/StreamFrame$Unknown;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getChannel ()I
 	public fun hashCode ()I
@@ -207,10 +182,6 @@ public final class io/github/johnnycube/kubekmp/stream/StreamFrame$Unknown : io/
 
 public final class io/github/johnnycube/kubekmp/stream/TerminalSize {
 	public fun <init> (II)V
-	public final fun component1 ()I
-	public final fun component2 ()I
-	public final fun copy (II)Lio/github/johnnycube/kubekmp/stream/TerminalSize;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/stream/TerminalSize;IIILjava/lang/Object;)Lio/github/johnnycube/kubekmp/stream/TerminalSize;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getColumns ()I
 	public final fun getRows ()I

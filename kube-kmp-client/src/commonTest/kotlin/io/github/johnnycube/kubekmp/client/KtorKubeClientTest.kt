@@ -81,7 +81,7 @@ class KtorKubeClientTest {
     @Test
     fun writesUseTheirVerbContentTypeBodyAndDefaultFieldManager() = runTest {
         val api = MockApi(this).json(pod("a"), 201).json(pod("a", "2")).json(pod("a", "3")).json(pod("a", "4"))
-        val client = api.client(MockApi.fastConfig().copy(defaultFieldManager = "pock8s"))
+        val client = api.client(MockApi.fastConfig(defaultFieldManager = "pock8s"))
         val target = pods.obj("a", "shop")
         client.writer().create(pods.inNamespace("shop"), KubeObject.parse(pod("a")))
         client.writer().update(target, KubeObject.parse(pod("a")), UpdateOptions(WriteOptions(dryRun = true)))

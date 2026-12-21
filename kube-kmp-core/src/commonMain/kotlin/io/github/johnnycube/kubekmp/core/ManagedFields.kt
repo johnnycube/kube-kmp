@@ -222,13 +222,25 @@ public class ManagedFieldsEntry(
  */
 public sealed class PathStep {
     /** The field [name] of a map or a struct. */
-    public data class Field(val name: String) : PathStep()
+    public class Field(public val name: String) : PathStep() {
+        override fun equals(other: Any?): Boolean = other is Field && other.name == name
+
+        override fun hashCode(): Int = name.hashCode()
+
+        override fun toString(): String = "Field(name=$name)"
+    }
 
     /** The item at [index] of a list, from 0. */
-    public data class Index(val index: Int) : PathStep() {
+    public class Index(public val index: Int) : PathStep() {
         init {
             require(index >= 0) { "A list index is not negative" }
         }
+
+        override fun equals(other: Any?): Boolean = other is Index && other.index == index
+
+        override fun hashCode(): Int = index.hashCode()
+
+        override fun toString(): String = "Index(index=$index)"
     }
 }
 
@@ -286,16 +298,40 @@ public class FieldSet internal constructor(
     /** One element of a path in a set, as the server writes them. */
     public sealed class Element {
         /** `f:<name>`: a field of a map or a struct. */
-        public data class Field(val name: String) : Element()
+        public class Field(public val name: String) : Element() {
+            override fun equals(other: Any?): Boolean = other is Field && other.name == name
+
+            override fun hashCode(): Int = name.hashCode()
+
+            override fun toString(): String = "Field(name=$name)"
+        }
 
         /** `k:{...}`: the item of a keyed list whose key fields have these values, `{"name":"web"}`. */
-        public data class Key(val fields: JsonObject) : Element()
+        public class Key(public val fields: JsonObject) : Element() {
+            override fun equals(other: Any?): Boolean = other is Key && other.fields == fields
+
+            override fun hashCode(): Int = fields.hashCode()
+
+            override fun toString(): String = "Key(fields=$fields)"
+        }
 
         /** `v:<json>`: the item of a set (a list of distinct scalars) with this value. */
-        public data class Value(val value: JsonElement) : Element()
+        public class Value(public val value: JsonElement) : Element() {
+            override fun equals(other: Any?): Boolean = other is Value && other.value == value
+
+            override fun hashCode(): Int = value.hashCode()
+
+            override fun toString(): String = "Value(value=$value)"
+        }
 
         /** `i:<n>`: the item of a list at this position. */
-        public data class Index(val index: Int) : Element()
+        public class Index(public val index: Int) : Element() {
+            override fun equals(other: Any?): Boolean = other is Index && other.index == index
+
+            override fun hashCode(): Int = index.hashCode()
+
+            override fun toString(): String = "Index(index=$index)"
+        }
     }
 
     /** Every path this set holds as a member, depth first. */

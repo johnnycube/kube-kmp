@@ -17,8 +17,8 @@ import kotlinx.serialization.json.put
 // own name so that its JVM facade class does not collide with one of kube-kmp-client.
 //
 // One options object per verb. New server parameters become new properties with defaults, so the signatures of
-// KubeClient stay stable. Before 1.0 these are data classes; binary compatibility of their generated members is not
-// promised yet.
+// KubeClient stay stable. Plain classes, not data classes (docs/decisions/0004-api-that-can-grow.md): a new property goes
+// last in the constructor, with a default, and into equals, hashCode and toString.
 
 /** How a list or watch interprets [ListOptions.resourceVersion] / [WatchOptions.resourceVersion]. */
 public enum class ResourceVersionMatch(
@@ -63,21 +63,21 @@ public enum class PropagationPolicy(
 }
 
 /** Options of a list call. */
-public data class ListOptions(
+public class ListOptions(
     /** Label selector, for example `app=api,tier!=db`. */
-    val labelSelector: String? = null,
+    public val labelSelector: String? = null,
     /** Field selector, for example `status.phase=Running`. */
-    val fieldSelector: String? = null,
+    public val fieldSelector: String? = null,
     /** Page size. Defaults to [KubeLimits.DEFAULT_PAGE_LIMIT] so a list never pulls an unbounded answer. Null asks for everything. */
-    val limit: Int? = KubeLimits.DEFAULT_PAGE_LIMIT,
+    public val limit: Int? = KubeLimits.DEFAULT_PAGE_LIMIT,
     /** Continue token of the previous page. */
-    val continueToken: String? = null,
+    public val continueToken: String? = null,
     /** Resource version to read at; `"0"` allows a cached answer. */
-    val resourceVersion: String? = null,
+    public val resourceVersion: String? = null,
     /** How to interpret [resourceVersion]. Requires [resourceVersion]. */
-    val resourceVersionMatch: ResourceVersionMatch? = null,
+    public val resourceVersionMatch: ResourceVersionMatch? = null,
     /** Server-side timeout of the call. */
-    val timeoutSeconds: Int? = null,
+    public val timeoutSeconds: Int? = null,
 ) {
     init {
         require(limit == null || limit > 0) { "limit must be positive" }
@@ -86,7 +86,29 @@ public data class ListOptions(
     }
 
     /** The next page: the same options with [token] as continue token. */
-    public fun nextPage(token: String): ListOptions = copy(continueToken = token, resourceVersion = null, resourceVersionMatch = null)
+    public fun nextPage(token: String): ListOptions =
+        ListOptions(
+            labelSelector = labelSelector,
+            fieldSelector = fieldSelector,
+            limit = limit,
+            continueToken = token,
+            resourceVersion = null,
+            resourceVersionMatch = null,
+            timeoutSeconds = timeoutSeconds,
+        )
+
+    /** The same options without page size and continue token: what a delete collection sends. Shared plumbing. */
+    @InternalKubeKmpApi
+    public fun withoutPaging(): ListOptions =
+        ListOptions(
+            labelSelector = labelSelector,
+            fieldSelector = fieldSelector,
+            limit = null,
+            continueToken = null,
+            resourceVersion = resourceVersion,
+            resourceVersionMatch = resourceVersionMatch,
+            timeoutSeconds = timeoutSeconds,
+        )
 
     /** Query parameters. Shared plumbing for the engines. */
     @InternalKubeKmpApi
@@ -99,6 +121,30 @@ public data class ListOptions(
         resourceVersionMatch?.let { add("resourceVersionMatch" to it.value) }
         timeoutSeconds?.let { add("timeoutSeconds" to it.toString()) }
     }
+
+    override fun equals(other: Any?): Boolean = other is ListOptions &&
+        other.labelSelector == labelSelector &&
+        other.fieldSelector == fieldSelector &&
+        other.limit == limit &&
+        other.continueToken == continueToken &&
+        other.resourceVersion == resourceVersion &&
+        other.resourceVersionMatch == resourceVersionMatch &&
+        other.timeoutSeconds == timeoutSeconds
+
+    override fun hashCode(): Int {
+        var result = labelSelector.hashCode()
+        result = 31 * result + fieldSelector.hashCode()
+        result = 31 * result + limit.hashCode()
+        result = 31 * result + continueToken.hashCode()
+        result = 31 * result + resourceVersion.hashCode()
+        result = 31 * result + resourceVersionMatch.hashCode()
+        result = 31 * result + timeoutSeconds.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ListOptions(labelSelector=$labelSelector, fieldSelector=$fieldSelector, limit=$limit, " +
+        "continueToken=$continueToken, resourceVersion=$resourceVersion, resourceVersionMatch=$resourceVersionMatch, " +
+        "timeoutSeconds=$timeoutSeconds)"
 }
 
 /**
@@ -108,15 +154,19 @@ public data class ListOptions(
  * the object it would have stored, without storing it: the call fails with the same errors as the real one and
  * its result is what to compare with the live object. Dry run needs the same permission as the write itself.
  */
-public data class WriteOptions(
+public class WriteOptions(
     /** Validate and admit, but do not persist (`dryRun=All`). */
-    val dryRun: Boolean = false,
+    public val dryRun: Boolean = false,
     /**
-     * Name of this client in `managedFields`, see [ApplyOptions.fieldManager] for what a name may be. Required for
-     * server-side apply. For the other writes the server falls back to the `User-Agent`, up to its first `/`
+     * Name of this client in `managedFields`, see [ApplyOptions.fieldManager] for what a name may be. Null takes the
+     * client's `defaultFieldManager`; without one the server falls back to the `User-Agent`, up to its first `/`
      * (`kube-kmp` for `kube-kmp/<version>`; observed on Kubernetes 1.37).
+     *
+     * A server-side apply names its manager itself ([ApplyOptions.fieldManager], [Patch.Apply.fieldManager]), and
+     * neither this nor the client's default stands in for it: a manager of an apply owns fields, so it is named where
+     * the apply is made. A different name here fails such a patch before the request.
      */
-    val fieldManager: String? = null,
+    public val fieldManager: String? = null,
     /**
      * What the server does with fields the kind does not have, and with duplicates. Null leaves the server default,
      * [FieldValidation.WARN]: the write succeeds, the field is dropped, and the server says so in a `Warning`
@@ -132,7 +182,7 @@ public data class WriteOptions(
      *
      * A server-side apply refuses unknown fields whatever this says, see [KubeException.Api.isApplySchemaError].
      */
-    val fieldValidation: FieldValidation? = null,
+    public val fieldValidation: FieldValidation? = null,
 ) {
     init {
         fieldManager?.let { requireFieldManager(it) }
@@ -140,11 +190,35 @@ public data class WriteOptions(
 
     /** Query parameters. Shared plumbing for the engines. */
     @InternalKubeKmpApi
-    public fun toQuery(): List<Pair<String, String>> = buildList {
+    public fun toQuery(): List<Pair<String, String>> = toQuery(fieldManager)
+
+    /**
+     * Query parameters with [fieldManager] in place of this one's: the client's default, or the one of an apply. A name the
+     * server would refuse fails here, as in the constructor.
+     */
+    @InternalKubeKmpApi
+    public fun toQuery(fieldManager: String?): List<Pair<String, String>> = buildList {
         if (dryRun) add("dryRun" to "All")
-        fieldManager?.let { add("fieldManager" to it) }
+        fieldManager?.let {
+            requireFieldManager(it)
+            add("fieldManager" to it)
+        }
         fieldValidation?.let { add("fieldValidation" to it.value) }
     }
+
+    override fun equals(other: Any?): Boolean = other is WriteOptions &&
+        other.dryRun == dryRun &&
+        other.fieldManager == fieldManager &&
+        other.fieldValidation == fieldValidation
+
+    override fun hashCode(): Int {
+        var result = dryRun.hashCode()
+        result = 31 * result + fieldManager.hashCode()
+        result = 31 * result + fieldValidation.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "WriteOptions(dryRun=$dryRun, fieldManager=$fieldManager, fieldValidation=$fieldValidation)"
 }
 
 /** Refuses to write an object that the JSON limits cut when it was read. Shared plumbing for the client and the patches. */
@@ -210,50 +284,78 @@ private val PRINTABLE = setOf(
 )
 
 /** Options of a create call. */
-public data class CreateOptions(
+public class CreateOptions(
     /** Dry run, field manager and validation. */
-    val write: WriteOptions = WriteOptions(),
-)
+    public val write: WriteOptions = WriteOptions(),
+) {
+    override fun equals(other: Any?): Boolean = other is CreateOptions && other.write == write
+
+    override fun hashCode(): Int = write.hashCode()
+
+    override fun toString(): String = "CreateOptions(write=$write)"
+}
 
 /** Options of an update (PUT) call. The object's `metadata.resourceVersion` makes it a compare-and-swap. */
-public data class UpdateOptions(
+public class UpdateOptions(
     /** Dry run, field manager and validation. */
-    val write: WriteOptions = WriteOptions(),
-)
+    public val write: WriteOptions = WriteOptions(),
+) {
+    override fun equals(other: Any?): Boolean = other is UpdateOptions && other.write == write
+
+    override fun hashCode(): Int = write.hashCode()
+
+    override fun toString(): String = "UpdateOptions(write=$write)"
+}
 
 /** Options of a patch call. For [Patch.Apply] the field manager comes from the patch itself. */
-public data class PatchOptions(
+public class PatchOptions(
     /** Dry run, field manager and validation. */
-    val write: WriteOptions = WriteOptions(),
-)
+    public val write: WriteOptions = WriteOptions(),
+) {
+    override fun equals(other: Any?): Boolean = other is PatchOptions && other.write == write
+
+    override fun hashCode(): Int = write.hashCode()
+
+    override fun toString(): String = "PatchOptions(write=$write)"
+}
 
 /**
  * Preconditions of a delete: it fails with a 409 ([KubeException.Api.isConflict], no causes) unless the object
  * still has this uid and resource version.
  */
-public data class Preconditions(
+public class Preconditions(
     /** Expected uid, so a recreated object with the same name is not deleted by mistake. */
-    val uid: String? = null,
+    public val uid: String? = null,
     /** Expected resource version, so an object that changed since it was shown is not deleted. */
-    val resourceVersion: String? = null,
-)
+    public val resourceVersion: String? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is Preconditions && other.uid == uid && other.resourceVersion == resourceVersion
+
+    override fun hashCode(): Int {
+        var result = uid.hashCode()
+        result = 31 * result + resourceVersion.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "Preconditions(uid=$uid, resourceVersion=$resourceVersion)"
+}
 
 /** Options of delete and delete collection. Sent as a `DeleteOptions` body. */
-public data class DeleteOptions(
+public class DeleteOptions(
     /**
      * Grace period in seconds; 0 deletes immediately. Null uses the object's default, 30 seconds for a pod. A pod
      * comes back as [DeleteResult.Object] whatever the grace period is, see there.
      */
-    val gracePeriodSeconds: Long? = null,
+    public val gracePeriodSeconds: Long? = null,
     /**
      * What happens to dependents, the objects whose owner reference names the deleted one. Null leaves it to the
      * resource's default, and that is not the same everywhere: a `batch/v1` Job deleted without a policy keeps its
      * pods, orphaned (observed on Kubernetes 1.37; the server says so in a `Warning` header, which a `collectWarnings`
      * around the call receives). Always pass a policy, as kubectl does with [PropagationPolicy.BACKGROUND].
      */
-    val propagationPolicy: PropagationPolicy? = null,
+    public val propagationPolicy: PropagationPolicy? = null,
     /** Preconditions. */
-    val preconditions: Preconditions? = null,
+    public val preconditions: Preconditions? = null,
     /**
      * Run the delete without deleting. Sent as `dryRun: ["All"]` in the body and as `dryRun=All` in the query. A
      * Kubernetes 1.37 server reads the options of a delete from the body when there is one and from the query only
@@ -261,7 +363,7 @@ public data class DeleteOptions(
      * of a DELETE. The answer has the shape of the real one, see [DeleteResult]; a delete collection returns the
      * objects it would delete.
      */
-    val dryRun: Boolean = false,
+    public val dryRun: Boolean = false,
 ) {
     init {
         require(gracePeriodSeconds == null || gracePeriodSeconds >= 0) { "gracePeriodSeconds must not be negative" }
@@ -293,4 +395,21 @@ public data class DeleteOptions(
         }
         if (dryRun) put("dryRun", JsonArray(listOf(JsonPrimitive("All"))))
     }
+
+    override fun equals(other: Any?): Boolean = other is DeleteOptions &&
+        other.gracePeriodSeconds == gracePeriodSeconds &&
+        other.propagationPolicy == propagationPolicy &&
+        other.preconditions == preconditions &&
+        other.dryRun == dryRun
+
+    override fun hashCode(): Int {
+        var result = gracePeriodSeconds.hashCode()
+        result = 31 * result + propagationPolicy.hashCode()
+        result = 31 * result + preconditions.hashCode()
+        result = 31 * result + dryRun.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "DeleteOptions(gracePeriodSeconds=$gracePeriodSeconds, propagationPolicy=$propagationPolicy, " +
+        "preconditions=$preconditions, dryRun=$dryRun)"
 }

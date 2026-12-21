@@ -10,13 +10,31 @@ import kotlinx.serialization.json.JsonObject
  */
 public sealed interface WatchEvent<out T> {
     /** An object was created, or is part of the initial state of a watch. */
-    public data class Added<out T>(val obj: T) : WatchEvent<T>
+    public class Added<out T>(public val obj: T) : WatchEvent<T> {
+        override fun equals(other: Any?): Boolean = other is Added<*> && other.obj == obj
+
+        override fun hashCode(): Int = obj.hashCode()
+
+        override fun toString(): String = "Added(obj=$obj)"
+    }
 
     /** An object changed. */
-    public data class Modified<out T>(val obj: T) : WatchEvent<T>
+    public class Modified<out T>(public val obj: T) : WatchEvent<T> {
+        override fun equals(other: Any?): Boolean = other is Modified<*> && other.obj == obj
+
+        override fun hashCode(): Int = obj.hashCode()
+
+        override fun toString(): String = "Modified(obj=$obj)"
+    }
 
     /** An object was deleted. [obj] is its last state. */
-    public data class Deleted<out T>(val obj: T) : WatchEvent<T>
+    public class Deleted<out T>(public val obj: T) : WatchEvent<T> {
+        override fun equals(other: Any?): Boolean = other is Deleted<*> && other.obj == obj
+
+        override fun hashCode(): Int = obj.hashCode()
+
+        override fun toString(): String = "Deleted(obj=$obj)"
+    }
 
     /**
      * Carries only a resource version, so a client can resume without replaying events.
@@ -25,19 +43,49 @@ public sealed interface WatchEvent<out T> {
      * `sendInitialEvents=true` (annotation `k8s.io/initial-events-end`). The state before it is the complete
      * list; [resourceVersion] is the version to resume from.
      */
-    public data class Bookmark(val resourceVersion: String, val initialEventsEnd: Boolean = false) : WatchEvent<Nothing>
+    public class Bookmark(public val resourceVersion: String, public val initialEventsEnd: Boolean = false) : WatchEvent<Nothing> {
+        override fun equals(other: Any?): Boolean = other is Bookmark &&
+            other.resourceVersion == resourceVersion &&
+            other.initialEventsEnd == initialEventsEnd
+
+        override fun hashCode(): Int {
+            var result = resourceVersion.hashCode()
+            result = 31 * result + initialEventsEnd.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "Bookmark(resourceVersion=$resourceVersion, initialEventsEnd=$initialEventsEnd)"
+    }
 }
 
 /** What one line of a watch stream decodes to. */
 public sealed interface WatchFrame<out T> {
     /** A usable event. */
-    public data class Event<out T>(val event: WatchEvent<T>) : WatchFrame<T>
+    public class Event<out T>(public val event: WatchEvent<T>) : WatchFrame<T> {
+        override fun equals(other: Any?): Boolean = other is Event<*> && other.event == event
+
+        override fun hashCode(): Int = event.hashCode()
+
+        override fun toString(): String = "Event(event=$event)"
+    }
 
     /** The server ended the watch with an error, for example `410 Gone`. The watch flow fails with [KubeException.Api]. */
-    public data class Error(val status: KubeStatus) : WatchFrame<Nothing>
+    public class Error(public val status: KubeStatus) : WatchFrame<Nothing> {
+        override fun equals(other: Any?): Boolean = other is Error && other.status == status
+
+        override fun hashCode(): Int = status.hashCode()
+
+        override fun toString(): String = "Error(status=$status)"
+    }
 
     /** A frame of unknown type or without an object. Ignored, never fatal. [type] is the raw type, if any. */
-    public data class Skipped(val type: String?) : WatchFrame<Nothing>
+    public class Skipped(public val type: String?) : WatchFrame<Nothing> {
+        override fun equals(other: Any?): Boolean = other is Skipped && other.type == type
+
+        override fun hashCode(): Int = type.hashCode()
+
+        override fun toString(): String = "Skipped(type=$type)"
+    }
 }
 
 /** Parses the newline-delimited JSON frames of an object watch. */

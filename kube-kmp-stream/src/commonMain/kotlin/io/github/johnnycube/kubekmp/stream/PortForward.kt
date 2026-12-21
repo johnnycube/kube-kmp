@@ -16,15 +16,15 @@ import io.github.johnnycube.kubekmp.core.TransportFailure
  * that needs several connections, a browser for example, opens one WebSocket each. kubectl does the same thing with
  * streams inside one SPDY connection; see `docs/COMPATIBILITY.md` for why this client does not speak SPDY.
  */
-public data class PortForwardOptions(
+public class PortForwardOptions(
     /** The port in the pod's network namespace, 1 to 65535. Nothing checks that a container declares it. */
-    val port: Int,
+    public val port: Int,
     /**
      * Most bytes from the pod held for a reader that is behind. Past it the connection fails with
      * `ResponseTooLarge(STREAM_BACKLOG)`; the limit of the client (`TransportLimits.maxStreamBacklogBytes`) caps it.
      * See "Backpressure" at [PortForwardConnection].
      */
-    val maxBufferedBytes: Int = DEFAULT_MAX_BUFFERED_BYTES,
+    public val maxBufferedBytes: Int = DEFAULT_MAX_BUFFERED_BYTES,
 ) {
     init {
         require(port in 1..MAX_PORT) { "port must be between 1 and $MAX_PORT" }
@@ -34,6 +34,18 @@ public data class PortForwardOptions(
     /** Query parameters: `ports` with the one port. Shared plumbing for the engines. */
     @InternalKubeKmpApi
     public fun toQuery(): List<Pair<String, String>> = listOf("ports" to port.toString())
+
+    override fun equals(other: Any?): Boolean = other is PortForwardOptions &&
+        other.port == port &&
+        other.maxBufferedBytes == maxBufferedBytes
+
+    override fun hashCode(): Int {
+        var result = port.hashCode()
+        result = 31 * result + maxBufferedBytes.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "PortForwardOptions(port=$port, maxBufferedBytes=$maxBufferedBytes)"
 
     public companion object {
         /** The default of [maxBufferedBytes]: 4 MiB per connection. */

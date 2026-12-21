@@ -40,10 +40,26 @@ public sealed interface StreamFrame {
     public class Stderr(public val data: ByteArray) : StreamFrame
 
     /** The command ended. [exitCode] is 0 on success and null when the server gave none. */
-    public data class Exit(val exitCode: Int?, val status: KubeStatus) : StreamFrame
+    public class Exit(public val exitCode: Int?, public val status: KubeStatus) : StreamFrame {
+        override fun equals(other: Any?): Boolean = other is Exit && other.exitCode == exitCode && other.status == status
+
+        override fun hashCode(): Int {
+            var result = exitCode.hashCode()
+            result = 31 * result + status.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "Exit(exitCode=$exitCode, status=$status)"
+    }
 
     /** A frame on a channel this client does not know. It is ignored, never fatal. */
-    public data class Unknown(val channel: Int) : StreamFrame
+    public class Unknown(public val channel: Int) : StreamFrame {
+        override fun equals(other: Any?): Boolean = other is Unknown && other.channel == channel
+
+        override fun hashCode(): Int = channel.hashCode()
+
+        override fun toString(): String = "Unknown(channel=$channel)"
+    }
 
     /** An empty frame. Servers send these as channel openers. */
     public data object Empty : StreamFrame

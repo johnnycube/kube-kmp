@@ -24,10 +24,6 @@ public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/CallbackR
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/CallbackResult$ProviderError : io/github/johnnycube/kubekmp/auth/oidc/CallbackResult {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult$ProviderError;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult$ProviderError;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult$ProviderError;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDescription ()Ljava/lang/String;
 	public final fun getError ()Ljava/lang/String;
@@ -37,9 +33,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Provide
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Rejected : io/github/johnnycube/kubekmp/auth/oidc/CallbackResult {
 	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
-	public final fun copy (Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;)Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Rejected;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Rejected;Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Rejected;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getProblem ()Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
 	public fun hashCode ()I
@@ -48,11 +41,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Rejecte
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Success : io/github/johnnycube/kubekmp/auth/oidc/CallbackResult {
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component2 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun copy (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Success;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Success;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Success;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCode ()Lio/github/johnnycube/kubekmp/core/Secret;
 	public final fun getCodeVerifier ()Lio/github/johnnycube/kubekmp/core/Secret;
@@ -207,10 +195,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/Pkce {
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/PkceChallenge {
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/PkceChallenge;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/PkceChallenge;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/PkceChallenge;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getChallenge ()Ljava/lang/String;
 	public final fun getMethod ()Ljava/lang/String;
@@ -257,9 +241,6 @@ public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/RefreshRe
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/RefreshResult$InvalidGrant : io/github/johnnycube/kubekmp/auth/oidc/RefreshResult {
 	public fun <init> (Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/RefreshResult$InvalidGrant;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/RefreshResult$InvalidGrant;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/RefreshResult$InvalidGrant;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDescription ()Ljava/lang/String;
 	public fun hashCode ()I
@@ -268,9 +249,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/RefreshResult$InvalidG
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/RefreshResult$Success : io/github/johnnycube/kubekmp/auth/oidc/RefreshResult {
 	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;
-	public final fun copy (Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;)Lio/github/johnnycube/kubekmp/auth/oidc/RefreshResult$Success;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/RefreshResult$Success;Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/RefreshResult$Success;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getTokens ()Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;
 	public fun hashCode ()I
@@ -279,9 +257,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/RefreshResult$Success 
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/RefreshResult$TransientFailure : io/github/johnnycube/kubekmp/auth/oidc/RefreshResult {
 	public fun <init> (Ljava/lang/Throwable;)V
-	public final fun component1 ()Ljava/lang/Throwable;
-	public final fun copy (Ljava/lang/Throwable;)Lio/github/johnnycube/kubekmp/auth/oidc/RefreshResult$TransientFailure;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/RefreshResult$TransientFailure;Ljava/lang/Throwable;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/RefreshResult$TransientFailure;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCause ()Ljava/lang/Throwable;
 	public fun hashCode ()I
@@ -301,9 +276,6 @@ public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/Revocatio
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/RevocationResult$Failed : io/github/johnnycube/kubekmp/auth/oidc/RevocationResult {
 	public fun <init> (Ljava/lang/Throwable;)V
-	public final fun component1 ()Ljava/lang/Throwable;
-	public final fun copy (Ljava/lang/Throwable;)Lio/github/johnnycube/kubekmp/auth/oidc/RevocationResult$Failed;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/RevocationResult$Failed;Ljava/lang/Throwable;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/RevocationResult$Failed;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCause ()Ljava/lang/Throwable;
 	public fun hashCode ()I
@@ -342,9 +314,6 @@ public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/ServerBin
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Allowed : io/github/johnnycube/kubekmp/auth/oidc/ServerBinding {
 	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/ServerAllowList;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/auth/oidc/ServerAllowList;
-	public final fun copy (Lio/github/johnnycube/kubekmp/auth/oidc/ServerAllowList;)Lio/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Allowed;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Allowed;Lio/github/johnnycube/kubekmp/auth/oidc/ServerAllowList;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Allowed;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getUpdatedList ()Lio/github/johnnycube/kubekmp/auth/oidc/ServerAllowList;
 	public fun hashCode ()I
@@ -353,11 +322,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Allowed 
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/ServerBinding$ConsentRequired : io/github/johnnycube/kubekmp/auth/oidc/ServerBinding {
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/ServerOrigin;Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;I)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/core/ServerOrigin;
-	public final fun component2 ()Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;
-	public final fun component3 ()I
-	public final fun copy (Lio/github/johnnycube/kubekmp/core/ServerOrigin;Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;I)Lio/github/johnnycube/kubekmp/auth/oidc/ServerBinding$ConsentRequired;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/ServerBinding$ConsentRequired;Lio/github/johnnycube/kubekmp/core/ServerOrigin;Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;IILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/ServerBinding$ConsentRequired;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAllowedServerCount ()I
 	public final fun getReason ()Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;
@@ -368,9 +332,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/ServerBinding$ConsentR
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Refused : io/github/johnnycube/kubekmp/auth/oidc/ServerBinding {
 	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;
-	public final fun copy (Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;)Lio/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Refused;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Refused;Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Refused;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getReason ()Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;
 	public fun hashCode ()I
@@ -382,9 +343,6 @@ public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/SessionRe
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/SessionResult$LoginRequired : io/github/johnnycube/kubekmp/auth/oidc/SessionResult {
 	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
-	public final fun copy (Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;)Lio/github/johnnycube/kubekmp/auth/oidc/SessionResult$LoginRequired;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/SessionResult$LoginRequired;Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/SessionResult$LoginRequired;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getReason ()Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
 	public fun hashCode ()I
@@ -400,9 +358,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/SessionResult$Rejected
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/SessionResult$Unavailable : io/github/johnnycube/kubekmp/auth/oidc/SessionResult {
 	public fun <init> (Ljava/lang/Throwable;)V
-	public final fun component1 ()Ljava/lang/Throwable;
-	public final fun copy (Ljava/lang/Throwable;)Lio/github/johnnycube/kubekmp/auth/oidc/SessionResult$Unavailable;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/SessionResult$Unavailable;Ljava/lang/Throwable;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/SessionResult$Unavailable;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCause ()Ljava/lang/Throwable;
 	public fun hashCode ()I
@@ -411,9 +366,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/SessionResult$Unavaila
 
 public final class io/github/johnnycube/kubekmp/auth/oidc/SessionResult$Valid : io/github/johnnycube/kubekmp/auth/oidc/SessionResult {
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun copy (Lio/github/johnnycube/kubekmp/core/Secret;)Lio/github/johnnycube/kubekmp/auth/oidc/SessionResult$Valid;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/SessionResult$Valid;Lio/github/johnnycube/kubekmp/core/Secret;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/SessionResult$Valid;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBearerToken ()Lio/github/johnnycube/kubekmp/core/Secret;
 	public fun hashCode ()I
@@ -441,12 +393,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/TokenExpiry {
 public final class io/github/johnnycube/kubekmp/auth/oidc/TokenResponse {
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/Long;)V
 	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component2 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component3 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component4 ()Ljava/lang/Long;
-	public final fun copy (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/Long;)Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/Long;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAccessToken ()Lio/github/johnnycube/kubekmp/core/Secret;
 	public final fun getExpiresInSeconds ()Ljava/lang/Long;
@@ -464,14 +410,6 @@ public final class io/github/johnnycube/kubekmp/auth/oidc/TokenSet {
 	public static final field Companion Lio/github/johnnycube/kubekmp/auth/oidc/TokenSet$Companion;
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;JJLio/github/johnnycube/kubekmp/core/Secret;Z)V
 	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;JJLio/github/johnnycube/kubekmp/core/Secret;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component2 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component3 ()J
-	public final fun component4 ()J
-	public final fun component5 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component6 ()Z
-	public final fun copy (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;JJLio/github/johnnycube/kubekmp/core/Secret;Z)Lio/github/johnnycube/kubekmp/auth/oidc/TokenSet;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/oidc/TokenSet;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;JJLio/github/johnnycube/kubekmp/core/Secret;ZILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/TokenSet;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAccessToken ()Lio/github/johnnycube/kubekmp/core/Secret;
 	public final fun getExpiresAtEpochSeconds ()J

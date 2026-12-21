@@ -33,7 +33,7 @@ class KtorWritesTest {
     @Test
     fun applySendsJsonAsApplyPatchWithFieldManagerForceAndDryRun() = runTest {
         val api = MockApi(this).json(DEPLOYMENT, 201).json(DEPLOYMENT).json(DEPLOYMENT)
-        val client = api.client(MockApi.fastConfig().copy(defaultFieldManager = "default-manager"))
+        val client = api.client(MockApi.fastConfig(defaultFieldManager = "default-manager"))
         val configuration = KubeObject.parse(DEPLOYMENT)
         val applied = client.writer().serverSideApply(web, configuration, ApplyOptions("pock8s"))
         assertEquals("web", applied.name)
@@ -366,7 +366,7 @@ class KtorWritesTest {
         // What each action of an admin app sends; the answers do not matter here.
         val api = MockApi(this)
         repeat(6) { api.json(DEPLOYMENT) }
-        val client = api.client(MockApi.fastConfig().copy(defaultFieldManager = "pock8s"))
+        val client = api.client(MockApi.fastConfig(defaultFieldManager = "pock8s"))
         client.writer().patch(web.subresource("scale"), Patch.Merge("""{"spec":{"replicas":5}}"""))
         client.writer().patch(
             web,

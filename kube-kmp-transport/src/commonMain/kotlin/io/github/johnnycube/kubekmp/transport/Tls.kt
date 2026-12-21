@@ -112,20 +112,34 @@ public interface ClientIdentity {
 }
 
 /** TLS settings of one cluster connection. */
-public data class TlsConfig(
+public class TlsConfig(
     /** Which server certificates are accepted. */
-    val trust: TlsTrust = TlsTrust.SystemRoots,
+    public val trust: TlsTrust = TlsTrust.SystemRoots,
     /**
      * `tls-server-name` of a kubeconfig: the name used for SNI and for hostname verification instead of the
      * URL host. Never implemented by disabling hostname verification.
      */
-    val serverName: String? = null,
+    public val serverName: String? = null,
     /** Client certificate for mTLS, or null. */
-    val clientIdentity: ClientIdentity? = null,
+    public val clientIdentity: ClientIdentity? = null,
 ) {
     init {
         require(serverName == null || SERVER_NAME.matches(serverName.lowercase())) { "serverName must be an ASCII DNS name" }
     }
+
+    override fun equals(other: Any?): Boolean = other is TlsConfig &&
+        other.trust == trust &&
+        other.serverName == serverName &&
+        other.clientIdentity == clientIdentity
+
+    override fun hashCode(): Int {
+        var result = trust.hashCode()
+        result = 31 * result + serverName.hashCode()
+        result = 31 * result + clientIdentity.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "TlsConfig(trust=$trust, serverName=$serverName, clientIdentity=$clientIdentity)"
 
     private companion object {
         val SERVER_NAME = Regex("[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")

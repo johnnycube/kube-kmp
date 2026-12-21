@@ -145,24 +145,40 @@ public enum class Verb {
  * `toString` names the length of [body], not the body: a failed assertion that prints the recorded calls must not
  * print the Secret a test wrote.
  */
-public data class FakeCall(
+public class FakeCall(
     /** Verb. */
-    val verb: Verb,
+    public val verb: Verb,
     /** Path and query, as built by the library's request builder. */
-    val path: String,
+    public val path: String,
     /** The options object of the call, or null. */
-    val options: Any? = null,
+    public val options: Any? = null,
     /**
      * The request body of a write: the object of a create or update, the document of a patch (the configuration of a
      * server-side apply), the `DeleteOptions` of a delete. Null for reads.
      */
-    val body: String? = null,
+    public val body: String? = null,
     /** `Content-Type` of [body], which tells the patch types apart. Null for reads. */
-    val contentType: String? = null,
+    public val contentType: String? = null,
 ) {
     override fun toString(): String {
         val sent = body?.let { ", body=${it.length} chars, contentType=$contentType" }.orEmpty()
         return "FakeCall(verb=$verb, path=$path, options=$options$sent)"
+    }
+
+    override fun equals(other: Any?): Boolean = other is FakeCall &&
+        other.verb == verb &&
+        other.path == path &&
+        other.options == options &&
+        other.body == body &&
+        other.contentType == contentType
+
+    override fun hashCode(): Int {
+        var result = verb.hashCode()
+        result = 31 * result + path.hashCode()
+        result = 31 * result + options.hashCode()
+        result = 31 * result + body.hashCode()
+        result = 31 * result + contentType.hashCode()
+        return result
     }
 }
 
@@ -859,7 +875,8 @@ public class FakeKubeClient(
         return options.tailLines?.let { recent.takeLast(it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) } ?: recent
     }
 
-    private fun asSent(line: LogLine, options: LogOptions): LogLine = if (options.timestamps) line else line.copy(timestamp = null)
+    private fun asSent(line: LogLine, options: LogOptions): LogLine =
+        if (options.timestamps) line else LogLine(line.text, timestamp = null, truncated = line.truncated)
 
     private suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, sendCheck: SendCheck, block: suspend (ExecSession) -> R): R {
         val request = KubeRequests.exec(pod, options)
@@ -989,7 +1006,7 @@ public class FakeKubeClient(
             context,
         ) {
             // The client never sends limit or continue with a delete, so every match goes.
-            val page = deletePage(target, list.copy(limit = null, continueToken = null), options)
+            val page = deletePage(target, list.withoutPaging(), options)
             DeleteCollectionResult.Objects(page.items, page.resourceVersion)
         }
 

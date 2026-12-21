@@ -22,24 +22,36 @@ public sealed interface Patch {
     public val body: String
 
     /** RFC 6902 operations. */
-    public data class Json(override val body: String) : Patch {
+    public class Json(override val body: String) : Patch {
         override val contentType: String get() = "application/json-patch+json"
 
         override fun toString(): String = "Patch.Json(body=${body.length} chars)"
+
+        override fun equals(other: Any?): Boolean = other is Json && other.body == body
+
+        override fun hashCode(): Int = body.hashCode()
     }
 
     /** RFC 7386. Works on every resource, including custom resources. */
-    public data class Merge(override val body: String) : Patch {
+    public class Merge(override val body: String) : Patch {
         override val contentType: String get() = "application/merge-patch+json"
 
         override fun toString(): String = "Patch.Merge(body=${body.length} chars)"
+
+        override fun equals(other: Any?): Boolean = other is Merge && other.body == body
+
+        override fun hashCode(): Int = body.hashCode()
     }
 
     /** List-aware merge. Built-in kinds only. Custom resources reject it. */
-    public data class StrategicMerge(override val body: String) : Patch {
+    public class StrategicMerge(override val body: String) : Patch {
         override val contentType: String get() = "application/strategic-merge-patch+json"
 
         override fun toString(): String = "Patch.StrategicMerge(body=${body.length} chars)"
+
+        override fun equals(other: Any?): Boolean = other is StrategicMerge && other.body == body
+
+        override fun hashCode(): Int = body.hashCode()
     }
 
     /**
@@ -82,12 +94,12 @@ public sealed interface Patch {
      * - [of] takes a tree, drops `metadata.managedFields`, refuses a truncated one and sends the tree as compact JSON.
      *   Use it for an object read from the cluster and edited as a tree.
      */
-    public data class Apply(
+    public class Apply(
         override val body: String,
         /** Name of this client in `managedFields`. */
-        val fieldManager: String,
+        public val fieldManager: String,
         /** Take over fields that other managers own instead of failing with a conflict. */
-        val force: Boolean = false,
+        public val force: Boolean = false,
     ) : Patch {
         init {
             requireFieldManager(fieldManager)
@@ -96,6 +108,18 @@ public sealed interface Patch {
         override val contentType: String get() = "application/apply-patch+yaml"
 
         override fun toString(): String = "Patch.Apply(body=${body.length} chars, fieldManager=$fieldManager, force=$force)"
+
+        override fun equals(other: Any?): Boolean = other is Apply &&
+            other.body == body &&
+            other.fieldManager == fieldManager &&
+            other.force == force
+
+        override fun hashCode(): Int {
+            var result = body.hashCode()
+            result = 31 * result + fieldManager.hashCode()
+            result = 31 * result + force.hashCode()
+            return result
+        }
 
         public companion object {
             /**
@@ -133,7 +157,13 @@ public sealed interface Patch {
  */
 public sealed interface DeleteResult {
     /** The server answered with a `Status`: the object is gone. The details of [status] name the object and its uid. */
-    public data class Deleted(val status: KubeStatus) : DeleteResult
+    public class Deleted(public val status: KubeStatus) : DeleteResult {
+        override fun equals(other: Any?): Boolean = other is Deleted && other.status == status
+
+        override fun hashCode(): Int = status.hashCode()
+
+        override fun toString(): String = "Deleted(status=$status)"
+    }
 
     /**
      * The server answered with the object. That alone does not say whether it still exists. Observed on Kubernetes
@@ -152,7 +182,7 @@ public sealed interface DeleteResult {
      *
      * [stillExists] reads these signs.
      */
-    public data class Object(val obj: KubeObject) : DeleteResult {
+    public class Object(public val obj: KubeObject) : DeleteResult {
         /**
          * Whether the answer shows an object that the server still held when it answered. False only when the answer
          * leaves no doubt: [obj] has no `deletionTimestamp`, which a server sets on everything it keeps, or it has
@@ -176,6 +206,12 @@ public sealed interface DeleteResult {
                 val grace = obj.long("metadata", "deletionGracePeriodSeconds") ?: return true
                 return grace > 0L || obj.finalizers.isNotEmpty() || !obj.arrayAt("spec", "finalizers").isNullOrEmpty()
             }
+
+        override fun equals(other: Any?): Boolean = other is Object && other.obj == obj
+
+        override fun hashCode(): Int = obj.hashCode()
+
+        override fun toString(): String = "Object(obj=$obj)"
     }
 }
 
@@ -186,12 +222,22 @@ public sealed interface DeleteCollectionResult {
      * nothing matched. This is what a Kubernetes 1.37 server answers for its built-in resources, also when nothing
      * matched. Objects with finalizers are listed too and stay, terminating, as after a single delete.
      */
-    public data class Objects(
+    public class Objects(
         /** The deleted objects, as the server listed them. Their number is what a confirmation of a bulk delete shows. */
-        val items: List<KubeObject>,
+        public val items: List<KubeObject>,
         /** The resource version of the list. */
-        val resourceVersion: String? = null,
-    ) : DeleteCollectionResult
+        public val resourceVersion: String? = null,
+    ) : DeleteCollectionResult {
+        override fun equals(other: Any?): Boolean = other is Objects && other.items == items && other.resourceVersion == resourceVersion
+
+        override fun hashCode(): Int {
+            var result = items.hashCode()
+            result = 31 * result + resourceVersion.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "Objects(items=$items, resourceVersion=$resourceVersion)"
+    }
 
     /**
      * The server answered without a list: with a `Status`, kept in [status], with nothing, or with something that is
@@ -199,5 +245,11 @@ public sealed interface DeleteCollectionResult {
      * objects it took, or would take, is not known; list again to see what is there. No built-in resource of a 1.37
      * server answers this way; an aggregated API may.
      */
-    public data class Unlisted(val status: KubeStatus? = null) : DeleteCollectionResult
+    public class Unlisted(public val status: KubeStatus? = null) : DeleteCollectionResult {
+        override fun equals(other: Any?): Boolean = other is Unlisted && other.status == status
+
+        override fun hashCode(): Int = status.hashCode()
+
+        override fun toString(): String = "Unlisted(status=$status)"
+    }
 }

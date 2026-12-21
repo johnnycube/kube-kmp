@@ -85,8 +85,6 @@ sealed interface io.github.johnnycube.kubekmp.auth.http/LoginResult { // io.gith
         final val problem // io.github.johnnycube.kubekmp.auth.http/LoginResult.CallbackRejected.problem|{}problem[0]
             final fun <get-problem>(): io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem // io.github.johnnycube.kubekmp.auth.http/LoginResult.CallbackRejected.problem.<get-problem>|<get-problem>(){}[0]
 
-        final fun component1(): io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem // io.github.johnnycube.kubekmp.auth.http/LoginResult.CallbackRejected.component1|component1(){}[0]
-        final fun copy(io.github.johnnycube.kubekmp.auth.oidc/CallbackProblem = ...): io.github.johnnycube.kubekmp.auth.http/LoginResult.CallbackRejected // io.github.johnnycube.kubekmp.auth.http/LoginResult.CallbackRejected.copy|copy(io.github.johnnycube.kubekmp.auth.oidc.CallbackProblem){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.http/LoginResult.CallbackRejected.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.http/LoginResult.CallbackRejected.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.http/LoginResult.CallbackRejected.toString|toString(){}[0]
@@ -98,8 +96,6 @@ sealed interface io.github.johnnycube.kubekmp.auth.http/LoginResult { // io.gith
         final val problem // io.github.johnnycube.kubekmp.auth.http/LoginResult.IdTokenRejected.problem|{}problem[0]
             final fun <get-problem>(): io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem // io.github.johnnycube.kubekmp.auth.http/LoginResult.IdTokenRejected.problem.<get-problem>|<get-problem>(){}[0]
 
-        final fun component1(): io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem // io.github.johnnycube.kubekmp.auth.http/LoginResult.IdTokenRejected.component1|component1(){}[0]
-        final fun copy(io.github.johnnycube.kubekmp.auth.oidc/IdTokenProblem = ...): io.github.johnnycube.kubekmp.auth.http/LoginResult.IdTokenRejected // io.github.johnnycube.kubekmp.auth.http/LoginResult.IdTokenRejected.copy|copy(io.github.johnnycube.kubekmp.auth.oidc.IdTokenProblem){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.http/LoginResult.IdTokenRejected.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.http/LoginResult.IdTokenRejected.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.http/LoginResult.IdTokenRejected.toString|toString(){}[0]
@@ -113,9 +109,6 @@ sealed interface io.github.johnnycube.kubekmp.auth.http/LoginResult { // io.gith
         final val error // io.github.johnnycube.kubekmp.auth.http/LoginResult.ProviderError.error|{}error[0]
             final fun <get-error>(): kotlin/String // io.github.johnnycube.kubekmp.auth.http/LoginResult.ProviderError.error.<get-error>|<get-error>(){}[0]
 
-        final fun component1(): kotlin/String // io.github.johnnycube.kubekmp.auth.http/LoginResult.ProviderError.component1|component1(){}[0]
-        final fun component2(): kotlin/String? // io.github.johnnycube.kubekmp.auth.http/LoginResult.ProviderError.component2|component2(){}[0]
-        final fun copy(kotlin/String = ..., kotlin/String? = ...): io.github.johnnycube.kubekmp.auth.http/LoginResult.ProviderError // io.github.johnnycube.kubekmp.auth.http/LoginResult.ProviderError.copy|copy(kotlin.String;kotlin.String?){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.http/LoginResult.ProviderError.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.http/LoginResult.ProviderError.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.http/LoginResult.ProviderError.toString|toString(){}[0]
@@ -218,12 +211,6 @@ final class io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig { // io.github
     final val userAgent // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.userAgent|{}userAgent[0]
         final fun <get-userAgent>(): kotlin/String // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.userAgent.<get-userAgent>|<get-userAgent>(){}[0]
 
-    final fun component1(): kotlin.time/Duration // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.component1|component1(){}[0]
-    final fun component2(): io.github.johnnycube.kubekmp.transport/Timeouts // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.component2|component2(){}[0]
-    final fun component3(): kotlin/Long // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.component3|component3(){}[0]
-    final fun component4(): kotlin.time/Duration // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.component4|component4(){}[0]
-    final fun component5(): kotlin/String // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.component5|component5(){}[0]
-    final fun copy(kotlin.time/Duration = ..., io.github.johnnycube.kubekmp.transport/Timeouts = ..., kotlin/Long = ..., kotlin.time/Duration = ..., kotlin/String = ...): io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.copy|copy(kotlin.time.Duration;io.github.johnnycube.kubekmp.transport.Timeouts;kotlin.Long;kotlin.time.Duration;kotlin.String){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.auth.http/OidcHttpConfig.toString|toString(){}[0]

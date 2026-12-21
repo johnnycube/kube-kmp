@@ -10,27 +10,48 @@ package io.github.johnnycube.kubekmp.yaml
  * (billion laughs), deep nesting overflows the stack of every recursive consumer (`equals`, renderers), and a large
  * paste stalls the UI. Pick the preset for the source; build a custom instance only with a reason.
  */
-public data class YamlLimits(
+public class YamlLimits(
     /** Characters in the whole input, all documents together. Checked before the parser sees a single character. */
-    val maxInputChars: Int,
+    public val maxInputChars: Int,
     /**
      * Open mappings and sequences on one path. Bounds the recursion depth of every consumer of the tree; should equal
      * the transport's JSON depth limit, so trees from YAML and from the API server are equally safe.
      */
-    val maxDepth: Int,
+    public val maxDepth: Int,
     /** Nodes (scalars and collections) in all documents, counted after alias expansion. */
-    val maxNodes: Int,
+    public val maxNodes: Int,
     /** Nodes produced by alias expansion alone. Stops billion-laughs inputs while allowing modest anchor use. */
-    val maxAliasExpandedNodes: Int,
+    public val maxAliasExpandedNodes: Int,
     /** Documents in one `---` separated stream. */
-    val maxDocuments: Int,
+    public val maxDocuments: Int,
     /** Characters in one mapping key. */
-    val maxKeyChars: Int,
+    public val maxKeyChars: Int,
 ) {
     init {
         require(maxInputChars > 0 && maxDepth > 0 && maxNodes > 0 && maxDocuments > 0 && maxKeyChars > 0) { "Limits must be positive" }
         require(maxAliasExpandedNodes >= 0) { "maxAliasExpandedNodes must not be negative" }
     }
+
+    override fun equals(other: Any?): Boolean = other is YamlLimits &&
+        other.maxInputChars == maxInputChars &&
+        other.maxDepth == maxDepth &&
+        other.maxNodes == maxNodes &&
+        other.maxAliasExpandedNodes == maxAliasExpandedNodes &&
+        other.maxDocuments == maxDocuments &&
+        other.maxKeyChars == maxKeyChars
+
+    override fun hashCode(): Int {
+        var result = maxInputChars.hashCode()
+        result = 31 * result + maxDepth.hashCode()
+        result = 31 * result + maxNodes.hashCode()
+        result = 31 * result + maxAliasExpandedNodes.hashCode()
+        result = 31 * result + maxDocuments.hashCode()
+        result = 31 * result + maxKeyChars.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "YamlLimits(maxInputChars=$maxInputChars, maxDepth=$maxDepth, maxNodes=$maxNodes, " +
+        "maxAliasExpandedNodes=$maxAliasExpandedNodes, maxDocuments=$maxDocuments, maxKeyChars=$maxKeyChars)"
 
     public companion object {
         /** Manifests and multi-document streams (pasted or rendered Helm output, `kubectl get -o yaml`): 8 MiB, depth 256. */

@@ -7,24 +7,46 @@ import io.github.johnnycube.kubekmp.core.Secret
  *
  * Every token is a [Secret], so printing a `TokenSet` in a log never prints a token.
  */
-public data class TokenSet(
-    val idToken: Secret?,
-    val refreshToken: Secret?,
+public class TokenSet(
+    public val idToken: Secret?,
+    public val refreshToken: Secret?,
     /** When [idToken] stops being usable, from [TokenExpiry.expiresAt]. */
-    val expiresAtEpochSeconds: Long,
+    public val expiresAtEpochSeconds: Long,
     /**
      * When the tokens were issued. Drives the refresh skew and the rule that a token younger than
      * [OidcSessionManager.MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS] is not refreshed after a 401.
      */
-    val obtainedAtEpochSeconds: Long,
-    val accessToken: Secret? = null,
+    public val obtainedAtEpochSeconds: Long,
+    public val accessToken: Secret? = null,
     /**
      * Persisted marker: the provider stopped returning a usable ID token. While set, the session manager does not
      * contact the token endpoint and answers [LoginReason.NEEDS_REAUTHENTICATION] until the next
      * [OidcSessionManager.storeLogin]. Without it, every request would burn one refresh.
      */
-    val needsReauthentication: Boolean = false,
+    public val needsReauthentication: Boolean = false,
 ) {
+    override fun equals(other: Any?): Boolean = other is TokenSet &&
+        other.idToken == idToken &&
+        other.refreshToken == refreshToken &&
+        other.expiresAtEpochSeconds == expiresAtEpochSeconds &&
+        other.obtainedAtEpochSeconds == obtainedAtEpochSeconds &&
+        other.accessToken == accessToken &&
+        other.needsReauthentication == needsReauthentication
+
+    override fun hashCode(): Int {
+        var result = idToken.hashCode()
+        result = 31 * result + refreshToken.hashCode()
+        result = 31 * result + expiresAtEpochSeconds.hashCode()
+        result = 31 * result + obtainedAtEpochSeconds.hashCode()
+        result = 31 * result + accessToken.hashCode()
+        result = 31 * result + needsReauthentication.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "TokenSet(idToken=$idToken, refreshToken=$refreshToken, " +
+        "expiresAtEpochSeconds=$expiresAtEpochSeconds, obtainedAtEpochSeconds=$obtainedAtEpochSeconds, accessToken=$accessToken, " +
+        "needsReauthentication=$needsReauthentication)"
+
     public companion object {
         /**
          * Tokens from a code exchange or refresh response received at [nowEpochSeconds]. The expiry comes from
@@ -45,13 +67,30 @@ public data class TokenSet(
 }
 
 /** The parsed body of a successful token endpoint response. */
-public data class TokenResponse(
-    val idToken: Secret?,
-    val refreshToken: Secret?,
-    val accessToken: Secret? = null,
+public class TokenResponse(
+    public val idToken: Secret?,
+    public val refreshToken: Secret?,
+    public val accessToken: Secret? = null,
     /** `expires_in`. Optional in RFC 6749 and describes the access token, so it is only one input to the expiry. */
-    val expiresInSeconds: Long? = null,
-)
+    public val expiresInSeconds: Long? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is TokenResponse &&
+        other.idToken == idToken &&
+        other.refreshToken == refreshToken &&
+        other.accessToken == accessToken &&
+        other.expiresInSeconds == expiresInSeconds
+
+    override fun hashCode(): Int {
+        var result = idToken.hashCode()
+        result = 31 * result + refreshToken.hashCode()
+        result = 31 * result + accessToken.hashCode()
+        result = 31 * result + expiresInSeconds.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "TokenResponse(idToken=$idToken, refreshToken=$refreshToken, accessToken=$accessToken, " +
+        "expiresInSeconds=$expiresInSeconds)"
+}
 
 /**
  * Computes when an ID token must be considered expired.
@@ -102,13 +141,31 @@ public interface TokenStore {
 /** Result of one call to the token endpoint with `grant_type=refresh_token`. */
 public sealed interface RefreshResult {
     /** The provider issued new tokens. */
-    public data class Success(val tokens: TokenResponse) : RefreshResult
+    public class Success(public val tokens: TokenResponse) : RefreshResult {
+        override fun equals(other: Any?): Boolean = other is Success && other.tokens == tokens
+
+        override fun hashCode(): Int = tokens.hashCode()
+
+        override fun toString(): String = "Success(tokens=$tokens)"
+    }
 
     /** The provider rejected the refresh token for good (`invalid_grant`). [description] is provider text. */
-    public data class InvalidGrant(val description: String?) : RefreshResult
+    public class InvalidGrant(public val description: String?) : RefreshResult {
+        override fun equals(other: Any?): Boolean = other is InvalidGrant && other.description == description
+
+        override fun hashCode(): Int = description.hashCode()
+
+        override fun toString(): String = "InvalidGrant(description=$description)"
+    }
 
     /** Network trouble or a server error. The refresh token may still be good. */
-    public data class TransientFailure(val cause: Throwable?) : RefreshResult
+    public class TransientFailure(public val cause: Throwable?) : RefreshResult {
+        override fun equals(other: Any?): Boolean = other is TransientFailure && other.cause == cause
+
+        override fun hashCode(): Int = cause.hashCode()
+
+        override fun toString(): String = "TransientFailure(cause=$cause)"
+    }
 }
 
 /**
@@ -142,7 +199,13 @@ public sealed interface RevocationResult {
     public data object NotSupported : RevocationResult
 
     /** The request failed. The refresh token may still be valid at the provider. */
-    public data class Failed(val cause: Throwable?) : RevocationResult
+    public class Failed(public val cause: Throwable?) : RevocationResult {
+        override fun equals(other: Any?): Boolean = other is Failed && other.cause == cause
+
+        override fun hashCode(): Int = cause.hashCode()
+
+        override fun toString(): String = "Failed(cause=$cause)"
+    }
 }
 
 /**

@@ -110,7 +110,7 @@ class LiveInformerTest {
     private suspend fun watchListSupported(): Boolean = try {
         withTimeout(30.seconds) {
             admin().use { client ->
-                client.watch(configMaps.inNamespace(namespace), WatchOptions.initialEvents().copy(timeoutSeconds = 20))
+                client.watch(configMaps.inNamespace(namespace), WatchOptions.initialEvents(null, null, timeoutSeconds = 20))
                     .first { it is WatchEvent.Bookmark && it.initialEventsEnd }
             }
         }

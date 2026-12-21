@@ -196,7 +196,7 @@ class LogsTest {
             KubeRequests.logs(pods.obj("web-1", "shop"), all).pathAndQuery.substringAfter('?'),
         )
         assertEquals(
-            KubeRequests.logs(pods.obj("web-1", "shop"), all.copy(timestamps = true)).pathAndQuery,
+            KubeRequests.logs(pods.obj("web-1", "shop"), all.withTimestamps()).pathAndQuery,
             KubeRequests.logs(pods.obj("web-1", "shop"), all).pathAndQuery,
         )
     }

@@ -5,34 +5,73 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** A reference from an object to its owner, as found in `metadata.ownerReferences`. */
-public data class OwnerReference(
+public class OwnerReference(
     /** `apiVersion` of the owner, for example `apps/v1`. */
-    val apiVersion: String,
+    public val apiVersion: String,
     /** Kind of the owner, for example `ReplicaSet`. */
-    val kind: String,
+    public val kind: String,
     /** Name of the owner. Owners are always in the same namespace as the object, or cluster scoped. */
-    val name: String,
+    public val name: String,
     /** UID of the owner. Empty when the server sent none. */
-    val uid: String,
+    public val uid: String,
     /** True for the one owner that manages this object. */
-    val controller: Boolean,
-)
+    public val controller: Boolean,
+) {
+    override fun equals(other: Any?): Boolean = other is OwnerReference &&
+        other.apiVersion == apiVersion &&
+        other.kind == kind &&
+        other.name == name &&
+        other.uid == uid &&
+        other.controller == controller
+
+    override fun hashCode(): Int {
+        var result = apiVersion.hashCode()
+        result = 31 * result + kind.hashCode()
+        result = 31 * result + name.hashCode()
+        result = 31 * result + uid.hashCode()
+        result = 31 * result + controller.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "OwnerReference(apiVersion=$apiVersion, kind=$kind, name=$name, uid=$uid, controller=$controller)"
+}
 
 /** One entry of `status.conditions`. Every field except [type] and [status] is optional. */
-public data class Condition(
+public class Condition(
     /** Condition type, for example `Ready`. */
-    val type: String,
+    public val type: String,
     /** `True`, `False` or `Unknown`. Kept as text because CRDs do not always follow the convention. */
-    val status: String,
+    public val status: String,
     /** Machine-readable reason in CamelCase. */
-    val reason: String? = null,
+    public val reason: String? = null,
     /** Human-readable message. Untrusted text from the cluster. */
-    val message: String? = null,
+    public val message: String? = null,
     /** RFC 3339 time of the last status change. */
-    val lastTransitionTime: String? = null,
+    public val lastTransitionTime: String? = null,
     /** The `metadata.generation` the condition was computed for. */
-    val observedGeneration: Long? = null,
-)
+    public val observedGeneration: Long? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is Condition &&
+        other.type == type &&
+        other.status == status &&
+        other.reason == reason &&
+        other.message == message &&
+        other.lastTransitionTime == lastTransitionTime &&
+        other.observedGeneration == observedGeneration
+
+    override fun hashCode(): Int {
+        var result = type.hashCode()
+        result = 31 * result + status.hashCode()
+        result = 31 * result + reason.hashCode()
+        result = 31 * result + message.hashCode()
+        result = 31 * result + lastTransitionTime.hashCode()
+        result = 31 * result + observedGeneration.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "Condition(type=$type, status=$status, reason=$reason, message=$message, " +
+        "lastTransitionTime=$lastTransitionTime, observedGeneration=$observedGeneration)"
+}
 
 /**
  * Identifies an object inside one resource collection: its namespace (null when cluster scoped) and name.
@@ -40,11 +79,11 @@ public data class Condition(
  * Objects without a name have no key. They cannot be stored, which is what keeps them from colliding under
  * an empty key.
  */
-public data class ObjectKey(
+public class ObjectKey(
     /** Namespace, or null for cluster-scoped objects. Never empty. */
-    val namespace: String?,
+    public val namespace: String?,
     /** Name. Never empty. */
-    val name: String,
+    public val name: String,
 ) {
     init {
         require(name.isNotEmpty()) { "name must not be empty" }
@@ -53,6 +92,14 @@ public data class ObjectKey(
 
     /** `namespace/name`, or `name` when cluster scoped, as kubectl prints it. */
     override fun toString(): String = if (namespace == null) name else "$namespace/$name"
+
+    override fun equals(other: Any?): Boolean = other is ObjectKey && other.namespace == namespace && other.name == name
+
+    override fun hashCode(): Int {
+        var result = namespace.hashCode()
+        result = 31 * result + name.hashCode()
+        return result
+    }
 }
 
 /**

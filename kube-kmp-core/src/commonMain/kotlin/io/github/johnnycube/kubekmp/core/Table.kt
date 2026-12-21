@@ -5,31 +5,59 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** Column definition of a server-side Table. */
-public data class TableColumn(
+public class TableColumn(
     /** Header, for example `Ready`. */
-    val name: String,
+    public val name: String,
     /** OpenAPI type of the cells: `string`, `integer`, `number`, `boolean` or `date`. */
-    val type: String,
+    public val type: String,
     /** OpenAPI format, for example `name` for the column that holds the object name. */
-    val format: String? = null,
+    public val format: String? = null,
     /** Description from the printer column definition. */
-    val description: String? = null,
+    public val description: String? = null,
     /** 0 is always shown. Higher values are shown only in wide layouts, as with `kubectl get -o wide`. */
-    val priority: Int = 0,
-)
+    public val priority: Int = 0,
+) {
+    override fun equals(other: Any?): Boolean = other is TableColumn &&
+        other.name == name &&
+        other.type == type &&
+        other.format == format &&
+        other.description == description &&
+        other.priority == priority
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + type.hashCode()
+        result = 31 * result + format.hashCode()
+        result = 31 * result + description.hashCode()
+        result = 31 * result + priority.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "TableColumn(name=$name, type=$type, format=$format, description=$description, priority=$priority)"
+}
 
 /**
  * One row of a Table. [obj] carries the object the row describes: its metadata with
  * `includeObject=Metadata`, the full object with `includeObject=Object`, nothing with `None`.
  */
-public data class TableRow(
+public class TableRow(
     /** One cell per column. */
-    val cells: List<JsonElement>,
+    public val cells: List<JsonElement>,
     /** The object of the row, if requested. */
-    val obj: KubeObject?,
+    public val obj: KubeObject?,
 ) {
     /** Key of the row's object, or null without object or name. */
-    val key: ObjectKey? get() = obj?.key
+    public val key: ObjectKey? get() = obj?.key
+
+    override fun equals(other: Any?): Boolean = other is TableRow && other.cells == cells && other.obj == obj
+
+    override fun hashCode(): Int {
+        var result = cells.hashCode()
+        result = 31 * result + obj.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "TableRow(cells=$cells, obj=$obj)"
 }
 
 /**
@@ -41,20 +69,41 @@ public data class TableRow(
  * Some aggregated APIs do not serve Tables and answer a Table request with a plain list. The client then
  * synthesizes a minimal table (name and age) and sets [serverRendered] to false, so a UI can say so.
  */
-public data class KubeTable(
+public class KubeTable(
     /** Column definitions. */
-    val columns: List<TableColumn>,
+    public val columns: List<TableColumn>,
     /** Rows in server order. */
-    val rows: List<TableRow>,
+    public val rows: List<TableRow>,
     /** `metadata.resourceVersion` of the list, the version to start a watch from. */
-    val resourceVersion: String? = null,
+    public val resourceVersion: String? = null,
     /** Token for the next page, or null on the last page. */
-    val continueToken: String? = null,
+    public val continueToken: String? = null,
     /** Estimate of the items after this page, if the server sent one. */
-    val remainingItemCount: Long? = null,
+    public val remainingItemCount: Long? = null,
     /** False when the server answered with a plain list and the table was synthesized. */
-    val serverRendered: Boolean = true,
+    public val serverRendered: Boolean = true,
 ) {
+    override fun equals(other: Any?): Boolean = other is KubeTable &&
+        other.columns == columns &&
+        other.rows == rows &&
+        other.resourceVersion == resourceVersion &&
+        other.continueToken == continueToken &&
+        other.remainingItemCount == remainingItemCount &&
+        other.serverRendered == serverRendered
+
+    override fun hashCode(): Int {
+        var result = columns.hashCode()
+        result = 31 * result + rows.hashCode()
+        result = 31 * result + resourceVersion.hashCode()
+        result = 31 * result + continueToken.hashCode()
+        result = 31 * result + remainingItemCount.hashCode()
+        result = 31 * result + serverRendered.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "KubeTable(columns=$columns, rows=$rows, resourceVersion=$resourceVersion, " +
+        "continueToken=$continueToken, remainingItemCount=$remainingItemCount, serverRendered=$serverRendered)"
+
     public companion object {
         /** Columns of a synthesized table: what kubectl prints for kinds without printer columns. */
         public val SYNTHESIZED_COLUMNS: List<TableColumn> = listOf(
@@ -127,14 +176,28 @@ public data class KubeTable(
  * The server sends column definitions only with the first event of a watch; [TableWatchDecoder] carries
  * them forward, so every event has them.
  */
-public data class TableWatchEvent(
+public class TableWatchEvent(
     /** Columns that apply to [event]. Empty only if the server never sent any. */
-    val columns: List<TableColumn>,
+    public val columns: List<TableColumn>,
     /** The event. Row events carry the row; bookmarks carry the resource version. */
-    val event: WatchEvent<TableRow>,
+    public val event: WatchEvent<TableRow>,
     /** False when the server sent a plain object and the row was synthesized. */
-    val serverRendered: Boolean = true,
-)
+    public val serverRendered: Boolean = true,
+) {
+    override fun equals(other: Any?): Boolean = other is TableWatchEvent &&
+        other.columns == columns &&
+        other.event == event &&
+        other.serverRendered == serverRendered
+
+    override fun hashCode(): Int {
+        var result = columns.hashCode()
+        result = 31 * result + event.hashCode()
+        result = 31 * result + serverRendered.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "TableWatchEvent(columns=$columns, event=$event, serverRendered=$serverRendered)"
+}
 
 /**
  * Decodes the lines of a Table watch (`watch=true` with the Table Accept header). Stateful: it remembers
@@ -202,7 +265,7 @@ public class TableWatchDecoder(
         }
         val event = inRow ?: direct ?: return emptyList()
         val end = direct?.initialEventsEnd == true || inRow?.initialEventsEnd == true
-        return listOf(TableWatchEvent(columns, event.copy(initialEventsEnd = end)))
+        return listOf(TableWatchEvent(columns, WatchEvent.Bookmark(event.resourceVersion, initialEventsEnd = end)))
     }
 
     private fun objectOf(json: JsonObject, truncated: Boolean): KubeObject {

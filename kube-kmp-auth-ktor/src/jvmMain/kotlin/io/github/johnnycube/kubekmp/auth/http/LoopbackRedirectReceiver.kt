@@ -28,10 +28,16 @@ public sealed interface LoopbackPort {
     public val number: Int
 
     /** A fixed port. The provider registration must list `http://localhost:<port>`. */
-    public data class Fixed(override val number: Int) : LoopbackPort {
+    public class Fixed(override val number: Int) : LoopbackPort {
         init {
             require(number in 1..65_535) { "A port is between 1 and 65535" }
         }
+
+        override fun equals(other: Any?): Boolean = other is Fixed && other.number == number
+
+        override fun hashCode(): Int = number.hashCode()
+
+        override fun toString(): String = "Fixed(number=$number)"
     }
 
     /**

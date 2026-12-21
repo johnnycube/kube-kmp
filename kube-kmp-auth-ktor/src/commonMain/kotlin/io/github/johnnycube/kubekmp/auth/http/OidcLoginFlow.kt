@@ -44,13 +44,35 @@ public sealed interface LoginResult {
      * The provider answered with an OAuth error, for example `access_denied` when the user cancelled, or
      * `login_required` after a silent attempt with `prompt=none`. Both values are sanitized provider text.
      */
-    public data class ProviderError(val error: String, val description: String?) : LoginResult
+    public class ProviderError(public val error: String, public val description: String?) : LoginResult {
+        override fun equals(other: Any?): Boolean = other is ProviderError && other.error == error && other.description == description
+
+        override fun hashCode(): Int {
+            var result = error.hashCode()
+            result = 31 * result + description.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "ProviderError(error=$error, description=$description)"
+    }
 
     /** The redirect was not a valid answer to this login (state, issuer, replay, expiry). Nothing was exchanged. */
-    public data class CallbackRejected(val problem: CallbackProblem) : LoginResult
+    public class CallbackRejected(public val problem: CallbackProblem) : LoginResult {
+        override fun equals(other: Any?): Boolean = other is CallbackRejected && other.problem == problem
+
+        override fun hashCode(): Int = problem.hashCode()
+
+        override fun toString(): String = "CallbackRejected(problem=$problem)"
+    }
 
     /** The token response had no usable ID token, or one that fails the checks against this login. Nothing was stored. */
-    public data class IdTokenRejected(val problem: IdTokenProblem) : LoginResult
+    public class IdTokenRejected(public val problem: IdTokenProblem) : LoginResult {
+        override fun equals(other: Any?): Boolean = other is IdTokenRejected && other.problem == problem
+
+        override fun hashCode(): Int = problem.hashCode()
+
+        override fun toString(): String = "IdTokenRejected(problem=$problem)"
+    }
 }
 
 /**

@@ -138,16 +138,46 @@ public sealed interface ServerBinding {
      * The token may be sent. When [updatedList] is not null the consumer must persist it: the entry was allowed
      * before its CA was known, and now records the fingerprint, so a later CA change is noticed.
      */
-    public data class Allowed(val updatedList: ServerAllowList?) : ServerBinding
+    public class Allowed(public val updatedList: ServerAllowList?) : ServerBinding {
+        override fun equals(other: Any?): Boolean = other is Allowed && other.updatedList == updatedList
+
+        override fun hashCode(): Int = updatedList.hashCode()
+
+        override fun toString(): String = "Allowed(updatedList=$updatedList)"
+    }
 
     /**
      * Ask the user before sending the token. The consent screen names [server]'s host and how many other servers
      * ([allowedServerCount]) already use the identity. On consent, persist [ServerAllowList.allow].
      */
-    public data class ConsentRequired(val server: ServerOrigin, val reason: ConsentReason, val allowedServerCount: Int) : ServerBinding
+    public class ConsentRequired(
+        public val server: ServerOrigin,
+        public val reason: ConsentReason,
+        public val allowedServerCount: Int,
+    ) : ServerBinding {
+        override fun equals(other: Any?): Boolean = other is ConsentRequired &&
+            other.server == server &&
+            other.reason == reason &&
+            other.allowedServerCount == allowedServerCount
+
+        override fun hashCode(): Int {
+            var result = server.hashCode()
+            result = 31 * result + reason.hashCode()
+            result = 31 * result + allowedServerCount.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "ConsentRequired(server=$server, reason=$reason, allowedServerCount=$allowedServerCount)"
+    }
 
     /** Never send the token, whatever the user says. */
-    public data class Refused(val reason: RefusalReason) : ServerBinding
+    public class Refused(public val reason: RefusalReason) : ServerBinding {
+        override fun equals(other: Any?): Boolean = other is Refused && other.reason == reason
+
+        override fun hashCode(): Int = reason.hashCode()
+
+        override fun toString(): String = "Refused(reason=$reason)"
+    }
 }
 
 /** Why consent is needed. */

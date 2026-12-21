@@ -44,18 +44,18 @@ public enum class LoopbackAddress(
 }
 
 /** What a local port-forward listens on and forwards to. */
-public data class LocalPortForwardOptions(
+public class LocalPortForwardOptions(
     /** The port in the pod, 1 to 65535. */
-    val podPort: Int,
+    public val podPort: Int,
     /** The local port, 1 to 65535, or 0 for a free port the system picks. [LocalPortForward.localPort] names it. */
-    val localPort: Int = 0,
+    public val localPort: Int = 0,
     /** The loopback address to listen on. */
-    val address: LoopbackAddress = LoopbackAddress.IPV4,
+    public val address: LoopbackAddress = LoopbackAddress.IPV4,
     /**
      * Most connections forwarded at once. Each holds one WebSocket. A local client past the limit waits in the
      * listen backlog of the system until a connection ends.
      */
-    val maxConnections: Int = DEFAULT_MAX_CONNECTIONS,
+    public val maxConnections: Int = DEFAULT_MAX_CONNECTIONS,
     /**
      * How long a connection stays open after the local client ended its input while the pod sends nothing: at least
      * this, at most twice this after the pod's last data. The
@@ -63,9 +63,9 @@ public data class LocalPortForwardOptions(
      * connection looks the same as one that only ended its input; so without this, a connection to a server that
      * keeps idle connections open would hold its slot until that server gives up.
      */
-    val inputEndGrace: Duration = DEFAULT_INPUT_END_GRACE,
+    public val inputEndGrace: Duration = DEFAULT_INPUT_END_GRACE,
     /** Most bytes from the pod held per connection for a local client that is behind; see [PortForwardOptions]. */
-    val maxBufferedBytes: Int = PortForwardOptions.DEFAULT_MAX_BUFFERED_BYTES,
+    public val maxBufferedBytes: Int = PortForwardOptions.DEFAULT_MAX_BUFFERED_BYTES,
 ) {
     init {
         require(podPort in 1..MAX_PORT) { "podPort must be between 1 and $MAX_PORT" }
@@ -74,6 +74,27 @@ public data class LocalPortForwardOptions(
         require(inputEndGrace.isPositive()) { "inputEndGrace must be positive" }
         require(maxBufferedBytes > 0) { "maxBufferedBytes must be positive" }
     }
+
+    override fun equals(other: Any?): Boolean = other is LocalPortForwardOptions &&
+        other.podPort == podPort &&
+        other.localPort == localPort &&
+        other.address == address &&
+        other.maxConnections == maxConnections &&
+        other.inputEndGrace == inputEndGrace &&
+        other.maxBufferedBytes == maxBufferedBytes
+
+    override fun hashCode(): Int {
+        var result = podPort.hashCode()
+        result = 31 * result + localPort.hashCode()
+        result = 31 * result + address.hashCode()
+        result = 31 * result + maxConnections.hashCode()
+        result = 31 * result + inputEndGrace.hashCode()
+        result = 31 * result + maxBufferedBytes.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "LocalPortForwardOptions(podPort=$podPort, localPort=$localPort, address=$address, " +
+        "maxConnections=$maxConnections, inputEndGrace=$inputEndGrace, maxBufferedBytes=$maxBufferedBytes)"
 
     public companion object {
         /** The default of [maxConnections]: 16, more than a browser opens to one host. */
@@ -90,19 +111,36 @@ public data class LocalPortForwardOptions(
 }
 
 /** What a local port-forward did so far. */
-public data class LocalPortForwardState(
+public class LocalPortForwardState(
     /** Connections forwarded now. */
-    val activeConnections: Int = 0,
+    public val activeConnections: Int = 0,
     /** Connections accepted since the start. */
-    val acceptedConnections: Long = 0,
+    public val acceptedConnections: Long = 0,
     /** Connections that ended with a failure since the start. */
-    val failedConnections: Long = 0,
+    public val failedConnections: Long = 0,
     /**
      * The failure of the last connection that failed, or null. [portForwardFailureReason] names the known ones; a
      * [PortForwardFailureReason.PORT_NOT_LISTENING] here means the pod's application does not listen (yet).
      */
-    val lastFailure: KubeException? = null,
-)
+    public val lastFailure: KubeException? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is LocalPortForwardState &&
+        other.activeConnections == activeConnections &&
+        other.acceptedConnections == acceptedConnections &&
+        other.failedConnections == failedConnections &&
+        other.lastFailure == lastFailure
+
+    override fun hashCode(): Int {
+        var result = activeConnections.hashCode()
+        result = 31 * result + acceptedConnections.hashCode()
+        result = 31 * result + failedConnections.hashCode()
+        result = 31 * result + lastFailure.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "LocalPortForwardState(activeConnections=$activeConnections, " +
+        "acceptedConnections=$acceptedConnections, failedConnections=$failedConnections, lastFailure=$lastFailure)"
+}
 
 /** A running local port-forward, open while the block of `forwardLocalPort` runs. */
 public interface LocalPortForward {
@@ -261,7 +299,7 @@ internal object LocalPortForwards {
                 }
                 open.update { it + local }
                 mutableState.update {
-                    it.copy(activeConnections = it.activeConnections + 1, acceptedConnections = it.acceptedConnections + 1)
+                    it.changed(activeConnections = it.activeConnections + 1, acceptedConnections = it.acceptedConnections + 1)
                 }
                 // ATOMIC: the finally runs even when the forward is cancelled before the coroutine starts, so the
                 // socket is closed and the slot freed.
@@ -271,7 +309,7 @@ internal object LocalPortForwards {
                     } finally {
                         local.close()
                         open.update { it - local }
-                        mutableState.update { it.copy(activeConnections = it.activeConnections - 1) }
+                        mutableState.update { it.changed(activeConnections = it.activeConnections - 1) }
                         slots.release()
                     }
                 }
@@ -288,7 +326,7 @@ internal object LocalPortForwards {
             try {
                 writer.portForward(pod, connectionOptions) { remote -> pump(local, remote) }
             } catch (e: KubeException) {
-                mutableState.update { it.copy(failedConnections = it.failedConnections + 1, lastFailure = e) }
+                mutableState.update { it.changed(failedConnections = it.failedConnections + 1, lastFailure = e) }
                 if (endsForward(e)) throw e
             }
         }
@@ -338,3 +376,11 @@ internal object LocalPortForwards {
     /** Local input is read in pieces of at most this size. */
     private const val CHUNK = 32 * 1024
 }
+
+/** The state with the named counts changed. */
+private fun LocalPortForwardState.changed(
+    activeConnections: Int = this.activeConnections,
+    acceptedConnections: Long = this.acceptedConnections,
+    failedConnections: Long = this.failedConnections,
+    lastFailure: KubeException? = this.lastFailure,
+): LocalPortForwardState = LocalPortForwardState(activeConnections, acceptedConnections, failedConnections, lastFailure)

@@ -7,9 +7,19 @@ import io.github.johnnycube.kubekmp.crypto.Sha256
 import kotlin.io.encoding.Base64
 
 /** A PKCE pair. The [verifier] is a [Secret]: whoever holds it can redeem an intercepted code. */
-public data class PkceChallenge(val verifier: Secret, val challenge: String) {
+public class PkceChallenge(public val verifier: Secret, public val challenge: String) {
     /** Always `S256`. The `plain` method is not supported. */
-    val method: String get() = "S256"
+    public val method: String get() = "S256"
+
+    override fun equals(other: Any?): Boolean = other is PkceChallenge && other.verifier == verifier && other.challenge == challenge
+
+    override fun hashCode(): Int {
+        var result = verifier.hashCode()
+        result = 31 * result + challenge.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "PkceChallenge(verifier=$verifier, challenge=$challenge)"
 }
 
 /** Proof Key for Code Exchange, RFC 7636, with the S256 method only. */

@@ -109,7 +109,7 @@ class KtorWriteCheckTest {
         val api = MockApi(this)
         repeat(5) { api.json(DEPLOYMENT) }
         val check = Recording(true)
-        val writer = api.client(MockApi.fastConfig().copy(defaultFieldManager = "pock8s")).writer(check)
+        val writer = api.client(MockApi.fastConfig(defaultFieldManager = "pock8s")).writer(check)
         writer.create(deployments.inNamespace("shop"), KubeObject.parse(DEPLOYMENT), CreateOptions(WriteOptions(dryRun = true)))
         writer.update(web.subresource("scale"), KubeObject.parse(DEPLOYMENT))
         writer.patch(web, Patch.Merge("""{"spec":{"replicas":2}}"""), PatchOptions(WriteOptions(fieldValidation = FieldValidation.STRICT)))

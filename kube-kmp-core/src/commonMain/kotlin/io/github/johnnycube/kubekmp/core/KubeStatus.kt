@@ -11,14 +11,28 @@ import kotlinx.serialization.json.JsonObject
  * `.spec.template.spec.containers[name="web"].image`: a leading dot, items of keyed lists by their key. A cause
  * about the request options instead of the object names the option, for example `fieldManager`.
  */
-public data class StatusCause(
+public class StatusCause(
     /** Machine-readable cause, see [StatusCauseReasons]; for exec, `ExitCode`. */
-    val reason: String? = null,
+    public val reason: String? = null,
     /** Human-readable text. Untrusted. */
-    val message: String? = null,
+    public val message: String? = null,
     /** The field that caused the error, for example `spec.replicas`. Untrusted. */
-    val field: String? = null,
-)
+    public val field: String? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is StatusCause &&
+        other.reason == reason &&
+        other.message == message &&
+        other.field == field
+
+    override fun hashCode(): Int {
+        var result = reason.hashCode()
+        result = 31 * result + message.hashCode()
+        result = 31 * result + field.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "StatusCause(reason=$reason, message=$message, field=$field)"
+}
 
 /** Well-known values of [StatusCause.reason]. The server may send others. */
 public object StatusCauseReasons {
@@ -70,26 +84,47 @@ public object StatusCauseReasons {
  *
  * All text is untrusted cluster content: a field manager name is chosen by whoever wrote the object.
  */
-public data class FieldManagerConflict(
+public class FieldManagerConflict(
     /**
      * The field, in the notation of server-side apply: `.spec.replicas`, or
      * `.spec.template.spec.containers[name="web"].image` for an item of a keyed list. Null when the server named none.
      */
-    val field: String? = null,
+    public val field: String? = null,
     /** The field manager that owns the field now, as in `metadata.managedFields[].manager`. Null when the message could not be read. */
-    val manager: String? = null,
+    public val manager: String? = null,
     /** The subresource the owner wrote through, for example `scale` or `status`. Null for the object itself. */
-    val subresource: String? = null,
+    public val subresource: String? = null,
     /**
      * The `apiVersion` the owner wrote with. The server names it only for an owner that wrote with update or patch
      * (operation `Update` in `managedFields`); it is null for an owner that used server-side apply.
      */
-    val apiVersion: String? = null,
+    public val apiVersion: String? = null,
     /** RFC 3339 time of the owner's write, on the servers that name it. A 1.37 server does not. */
-    val time: String? = null,
+    public val time: String? = null,
     /** The cause message as the server sent it. */
-    val message: String? = null,
-)
+    public val message: String? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is FieldManagerConflict &&
+        other.field == field &&
+        other.manager == manager &&
+        other.subresource == subresource &&
+        other.apiVersion == apiVersion &&
+        other.time == time &&
+        other.message == message
+
+    override fun hashCode(): Int {
+        var result = field.hashCode()
+        result = 31 * result + manager.hashCode()
+        result = 31 * result + subresource.hashCode()
+        result = 31 * result + apiVersion.hashCode()
+        result = 31 * result + time.hashCode()
+        result = 31 * result + message.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "FieldManagerConflict(field=$field, manager=$manager, subresource=$subresource, " +
+        "apiVersion=$apiVersion, time=$time, message=$message)"
+}
 
 /** Reads and writes the cause the API server sends for a [FieldManagerConflict]. Shared plumbing, also for test doubles. */
 @InternalKubeKmpApi
@@ -128,23 +163,44 @@ public object FieldManagerConflictCauses {
 }
 
 /** The `details` of a `Status`: which object the error concerns and why. */
-public data class StatusDetails(
+public class StatusDetails(
     /** Name of the object, if the error concerns one. */
-    val name: String? = null,
+    public val name: String? = null,
     /** Group of the object. */
-    val group: String? = null,
+    public val group: String? = null,
     /**
      * Kind of the object. Servers are not consistent here: some answers carry the kind (`ConfigMap`), others the
      * plural resource name (`configmaps`). Show it, do not compare it.
      */
-    val kind: String? = null,
+    public val kind: String? = null,
     /** UID of the object. */
-    val uid: String? = null,
+    public val uid: String? = null,
     /** Individual causes, for example one per invalid field. */
-    val causes: List<StatusCause> = emptyList(),
+    public val causes: List<StatusCause> = emptyList(),
     /** Seconds the client should wait before retrying, if the server suggests a delay. */
-    val retryAfterSeconds: Long? = null,
-)
+    public val retryAfterSeconds: Long? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is StatusDetails &&
+        other.name == name &&
+        other.group == group &&
+        other.kind == kind &&
+        other.uid == uid &&
+        other.causes == causes &&
+        other.retryAfterSeconds == retryAfterSeconds
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + group.hashCode()
+        result = 31 * result + kind.hashCode()
+        result = 31 * result + uid.hashCode()
+        result = 31 * result + causes.hashCode()
+        result = 31 * result + retryAfterSeconds.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "StatusDetails(name=$name, group=$group, kind=$kind, uid=$uid, causes=$causes, " +
+        "retryAfterSeconds=$retryAfterSeconds)"
+}
 
 /** Well-known values of `Status.reason`. The server may send others. */
 public object StatusReasons {
@@ -189,25 +245,51 @@ public object StatusReasons {
 }
 
 /** The `Status` object the API server returns for errors and for some successful calls. */
-public data class KubeStatus(
+public class KubeStatus(
     /** HTTP status code. For responses it is taken from the status line, not from the body. */
-    val code: Int,
+    public val code: Int,
     /** `Success` or `Failure`. */
-    val status: String? = null,
+    public val status: String? = null,
     /** Machine-readable reason, see [StatusReasons]. */
-    val reason: String? = null,
+    public val reason: String? = null,
     /** Human-readable message. Untrusted text from the cluster. */
-    val message: String? = null,
+    public val message: String? = null,
     /** Typed details. */
-    val details: StatusDetails? = null,
+    public val details: StatusDetails? = null,
     /**
      * `metadata.continue` of the status. With an expired continue token the server sends a token here that
      * continues the list inconsistently; the library never uses it for informers, which need consistency.
      */
-    val continueToken: String? = null,
+    public val continueToken: String? = null,
 ) {
     /** True when the server reported success. */
-    val isSuccess: Boolean get() = status == "Success"
+    public val isSuccess: Boolean get() = status == "Success"
+
+    /** The same status with [code], and with [status] in place of this one's. Shared plumbing for the client. */
+    @InternalKubeKmpApi
+    public fun withCode(code: Int, status: String? = this.status): KubeStatus =
+        KubeStatus(code, status, reason, message, details, continueToken)
+
+    override fun equals(other: Any?): Boolean = other is KubeStatus &&
+        other.code == code &&
+        other.status == status &&
+        other.reason == reason &&
+        other.message == message &&
+        other.details == details &&
+        other.continueToken == continueToken
+
+    override fun hashCode(): Int {
+        var result = code.hashCode()
+        result = 31 * result + status.hashCode()
+        result = 31 * result + reason.hashCode()
+        result = 31 * result + message.hashCode()
+        result = 31 * result + details.hashCode()
+        result = 31 * result + continueToken.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "KubeStatus(code=$code, status=$status, reason=$reason, message=$message, details=$details, " +
+        "continueToken=$continueToken)"
 
     public companion object {
         /**

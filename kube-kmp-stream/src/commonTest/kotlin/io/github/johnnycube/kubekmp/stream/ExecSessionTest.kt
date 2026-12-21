@@ -170,7 +170,7 @@ class ExecSessionTest {
     @Test
     fun theTerminalSizeIsSentFirstAndOnEveryResize() = runTest {
         val socket = ScriptedSocket()
-        exec(socket, shell.copy(terminalSize = TerminalSize(80, 24))) { session ->
+        exec(socket, ExecOptions(listOf("sh"), stdin = true, tty = true, terminalSize = TerminalSize(80, 24))) { session ->
             session.resize(TerminalSize(120, 40))
             session.write("exit\n".encodeToByteArray())
             socket.exit(0)
@@ -380,9 +380,9 @@ class ExecSessionTest {
         assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("ls"), container = "Not_A_Label") }
         assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("ls"), stdout = false, stderr = false) }
         assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("ls"), tty = true, stderr = true) }
-        val copied = assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("sh")).copy(tty = true) }
-        assertTrue("stderr = false" in copied.message.orEmpty(), "the message says how to copy")
-        assertEquals(ExecOptions(listOf("sh"), tty = true), ExecOptions(listOf("sh")).copy(tty = true, stderr = false))
+        val both = assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("sh"), tty = true, stderr = true) }
+        assertTrue("stderr = false" in both.message.orEmpty(), "the message says what to pass")
+        assertEquals(ExecOptions(listOf("sh"), tty = true), ExecOptions(listOf("sh"), tty = true, stderr = false))
         assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("ls"), terminalSize = TerminalSize(80, 24)) }
         assertFailsWith<IllegalArgumentException> { ExecOptions(listOf("ls"), protocols = emptyList()) }
         assertFailsWith<IllegalArgumentException> { TerminalSize(0, 24) }

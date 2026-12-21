@@ -3,8 +3,8 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 
 // One options object per verb. New server parameters become new properties with defaults, so the
-// signatures of KubeClient stay stable. Before 1.0 these are data classes; binary compatibility of their
-// generated members is not promised yet.
+// signatures of KubeClient stay stable. Plain classes, not data classes (docs/decisions/0004-api-that-can-grow.md): a new
+// property goes last in the constructor, with a default, and into equals, hashCode and toString.
 //
 // The options of the writes and of list (ListOptions, WriteOptions, CreateOptions, UpdateOptions, PatchOptions,
 // DeleteOptions and what they name) live in kube-kmp-core, in the same package: see WriteOptions.kt there.
@@ -31,21 +31,21 @@ public enum class IncludeObject(
  * with `k8s.io/initial-events-end`; this needs [resourceVersionMatch] = [ResourceVersionMatch.NOT_OLDER_THAN]
  * and [allowWatchBookmarks], which the constructor enforces.
  */
-public data class WatchOptions(
+public class WatchOptions(
     /** Label selector. */
-    val labelSelector: String? = null,
+    public val labelSelector: String? = null,
     /** Field selector. */
-    val fieldSelector: String? = null,
+    public val fieldSelector: String? = null,
     /** Version to start after: usually the list's resource version or the last event's. */
-    val resourceVersion: String? = null,
+    public val resourceVersion: String? = null,
     /** Only [ResourceVersionMatch.NOT_OLDER_THAN], and only together with [sendInitialEvents]. */
-    val resourceVersionMatch: ResourceVersionMatch? = null,
+    public val resourceVersionMatch: ResourceVersionMatch? = null,
     /** Stream the current state first (WatchList). Null leaves the server default. */
-    val sendInitialEvents: Boolean? = null,
+    public val sendInitialEvents: Boolean? = null,
     /** Ask for periodic bookmarks. On by default: they keep the resume version fresh and the connection alive. */
-    val allowWatchBookmarks: Boolean = true,
+    public val allowWatchBookmarks: Boolean = true,
     /** Server-side end of the watch. */
-    val timeoutSeconds: Int? = null,
+    public val timeoutSeconds: Int? = null,
 ) {
     init {
         require(resourceVersionMatch != ResourceVersionMatch.EXACT) { "a watch cannot use resourceVersionMatch=Exact" }
@@ -71,54 +71,111 @@ public data class WatchOptions(
         timeoutSeconds?.let { add("timeoutSeconds" to it.toString()) }
     }
 
+    override fun equals(other: Any?): Boolean = other is WatchOptions &&
+        other.labelSelector == labelSelector &&
+        other.fieldSelector == fieldSelector &&
+        other.resourceVersion == resourceVersion &&
+        other.resourceVersionMatch == resourceVersionMatch &&
+        other.sendInitialEvents == sendInitialEvents &&
+        other.allowWatchBookmarks == allowWatchBookmarks &&
+        other.timeoutSeconds == timeoutSeconds
+
+    override fun hashCode(): Int {
+        var result = labelSelector.hashCode()
+        result = 31 * result + fieldSelector.hashCode()
+        result = 31 * result + resourceVersion.hashCode()
+        result = 31 * result + resourceVersionMatch.hashCode()
+        result = 31 * result + sendInitialEvents.hashCode()
+        result = 31 * result + allowWatchBookmarks.hashCode()
+        result = 31 * result + timeoutSeconds.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "WatchOptions(labelSelector=$labelSelector, fieldSelector=$fieldSelector, " +
+        "resourceVersion=$resourceVersion, resourceVersionMatch=$resourceVersionMatch, sendInitialEvents=$sendInitialEvents, " +
+        "allowWatchBookmarks=$allowWatchBookmarks, timeoutSeconds=$timeoutSeconds)"
+
     public companion object {
         /** Options for a WatchList start: current state as events, then the initial-events-end bookmark. */
-        public fun initialEvents(labelSelector: String? = null, fieldSelector: String? = null): WatchOptions = WatchOptions(
+        public fun initialEvents(labelSelector: String? = null, fieldSelector: String? = null): WatchOptions =
+            initialEvents(labelSelector, fieldSelector, timeoutSeconds = null)
+
+        internal fun initialEvents(labelSelector: String?, fieldSelector: String?, timeoutSeconds: Int?): WatchOptions = WatchOptions(
             labelSelector = labelSelector,
             fieldSelector = fieldSelector,
             resourceVersion = "",
             resourceVersionMatch = ResourceVersionMatch.NOT_OLDER_THAN,
             sendInitialEvents = true,
+            timeoutSeconds = timeoutSeconds,
         )
     }
 }
 
 /** Options of Table requests. */
-public data class TableOptions(
+public class TableOptions(
     /** How much of each object the rows carry. */
-    val includeObject: IncludeObject = IncludeObject.METADATA,
+    public val includeObject: IncludeObject = IncludeObject.METADATA,
 ) {
     /** Query parameters. Shared plumbing for the engines. */
     @InternalKubeKmpApi
     public fun toQuery(): List<Pair<String, String>> = listOf("includeObject" to includeObject.value)
+
+    override fun equals(other: Any?): Boolean = other is TableOptions && other.includeObject == includeObject
+
+    override fun hashCode(): Int = includeObject.hashCode()
+
+    override fun toString(): String = "TableOptions(includeObject=$includeObject)"
 }
 
 /** Options of a get call. */
-public data class GetOptions(
+public class GetOptions(
     /** Resource version to read at; `"0"` allows a cached answer. */
-    val resourceVersion: String? = null,
+    public val resourceVersion: String? = null,
 ) {
     /** Query parameters. Shared plumbing for the engines. */
     @InternalKubeKmpApi
     public fun toQuery(): List<Pair<String, String>> = buildList { resourceVersion?.let { add("resourceVersion" to it) } }
+
+    override fun equals(other: Any?): Boolean = other is GetOptions && other.resourceVersion == resourceVersion
+
+    override fun hashCode(): Int = resourceVersion.hashCode()
+
+    override fun toString(): String = "GetOptions(resourceVersion=$resourceVersion)"
 }
 
 /** Options of [serverSideApply]. */
-public data class ApplyOptions(
+public class ApplyOptions(
     /**
      * Name of this client in `managedFields`. Use one name per actor, for example the app's name. Not empty, at most
      * 128 bytes of UTF-8, printable characters and plain spaces only, not spaces alone; such a name fails here with
      * [IllegalArgumentException] before any request.
      */
-    val fieldManager: String,
+    public val fieldManager: String,
     /** Take over fields that other managers own instead of failing with a conflict. */
-    val force: Boolean = false,
+    public val force: Boolean = false,
     /** Validate, admit and report conflicts, but do not persist (`dryRun=All`). */
-    val dryRun: Boolean = false,
+    public val dryRun: Boolean = false,
     /** Server-side field validation, see [WriteOptions.fieldValidation]. */
-    val fieldValidation: FieldValidation? = null,
+    public val fieldValidation: FieldValidation? = null,
 ) {
     init {
         requireFieldManager(fieldManager)
     }
+
+    override fun equals(other: Any?): Boolean = other is ApplyOptions &&
+        other.fieldManager == fieldManager &&
+        other.force == force &&
+        other.dryRun == dryRun &&
+        other.fieldValidation == fieldValidation
+
+    override fun hashCode(): Int {
+        var result = fieldManager.hashCode()
+        result = 31 * result + force.hashCode()
+        result = 31 * result + dryRun.hashCode()
+        result = 31 * result + fieldValidation.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ApplyOptions(fieldManager=$fieldManager, force=$force, dryRun=$dryRun, " +
+        "fieldValidation=$fieldValidation)"
 }

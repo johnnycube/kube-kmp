@@ -164,9 +164,13 @@ class DecodeTest {
         assertTrue(YamlLimits.Descriptor.maxInputChars < YamlLimits.Kubeconfig.maxInputChars)
         assertEquals(256, YamlLimits.Manifests.maxDepth)
         assertEquals(64, YamlLimits.Kubeconfig.maxDepth)
-        assertFailsWith<IllegalArgumentException> { YamlLimits.Manifests.copy(maxDepth = 0) }
-        val shallow = YamlLimits.Manifests.copy(maxDepth = 2)
+        assertFailsWith<IllegalArgumentException> { YamlLimits.Manifests.changed(maxDepth = 0) }
+        val shallow = YamlLimits.Manifests.changed(maxDepth = 2)
         assertEquals(JsonArray(listOf(JsonArray(listOf(JsonPrimitive(1))))), KubeYaml.decodeAll("[[1]]\n", shallow).single())
         assertEquals(YamlDecodeException.Kind.Limit, assertFailsWith<YamlDecodeException> { KubeYaml.decodeAll("[[[1]]]\n", shallow) }.kind)
     }
 }
+
+/** These limits with [maxDepth] and [maxNodes] changed. */
+internal fun YamlLimits.changed(maxDepth: Int = this.maxDepth, maxNodes: Int = this.maxNodes): YamlLimits =
+    YamlLimits(maxInputChars, maxDepth, maxNodes, maxAliasExpandedNodes, maxDocuments, maxKeyChars)

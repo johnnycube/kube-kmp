@@ -1,8 +1,10 @@
 package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.Secret
+import io.github.johnnycube.kubekmp.transport.Backoff
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
 import io.github.johnnycube.kubekmp.transport.CredentialSource
+import io.github.johnnycube.kubekmp.transport.RetryPolicy
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.StaticTokenCredentialSource
 import io.github.johnnycube.kubekmp.transport.TlsConfig
@@ -85,8 +87,20 @@ internal class MockApi(scope: TestScope) {
         const val TOKEN = "s3cr3t-token"
         const val BASE = "/k8s/clusters/c-1"
 
-        fun fastConfig(transport: TransportConfig = TransportConfig()): KubeClientConfig =
-            KubeClientConfig(transport.copy(retry = transport.retry.copy(backoff = transport.retry.backoff.copy(jitter = 0.0))))
+        /** [transport] with the jitter of its retries off, so that the delays are known. */
+        fun fastConfig(transport: TransportConfig = TransportConfig(), defaultFieldManager: String? = null): KubeClientConfig {
+            val retry = transport.retry
+            val backoff = retry.backoff
+            val steady = RetryPolicy(
+                retry.maxAttempts,
+                Backoff(backoff.initial, backoff.max, backoff.multiplier, jitter = 0.0),
+                retry.maxRetryAfter,
+            )
+            return KubeClientConfig(
+                TransportConfig(transport.timeouts, steady, transport.limits, transport.userAgent, transport.gzip),
+                defaultFieldManager,
+            )
+        }
     }
 }
 

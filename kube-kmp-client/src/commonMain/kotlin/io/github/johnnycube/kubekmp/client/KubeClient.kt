@@ -19,30 +19,63 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** One page of a list call. A non-null [continueToken] means more pages follow. */
-public data class KubeList(
+public class KubeList(
     /** Objects of this page. */
-    val items: List<KubeObject>,
+    public val items: List<KubeObject>,
     /** Resource version of the list, the version to start a watch from. */
-    val resourceVersion: String?,
+    public val resourceVersion: String?,
     /** Token for the next page, or null on the last page. */
-    val continueToken: String?,
+    public val continueToken: String?,
     /** Estimate of the items after this page, if the server sent one. */
-    val remainingItemCount: Long? = null,
-)
+    public val remainingItemCount: Long? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is KubeList &&
+        other.items == items &&
+        other.resourceVersion == resourceVersion &&
+        other.continueToken == continueToken &&
+        other.remainingItemCount == remainingItemCount
+
+    override fun hashCode(): Int {
+        var result = items.hashCode()
+        result = 31 * result + resourceVersion.hashCode()
+        result = 31 * result + continueToken.hashCode()
+        result = 31 * result + remainingItemCount.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "KubeList(items=$items, resourceVersion=$resourceVersion, continueToken=$continueToken, " +
+        "remainingItemCount=$remainingItemCount)"
+}
 
 /** The answer of `/version`. */
-public data class ServerVersion(
+public class ServerVersion(
     /** Major version as sent, for example `1`. */
-    val major: String,
+    public val major: String,
     /** Minor version as sent, for example `31` or `31+` on some managed clusters. */
-    val minor: String,
+    public val minor: String,
     /** Full version, for example `v1.31.2-eks-7f9249a`. */
-    val gitVersion: String,
+    public val gitVersion: String,
     /** Platform, for example `linux/arm64`. */
-    val platform: String? = null,
+    public val platform: String? = null,
 ) {
     /** The minor version as a number, ignoring suffixes such as `+`; null if unreadable. */
-    val minorNumber: Int? get() = minor.takeWhile { it.isDigit() }.toIntOrNull()
+    public val minorNumber: Int? get() = minor.takeWhile { it.isDigit() }.toIntOrNull()
+
+    override fun equals(other: Any?): Boolean = other is ServerVersion &&
+        other.major == major &&
+        other.minor == minor &&
+        other.gitVersion == gitVersion &&
+        other.platform == platform
+
+    override fun hashCode(): Int {
+        var result = major.hashCode()
+        result = 31 * result + minor.hashCode()
+        result = 31 * result + gitVersion.hashCode()
+        result = 31 * result + platform.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ServerVersion(major=$major, minor=$minor, gitVersion=$gitVersion, platform=$platform)"
 }
 
 /**
@@ -108,17 +141,36 @@ public class RawResponse(
 }
 
 /** Settings of a client beyond the transport. */
-public data class KubeClientConfig(
+public class KubeClientConfig(
     /** Timeouts, retries, limits, user agent, gzip. */
-    val transport: TransportConfig = TransportConfig(),
-    /** Field manager used for writes that set none. */
-    val defaultFieldManager: String? = null,
+    public val transport: TransportConfig = TransportConfig(),
+    /**
+     * Field manager of the create, update and patch calls whose [WriteOptions.fieldManager] is null. Not used for a
+     * server-side apply, which names its own ([ApplyOptions.fieldManager]). A name the server would refuse fails the
+     * write before its request.
+     */
+    public val defaultFieldManager: String? = null,
     /** Shortest interval between two discovery refreshes triggered by a lookup miss. */
-    val discoveryRefreshOnMissInterval: Duration = 30.seconds,
+    public val discoveryRefreshOnMissInterval: Duration = 30.seconds,
 ) {
     init {
         require(!discoveryRefreshOnMissInterval.isNegative()) { "interval must not be negative" }
     }
+
+    override fun equals(other: Any?): Boolean = other is KubeClientConfig &&
+        other.transport == transport &&
+        other.defaultFieldManager == defaultFieldManager &&
+        other.discoveryRefreshOnMissInterval == discoveryRefreshOnMissInterval
+
+    override fun hashCode(): Int {
+        var result = transport.hashCode()
+        result = 31 * result + defaultFieldManager.hashCode()
+        result = 31 * result + discoveryRefreshOnMissInterval.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "KubeClientConfig(transport=$transport, defaultFieldManager=$defaultFieldManager, " +
+        "discoveryRefreshOnMissInterval=$discoveryRefreshOnMissInterval)"
 }
 
 /** The self-subject reviews of [KubeClient.review]: questions about the caller that the API server stores nothing of. */

@@ -21,23 +21,43 @@ import kotlinx.serialization.json.booleanOrNull
  * File references ([certificateAuthorityFile]) are kept as text and never opened: an imported file must not make
  * the app read paths on the device.
  */
-public data class ClusterEntry(
-    val name: String,
+public class ClusterEntry(
+    public val name: String,
     /** The `server` value as written. May carry user info; [toString] never prints it. */
-    val server: String,
+    public val server: String,
     /** Base64 encoded PEM bundle, as stored in the file. */
-    val certificateAuthorityData: String? = null,
+    public val certificateAuthorityData: String? = null,
     /** `certificate-authority`: a path on the machine the file came from. Reported, never read. */
-    val certificateAuthorityFile: String? = null,
-    val insecureSkipTlsVerify: Boolean = false,
-    val tlsServerName: String? = null,
+    public val certificateAuthorityFile: String? = null,
+    public val insecureSkipTlsVerify: Boolean = false,
+    public val tlsServerName: String? = null,
     /** True when the entry sets `proxy-url`. The value is dropped: it may carry proxy credentials. */
-    val hasProxyUrl: Boolean = false,
+    public val hasProxyUrl: Boolean = false,
 ) {
     override fun toString(): String =
         "ClusterEntry(name=$name, server=${WebUrl.parseOrNull(server) ?: "<invalid>"}, caData=${certificateAuthorityData != null}, " +
             "caFile=${certificateAuthorityFile != null}, insecureSkipTlsVerify=$insecureSkipTlsVerify, tlsServerName=$tlsServerName, " +
             "proxy=$hasProxyUrl)"
+
+    override fun equals(other: Any?): Boolean = other is ClusterEntry &&
+        other.name == name &&
+        other.server == server &&
+        other.certificateAuthorityData == certificateAuthorityData &&
+        other.certificateAuthorityFile == certificateAuthorityFile &&
+        other.insecureSkipTlsVerify == insecureSkipTlsVerify &&
+        other.tlsServerName == tlsServerName &&
+        other.hasProxyUrl == hasProxyUrl
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + server.hashCode()
+        result = 31 * result + certificateAuthorityData.hashCode()
+        result = 31 * result + certificateAuthorityFile.hashCode()
+        result = 31 * result + insecureSkipTlsVerify.hashCode()
+        result = 31 * result + tlsServerName.hashCode()
+        result = 31 * result + hasProxyUrl.hashCode()
+        return result
+    }
 }
 
 /**
@@ -53,9 +73,12 @@ public class ExecConfig(
     override fun equals(other: Any?): Boolean =
         other is ExecConfig && command == other.command && args == other.args && env == other.env && apiVersion == other.apiVersion
 
-    override fun hashCode(): Int = command.hashCode() * 31 + args.hashCode()
+    override fun hashCode(): Int = ((command.hashCode() * 31 + args.hashCode()) * 31 + env.hashCode()) * 31 + apiVersion.hashCode()
 
-    override fun toString(): String = "ExecConfig(command=${DisplayText.sanitize(command)}, ${args.size} args, env=${env.keys})"
+    override fun toString(): String {
+        val shownCommand = DisplayText.sanitize(command)
+        return "ExecConfig(command=$shownCommand, ${args.size} args, env=${env.keys}, apiVersion=${apiVersion?.let(DisplayText::sanitize)})"
+    }
 }
 
 /**
@@ -71,50 +94,120 @@ public class AuthProviderConfig(public val name: String, public val config: Map<
 }
 
 /** One `users[]` entry. Secrets are [Secret]s; file references are kept as text and never read. */
-public data class UserEntry(
-    val name: String,
-    val token: Secret? = null,
+public class UserEntry(
+    public val name: String,
+    public val token: Secret? = null,
     /** `tokenFile`. Reported, never read. */
-    val tokenFile: String? = null,
+    public val tokenFile: String? = null,
     /** Base64 encoded PEM certificate. Public data. */
-    val clientCertificateData: String? = null,
+    public val clientCertificateData: String? = null,
     /** `client-certificate`. Reported, never read. */
-    val clientCertificateFile: String? = null,
+    public val clientCertificateFile: String? = null,
     /** Base64 encoded PEM private key. */
-    val clientKeyData: Secret? = null,
+    public val clientKeyData: Secret? = null,
     /** `client-key`. Reported, never read. */
-    val clientKeyFile: String? = null,
-    val username: String? = null,
-    val password: Secret? = null,
-    val exec: ExecConfig? = null,
-    val authProvider: AuthProviderConfig? = null,
+    public val clientKeyFile: String? = null,
+    public val username: String? = null,
+    public val password: Secret? = null,
+    public val exec: ExecConfig? = null,
+    public val authProvider: AuthProviderConfig? = null,
     /** True when the entry sets `as`, `as-uid`, `as-groups` or `as-user-extra`. Impersonation is not supported. */
-    val impersonates: Boolean = false,
-)
+    public val impersonates: Boolean = false,
+) {
+    override fun equals(other: Any?): Boolean = other is UserEntry &&
+        other.name == name &&
+        other.token == token &&
+        other.tokenFile == tokenFile &&
+        other.clientCertificateData == clientCertificateData &&
+        other.clientCertificateFile == clientCertificateFile &&
+        other.clientKeyData == clientKeyData &&
+        other.clientKeyFile == clientKeyFile &&
+        other.username == username &&
+        other.password == password &&
+        other.exec == exec &&
+        other.authProvider == authProvider &&
+        other.impersonates == impersonates
 
-public data class ContextEntry(
-    val name: String,
-    val cluster: String,
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + token.hashCode()
+        result = 31 * result + tokenFile.hashCode()
+        result = 31 * result + clientCertificateData.hashCode()
+        result = 31 * result + clientCertificateFile.hashCode()
+        result = 31 * result + clientKeyData.hashCode()
+        result = 31 * result + clientKeyFile.hashCode()
+        result = 31 * result + username.hashCode()
+        result = 31 * result + password.hashCode()
+        result = 31 * result + exec.hashCode()
+        result = 31 * result + authProvider.hashCode()
+        result = 31 * result + impersonates.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "UserEntry(name=$name, token=$token, tokenFile=$tokenFile, " +
+        "clientCertificateData=$clientCertificateData, clientCertificateFile=$clientCertificateFile, clientKeyData=$clientKeyData, " +
+        "clientKeyFile=$clientKeyFile, username=$username, password=$password, exec=$exec, authProvider=$authProvider, " +
+        "impersonates=$impersonates)"
+}
+
+public class ContextEntry(
+    public val name: String,
+    public val cluster: String,
     /** The user name, or empty for a context without user. */
-    val user: String,
-    val namespace: String? = null,
-)
+    public val user: String,
+    public val namespace: String? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is ContextEntry &&
+        other.name == name &&
+        other.cluster == cluster &&
+        other.user == user &&
+        other.namespace == namespace
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + cluster.hashCode()
+        result = 31 * result + user.hashCode()
+        result = 31 * result + namespace.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ContextEntry(name=$name, cluster=$cluster, user=$user, namespace=$namespace)"
+}
 
 /**
  * A kubeconfig file. One file with several contexts becomes several clusters in the app; [ImportReport.of] says
  * what each of them needs.
  */
-public data class Kubeconfig(
-    val clusters: List<ClusterEntry>,
-    val users: List<UserEntry>,
-    val contexts: List<ContextEntry>,
-    val currentContext: String? = null,
+public class Kubeconfig(
+    public val clusters: List<ClusterEntry>,
+    public val users: List<UserEntry>,
+    public val contexts: List<ContextEntry>,
+    public val currentContext: String? = null,
     /** Entries without a name, server or cluster reference, as locations such as `clusters[2]`. */
-    val skippedEntries: List<String> = emptyList(),
+    public val skippedEntries: List<String> = emptyList(),
 ) {
     public fun cluster(name: String): ClusterEntry? = clusters.firstOrNull { it.name == name }
 
     public fun user(name: String): UserEntry? = users.firstOrNull { it.name == name }
+
+    override fun equals(other: Any?): Boolean = other is Kubeconfig &&
+        other.clusters == clusters &&
+        other.users == users &&
+        other.contexts == contexts &&
+        other.currentContext == currentContext &&
+        other.skippedEntries == skippedEntries
+
+    override fun hashCode(): Int {
+        var result = clusters.hashCode()
+        result = 31 * result + users.hashCode()
+        result = 31 * result + contexts.hashCode()
+        result = 31 * result + currentContext.hashCode()
+        result = 31 * result + skippedEntries.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "Kubeconfig(clusters=$clusters, users=$users, contexts=$contexts, currentContext=$currentContext, " +
+        "skippedEntries=$skippedEntries)"
 
     public companion object {
         /**

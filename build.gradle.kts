@@ -85,6 +85,16 @@ subprojects {
                     optIn.add("io.github.johnnycube.kubekmp.core.InternalKubeKmpApi")
                 }
             }
+            // Without data classes, equals, hashCode and toString are written by hand (docs/decisions/0004): PublicModelsTest
+            // checks them for every class of the module's JVM dump.
+            sourceSets.matching { it.name == "jvmTest" }.configureEach {
+                kotlin.srcDir(rootProject.file("kube-kmp-core/src/modelTestSupport/kotlin"))
+            }
+            val dump = layout.projectDirectory.file("api/${project.name}.api")
+            tasks.withType<Test>().matching { it.name == "jvmTest" }.configureEach {
+                inputs.file(dump).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("modelsDump")
+                systemProperty("kubekmp.models.dump", dump.asFile.absolutePath)
+            }
             sourceSets.configureEach {
                 // Tests drive virtual time with TestCoroutineScheduler, whose API is still marked experimental.
                 if (name.endsWith("Test")) languageSettings.optIn("kotlinx.coroutines.ExperimentalCoroutinesApi")

@@ -154,16 +154,46 @@ public class PendingAuthorization private constructor(
 /** Outcome of [PendingAuthorization.validateCallback]. */
 public sealed interface CallbackResult {
     /** Exchange [code] at the token endpoint with [codeVerifier] and [redirectUri]. */
-    public data class Success(val code: Secret, val codeVerifier: Secret, val redirectUri: String) : CallbackResult
+    public class Success(public val code: Secret, public val codeVerifier: Secret, public val redirectUri: String) : CallbackResult {
+        override fun equals(other: Any?): Boolean = other is Success &&
+            other.code == code &&
+            other.codeVerifier == codeVerifier &&
+            other.redirectUri == redirectUri
+
+        override fun hashCode(): Int {
+            var result = code.hashCode()
+            result = 31 * result + codeVerifier.hashCode()
+            result = 31 * result + redirectUri.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "Success(code=$code, codeVerifier=$codeVerifier, redirectUri=$redirectUri)"
+    }
 
     /**
      * The provider answered with an OAuth error, for example `access_denied` or `login_required` after a silent
      * re-authorization. Both values are provider text with control and bidi characters replaced.
      */
-    public data class ProviderError(val error: String, val description: String?) : CallbackResult
+    public class ProviderError(public val error: String, public val description: String?) : CallbackResult {
+        override fun equals(other: Any?): Boolean = other is ProviderError && other.error == error && other.description == description
+
+        override fun hashCode(): Int {
+            var result = error.hashCode()
+            result = 31 * result + description.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "ProviderError(error=$error, description=$description)"
+    }
 
     /** The callback is not a valid answer to this request. Do not exchange anything. */
-    public data class Rejected(val problem: CallbackProblem) : CallbackResult
+    public class Rejected(public val problem: CallbackProblem) : CallbackResult {
+        override fun equals(other: Any?): Boolean = other is Rejected && other.problem == problem
+
+        override fun hashCode(): Int = problem.hashCode()
+
+        override fun toString(): String = "Rejected(problem=$problem)"
+    }
 }
 
 /** Why a callback was rejected. */

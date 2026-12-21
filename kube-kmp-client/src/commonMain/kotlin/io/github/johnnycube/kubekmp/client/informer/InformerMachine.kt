@@ -28,54 +28,128 @@ public sealed interface InformerState {
      * The connection failed; the informer retries with backoff. Data from the last sync is kept but stale
      * (see [InformerSnapshot.isStale]). [attempt] counts failures since the last success.
      */
-    public data class Reconnecting(val attempt: Int, val cause: KubeException) : InformerState
+    public class Reconnecting(public val attempt: Int, public val cause: KubeException) : InformerState {
+        override fun equals(other: Any?): Boolean = other is Reconnecting && other.attempt == attempt && other.cause == cause
+
+        override fun hashCode(): Int {
+            var result = attempt.hashCode()
+            result = 31 * result + cause.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "Reconnecting(attempt=$attempt, cause=$cause)"
+    }
 
     /** RBAC denies list or watch. The informer retries rarely, because permissions can change. */
-    public data class Forbidden(val error: KubeException.Api) : InformerState
+    public class Forbidden(public val error: KubeException.Api) : InformerState {
+        override fun equals(other: Any?): Boolean = other is Forbidden && other.error == error
+
+        override fun hashCode(): Int = error.hashCode()
+
+        override fun toString(): String = "Forbidden(error=$error)"
+    }
 
     /** The resource does not exist (any more), for example a deleted CRD. The informer retries rarely. */
-    public data class NotFound(val error: KubeException.Api) : InformerState
+    public class NotFound(public val error: KubeException.Api) : InformerState {
+        override fun equals(other: Any?): Boolean = other is NotFound && other.error == error
+
+        override fun hashCode(): Int = error.hashCode()
+
+        override fun toString(): String = "NotFound(error=$error)"
+    }
 
     /** No usable credentials. Terminal: the snapshot flow completes after this state. */
-    public data class Unauthenticated(val error: KubeException.Unauthenticated) : InformerState
+    public class Unauthenticated(public val error: KubeException.Unauthenticated) : InformerState {
+        override fun equals(other: Any?): Boolean = other is Unauthenticated && other.error == error
+
+        override fun hashCode(): Int = error.hashCode()
+
+        override fun toString(): String = "Unauthenticated(error=$error)"
+    }
 }
 
 /** One consistent view of a collection. */
-public data class InformerSnapshot<out T>(
+public class InformerSnapshot<out T>(
     /** Items in insertion order. */
-    val items: List<T>,
+    public val items: List<T>,
     /** Where the informer stands. */
-    val state: InformerState,
+    public val state: InformerState,
     /** Resource version the data corresponds to, if known. */
-    val resourceVersion: String?,
+    public val resourceVersion: String?,
     /** Table columns for Table informers; empty for object informers. */
-    val columns: List<TableColumn> = emptyList(),
+    public val columns: List<TableColumn> = emptyList(),
     /** True once the first sync completed. */
-    val hasSynced: Boolean = false,
+    public val hasSynced: Boolean = false,
 ) {
     /** True when data from an earlier sync is shown while the informer is not synced. */
-    val isStale: Boolean get() = hasSynced && state != InformerState.Synced
+    public val isStale: Boolean get() = hasSynced && state != InformerState.Synced
+
+    override fun equals(other: Any?): Boolean = other is InformerSnapshot<*> &&
+        other.items == items &&
+        other.state == state &&
+        other.resourceVersion == resourceVersion &&
+        other.columns == columns &&
+        other.hasSynced == hasSynced
+
+    override fun hashCode(): Int {
+        var result = items.hashCode()
+        result = 31 * result + state.hashCode()
+        result = 31 * result + resourceVersion.hashCode()
+        result = 31 * result + columns.hashCode()
+        result = 31 * result + hasSynced.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "InformerSnapshot(items=$items, state=$state, resourceVersion=$resourceVersion, columns=$columns, " +
+        "hasSynced=$hasSynced)"
 }
 
 /** One page of the list an informer starts from. */
-public data class InformerPage<out T>(
+public class InformerPage<out T>(
     /** Items of the page. */
-    val items: List<T>,
+    public val items: List<T>,
     /** Resource version of the list. */
-    val resourceVersion: String?,
+    public val resourceVersion: String?,
     /** Token for the next page. */
-    val continueToken: String?,
+    public val continueToken: String?,
     /** Table columns, for Table sources. */
-    val columns: List<TableColumn> = emptyList(),
-)
+    public val columns: List<TableColumn> = emptyList(),
+) {
+    override fun equals(other: Any?): Boolean = other is InformerPage<*> &&
+        other.items == items &&
+        other.resourceVersion == resourceVersion &&
+        other.continueToken == continueToken &&
+        other.columns == columns
+
+    override fun hashCode(): Int {
+        var result = items.hashCode()
+        result = 31 * result + resourceVersion.hashCode()
+        result = 31 * result + continueToken.hashCode()
+        result = 31 * result + columns.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "InformerPage(items=$items, resourceVersion=$resourceVersion, continueToken=$continueToken, " +
+        "columns=$columns)"
+}
 
 /** One watch event for an informer, with the Table columns in force for Table sources. */
-public data class InformerEvent<out T>(
+public class InformerEvent<out T>(
     /** The event. */
-    val event: WatchEvent<T>,
+    public val event: WatchEvent<T>,
     /** Table columns, empty for object sources. */
-    val columns: List<TableColumn> = emptyList(),
-)
+    public val columns: List<TableColumn> = emptyList(),
+) {
+    override fun equals(other: Any?): Boolean = other is InformerEvent<*> && other.event == event && other.columns == columns
+
+    override fun hashCode(): Int {
+        var result = event.hashCode()
+        result = 31 * result + columns.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "InformerEvent(event=$event, columns=$columns)"
+}
 
 /** What an informer lists and watches. Adapters exist for objects and for Tables on top of `KubeClient`. */
 public interface InformerSource<T> {
@@ -94,30 +168,53 @@ public interface InformerSource<T> {
 }
 
 /** Settings of an informer. */
-public data class InformerOptions(
+public class InformerOptions(
     /** Label selector of list and watch. */
-    val labelSelector: String? = null,
+    public val labelSelector: String? = null,
     /** Field selector of list and watch. */
-    val fieldSelector: String? = null,
+    public val fieldSelector: String? = null,
     /** Page size of the list. */
-    val pageLimit: Int = KubeLimits.DEFAULT_PAGE_LIMIT,
+    public val pageLimit: Int = KubeLimits.DEFAULT_PAGE_LIMIT,
     /**
      * Start with a WatchList (`sendInitialEvents=true`) instead of list then watch. Falls back to list then
      * watch for the informer's lifetime when the server rejects it with 400 or 422.
      */
-    val useWatchList: Boolean = false,
+    public val useWatchList: Boolean = false,
     /** Backoff after failures. */
-    val backoff: Backoff = Backoff(initial = 1.seconds, max = 30.seconds),
+    public val backoff: Backoff = Backoff(initial = 1.seconds, max = 30.seconds),
     /** Delay before retrying after 403 or 404, varied by the jitter of [backoff]. */
-    val parkedRetry: Duration = 1.minutes,
+    public val parkedRetry: Duration = 1.minutes,
     /** Server-side watch timeout, chosen at random from this range per watch so clients do not reconnect in step. */
-    val watchTimeoutSeconds: IntRange = 300..600,
+    public val watchTimeoutSeconds: IntRange = 300..600,
 ) {
     init {
         require(pageLimit > 0) { "pageLimit must be positive" }
         require(!watchTimeoutSeconds.isEmpty() && watchTimeoutSeconds.first > 0) { "watchTimeoutSeconds must be a positive range" }
         require(parkedRetry.isPositive()) { "parkedRetry must be positive" }
     }
+
+    override fun equals(other: Any?): Boolean = other is InformerOptions &&
+        other.labelSelector == labelSelector &&
+        other.fieldSelector == fieldSelector &&
+        other.pageLimit == pageLimit &&
+        other.useWatchList == useWatchList &&
+        other.backoff == backoff &&
+        other.parkedRetry == parkedRetry &&
+        other.watchTimeoutSeconds == watchTimeoutSeconds
+
+    override fun hashCode(): Int {
+        var result = labelSelector.hashCode()
+        result = 31 * result + fieldSelector.hashCode()
+        result = 31 * result + pageLimit.hashCode()
+        result = 31 * result + useWatchList.hashCode()
+        result = 31 * result + backoff.hashCode()
+        result = 31 * result + parkedRetry.hashCode()
+        result = 31 * result + watchTimeoutSeconds.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "InformerOptions(labelSelector=$labelSelector, fieldSelector=$fieldSelector, pageLimit=$pageLimit, " +
+        "useWatchList=$useWatchList, backoff=$backoff, parkedRetry=$parkedRetry, watchTimeoutSeconds=$watchTimeoutSeconds)"
 }
 
 /**
@@ -159,13 +256,35 @@ public class InformerMachine<T>(
     /** What the runner does next. */
     public sealed interface Command {
         /** Call list with [options]. */
-        public data class List(val options: ListOptions) : Command
+        public class List(public val options: ListOptions) : Command {
+            override fun equals(other: Any?): Boolean = other is List && other.options == options
+
+            override fun hashCode(): Int = options.hashCode()
+
+            override fun toString(): String = "List(options=$options)"
+        }
 
         /** Open a watch with [options]. */
-        public data class Watch(val options: WatchOptions) : Command
+        public class Watch(public val options: WatchOptions) : Command {
+            override fun equals(other: Any?): Boolean = other is Watch && other.options == options
+
+            override fun hashCode(): Int = options.hashCode()
+
+            override fun toString(): String = "Watch(options=$options)"
+        }
 
         /** Wait [delay], then do [then]. */
-        public data class Wait(val delay: Duration, val then: Command) : Command
+        public class Wait(public val delay: Duration, public val then: Command) : Command {
+            override fun equals(other: Any?): Boolean = other is Wait && other.delay == delay && other.then == then
+
+            override fun hashCode(): Int {
+                var result = delay.hashCode()
+                result = 31 * result + then.hashCode()
+                return result
+            }
+
+            override fun toString(): String = "Wait(delay=$delay, then=$then)"
+        }
 
         /** Stop; the informer is finished. */
         public data object Stop : Command
@@ -359,7 +478,7 @@ public class InformerMachine<T>(
         if (watchListSupported) {
             initialEvents = KeyedStore(identity)
             return Command.Watch(
-                WatchOptions.initialEvents(options.labelSelector, options.fieldSelector).copy(timeoutSeconds = watchTimeout()),
+                WatchOptions.initialEvents(options.labelSelector, options.fieldSelector, watchTimeout()),
             )
         }
         return Command.List(listOptions())

@@ -99,7 +99,13 @@ class FieldManagerConflictTest {
             FieldManagerConflictCauses.write(update).message,
         )
         assertEquals(
-            update.copy(message = FieldManagerConflictCauses.write(update).message),
+            FieldManagerConflict(
+                ".spec.replicas",
+                "we\"ird \\mgr",
+                subresource = "scale",
+                apiVersion = "apps/v1",
+                message = FieldManagerConflictCauses.write(update).message,
+            ),
             FieldManagerConflictCauses.read(FieldManagerConflictCauses.write(update)),
         )
     }

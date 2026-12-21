@@ -15,26 +15,45 @@ import kotlin.time.Duration.Companion.seconds
  * The defaults bound what a provider can make the app do: every call ends after [requestTimeout], no response
  * body larger than [maxBodyBytes] is read, and a discovery document is reused for [metadataMaxAge] at most.
  */
-public data class OidcHttpConfig(
+public class OidcHttpConfig(
     /** Upper bound of one HTTP exchange, body included. The session manager adds its own timeout on top. */
-    val requestTimeout: Duration = 30.seconds,
+    public val requestTimeout: Duration = 30.seconds,
     /**
      * Timeouts of the engine. They are part of the engine key, so with the defaults the identity provider shares
      * the engine (and its connection pool) of clusters with the same TLS settings.
      */
-    val engineTimeouts: Timeouts = Timeouts(),
+    public val engineTimeouts: Timeouts = Timeouts(),
     /** Largest discovery document or token response read. ID tokens are capped at 64 KiB by the auth module. */
-    val maxBodyBytes: Long = DEFAULT_MAX_BODY_BYTES,
+    public val maxBodyBytes: Long = DEFAULT_MAX_BODY_BYTES,
     /** How long a discovery document is reused before it is fetched again. */
-    val metadataMaxAge: Duration = 1.hours,
+    public val metadataMaxAge: Duration = 1.hours,
     /** `User-Agent` header. Printable ASCII. */
-    val userAgent: String = TransportConfig.DEFAULT_USER_AGENT,
+    public val userAgent: String = TransportConfig.DEFAULT_USER_AGENT,
 ) {
     init {
         require(requestTimeout.isPositive() && metadataMaxAge.isPositive()) { "durations must be positive" }
         require(maxBodyBytes > 0) { "maxBodyBytes must be positive" }
         require(userAgent.isNotEmpty() && userAgent.all { it.code in 0x20..0x7E }) { "userAgent must be printable ASCII" }
     }
+
+    override fun equals(other: Any?): Boolean = other is OidcHttpConfig &&
+        other.requestTimeout == requestTimeout &&
+        other.engineTimeouts == engineTimeouts &&
+        other.maxBodyBytes == maxBodyBytes &&
+        other.metadataMaxAge == metadataMaxAge &&
+        other.userAgent == userAgent
+
+    override fun hashCode(): Int {
+        var result = requestTimeout.hashCode()
+        result = 31 * result + engineTimeouts.hashCode()
+        result = 31 * result + maxBodyBytes.hashCode()
+        result = 31 * result + metadataMaxAge.hashCode()
+        result = 31 * result + userAgent.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "OidcHttpConfig(requestTimeout=$requestTimeout, engineTimeouts=$engineTimeouts, " +
+        "maxBodyBytes=$maxBodyBytes, metadataMaxAge=$metadataMaxAge, userAgent=$userAgent)"
 
     public companion object {
         /** 256 KiB: a token response with three large tokens fits, a hostile endless body does not. */

@@ -142,7 +142,7 @@ public class TableSource(private val client: KubeClient, private val target: Col
 
     override suspend fun list(options: ListOptions): InformerPage<TableRow> {
         val page = client.listTable(target, options, table)
-        val rows = page.rows.map { row -> row.obj?.let { row.copy(obj = it.slimmed()) } ?: row }
+        val rows = page.rows.map { row -> row.obj?.let { TableRow(row.cells, it.slimmed()) } ?: row }
         return InformerPage(rows, page.resourceVersion, page.continueToken, page.columns)
     }
 

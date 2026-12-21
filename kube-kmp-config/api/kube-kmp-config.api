@@ -52,13 +52,6 @@ public abstract interface class io/github/johnnycube/kubekmp/config/CloudLogin {
 public final class io/github/johnnycube/kubekmp/config/CloudLogin$Aks : io/github/johnnycube/kubekmp/config/CloudLogin {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/config/AzureEnvironment;Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/config/AzureEnvironment;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Lio/github/johnnycube/kubekmp/config/AzureEnvironment;
-	public final fun component5 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/config/AzureEnvironment;Ljava/util/List;)Lio/github/johnnycube/kubekmp/config/CloudLogin$Aks;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CloudLogin$Aks;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/config/AzureEnvironment;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CloudLogin$Aks;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getClientId ()Ljava/lang/String;
 	public fun getDroppedParameters ()Ljava/util/List;
@@ -72,13 +65,6 @@ public final class io/github/johnnycube/kubekmp/config/CloudLogin$Aks : io/githu
 public final class io/github/johnnycube/kubekmp/config/CloudLogin$Eks : io/github/johnnycube/kubekmp/config/CloudLogin {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun component5 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)Lio/github/johnnycube/kubekmp/config/CloudLogin$Eks;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CloudLogin$Eks;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CloudLogin$Eks;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getClusterName ()Ljava/lang/String;
 	public fun getDroppedParameters ()Ljava/util/List;
@@ -93,9 +79,6 @@ public final class io/github/johnnycube/kubekmp/config/CloudLogin$Gke : io/githu
 	public fun <init> ()V
 	public fun <init> (Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/util/List;
-	public final fun copy (Ljava/util/List;)Lio/github/johnnycube/kubekmp/config/CloudLogin$Gke;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CloudLogin$Gke;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CloudLogin$Gke;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getDroppedParameters ()Ljava/util/List;
 	public fun hashCode ()I
@@ -105,15 +88,6 @@ public final class io/github/johnnycube/kubekmp/config/CloudLogin$Gke : io/githu
 public final class io/github/johnnycube/kubekmp/config/ClusterEntry {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Z)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun component5 ()Z
-	public final fun component6 ()Ljava/lang/String;
-	public final fun component7 ()Z
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Z)Lio/github/johnnycube/kubekmp/config/ClusterEntry;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/ClusterEntry;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;ZILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/ClusterEntry;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCertificateAuthorityData ()Ljava/lang/String;
 	public final fun getCertificateAuthorityFile ()Ljava/lang/String;
@@ -129,12 +103,6 @@ public final class io/github/johnnycube/kubekmp/config/ClusterEntry {
 public final class io/github/johnnycube/kubekmp/config/ContextEntry {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/config/ContextEntry;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/ContextEntry;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/ContextEntry;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCluster ()Ljava/lang/String;
 	public final fun getName ()Ljava/lang/String;
@@ -146,20 +114,6 @@ public final class io/github/johnnycube/kubekmp/config/ContextEntry {
 
 public final class io/github/johnnycube/kubekmp/config/ContextReport {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLio/github/johnnycube/kubekmp/config/ServerReport;Lio/github/johnnycube/kubekmp/config/TlsMode;Ljava/lang/String;Lio/github/johnnycube/kubekmp/config/AuthKind;Lio/github/johnnycube/kubekmp/config/CredentialPlan;Ljava/lang/String;Ljava/util/List;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component10 ()Lio/github/johnnycube/kubekmp/config/CredentialPlan;
-	public final fun component11 ()Ljava/lang/String;
-	public final fun component12 ()Ljava/util/List;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun component5 ()Z
-	public final fun component6 ()Lio/github/johnnycube/kubekmp/config/ServerReport;
-	public final fun component7 ()Lio/github/johnnycube/kubekmp/config/TlsMode;
-	public final fun component8 ()Ljava/lang/String;
-	public final fun component9 ()Lio/github/johnnycube/kubekmp/config/AuthKind;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLio/github/johnnycube/kubekmp/config/ServerReport;Lio/github/johnnycube/kubekmp/config/TlsMode;Ljava/lang/String;Lio/github/johnnycube/kubekmp/config/AuthKind;Lio/github/johnnycube/kubekmp/config/CredentialPlan;Ljava/lang/String;Ljava/util/List;)Lio/github/johnnycube/kubekmp/config/ContextReport;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/ContextReport;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLio/github/johnnycube/kubekmp/config/ServerReport;Lio/github/johnnycube/kubekmp/config/TlsMode;Ljava/lang/String;Lio/github/johnnycube/kubekmp/config/AuthKind;Lio/github/johnnycube/kubekmp/config/CredentialPlan;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/ContextReport;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAuth ()Lio/github/johnnycube/kubekmp/config/AuthKind;
 	public final fun getClusterName ()Ljava/lang/String;
@@ -204,11 +158,6 @@ public final class io/github/johnnycube/kubekmp/config/CredentialPlan$ClientCert
 
 public final class io/github/johnnycube/kubekmp/config/CredentialPlan$ImportedOidcSession : io/github/johnnycube/kubekmp/config/CredentialPlan {
 	public fun <init> (Lio/github/johnnycube/kubekmp/config/CredentialPlan$Oidc;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/config/CredentialPlan$Oidc;
-	public final fun component2 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component3 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun copy (Lio/github/johnnycube/kubekmp/config/CredentialPlan$Oidc;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$ImportedOidcSession;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CredentialPlan$ImportedOidcSession;Lio/github/johnnycube/kubekmp/config/CredentialPlan$Oidc;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$ImportedOidcSession;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getIdToken ()Lio/github/johnnycube/kubekmp/core/Secret;
 	public final fun getOidc ()Lio/github/johnnycube/kubekmp/config/CredentialPlan$Oidc;
@@ -219,9 +168,6 @@ public final class io/github/johnnycube/kubekmp/config/CredentialPlan$ImportedOi
 
 public final class io/github/johnnycube/kubekmp/config/CredentialPlan$NeedsFiles : io/github/johnnycube/kubekmp/config/CredentialPlan {
 	public fun <init> (Ljava/util/List;)V
-	public final fun component1 ()Ljava/util/List;
-	public final fun copy (Ljava/util/List;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$NeedsFiles;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CredentialPlan$NeedsFiles;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$NeedsFiles;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getReferences ()Ljava/util/List;
 	public fun hashCode ()I
@@ -231,12 +177,6 @@ public final class io/github/johnnycube/kubekmp/config/CredentialPlan$NeedsFiles
 public final class io/github/johnnycube/kubekmp/config/CredentialPlan$Oidc : io/github/johnnycube/kubekmp/config/CredentialPlan {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component4 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/util/List;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$Oidc;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CredentialPlan$Oidc;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$Oidc;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getClientId ()Ljava/lang/String;
 	public final fun getClientSecret ()Lio/github/johnnycube/kubekmp/core/Secret;
@@ -248,9 +188,6 @@ public final class io/github/johnnycube/kubekmp/config/CredentialPlan$Oidc : io/
 
 public final class io/github/johnnycube/kubekmp/config/CredentialPlan$Rejected : io/github/johnnycube/kubekmp/config/CredentialPlan {
 	public fun <init> (Lio/github/johnnycube/kubekmp/config/RejectionReason;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/config/RejectionReason;
-	public final fun copy (Lio/github/johnnycube/kubekmp/config/RejectionReason;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$Rejected;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CredentialPlan$Rejected;Lio/github/johnnycube/kubekmp/config/RejectionReason;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$Rejected;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getReason ()Lio/github/johnnycube/kubekmp/config/RejectionReason;
 	public fun hashCode ()I
@@ -259,9 +196,6 @@ public final class io/github/johnnycube/kubekmp/config/CredentialPlan$Rejected :
 
 public final class io/github/johnnycube/kubekmp/config/CredentialPlan$StaticToken : io/github/johnnycube/kubekmp/config/CredentialPlan {
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun copy (Lio/github/johnnycube/kubekmp/core/Secret;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$StaticToken;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CredentialPlan$StaticToken;Lio/github/johnnycube/kubekmp/core/Secret;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$StaticToken;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getToken ()Lio/github/johnnycube/kubekmp/core/Secret;
 	public fun hashCode ()I
@@ -270,9 +204,6 @@ public final class io/github/johnnycube/kubekmp/config/CredentialPlan$StaticToke
 
 public final class io/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedAuthProvider : io/github/johnnycube/kubekmp/config/CredentialPlan {
 	public fun <init> (Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedAuthProvider;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedAuthProvider;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedAuthProvider;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getName ()Ljava/lang/String;
 	public fun hashCode ()I
@@ -282,11 +213,6 @@ public final class io/github/johnnycube/kubekmp/config/CredentialPlan$Unsupporte
 public final class io/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedExec : io/github/johnnycube/kubekmp/config/CredentialPlan {
 	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/util/List;
-	public final fun component3 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/List;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedExec;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedExec;Ljava/lang/String;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedExec;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getArgs ()Ljava/util/List;
 	public final fun getCommand ()Ljava/lang/String;
@@ -297,9 +223,6 @@ public final class io/github/johnnycube/kubekmp/config/CredentialPlan$Unsupporte
 
 public final class io/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedUntilCloudLogin : io/github/johnnycube/kubekmp/config/CredentialPlan {
 	public fun <init> (Lio/github/johnnycube/kubekmp/config/CloudLogin;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/config/CloudLogin;
-	public final fun copy (Lio/github/johnnycube/kubekmp/config/CloudLogin;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedUntilCloudLogin;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedUntilCloudLogin;Lio/github/johnnycube/kubekmp/config/CloudLogin;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/CredentialPlan$UnsupportedUntilCloudLogin;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCloud ()Lio/github/johnnycube/kubekmp/config/CloudLogin;
 	public fun hashCode ()I
@@ -336,10 +259,6 @@ public final class io/github/johnnycube/kubekmp/config/FileField : java/lang/Enu
 
 public final class io/github/johnnycube/kubekmp/config/FileReference {
 	public fun <init> (Lio/github/johnnycube/kubekmp/config/FileField;Ljava/lang/String;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/config/FileField;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Lio/github/johnnycube/kubekmp/config/FileField;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/config/FileReference;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/FileReference;Lio/github/johnnycube/kubekmp/config/FileField;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/FileReference;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getField ()Lio/github/johnnycube/kubekmp/config/FileField;
 	public final fun getPath ()Ljava/lang/String;
@@ -379,10 +298,6 @@ public final class io/github/johnnycube/kubekmp/config/FindingCode : java/lang/E
 
 public final class io/github/johnnycube/kubekmp/config/ImportFinding {
 	public fun <init> (Lio/github/johnnycube/kubekmp/config/FindingCode;Ljava/lang/String;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/config/FindingCode;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Lio/github/johnnycube/kubekmp/config/FindingCode;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/config/ImportFinding;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/ImportFinding;Lio/github/johnnycube/kubekmp/config/FindingCode;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/ImportFinding;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCode ()Lio/github/johnnycube/kubekmp/config/FindingCode;
 	public final fun getField ()Ljava/lang/String;
@@ -393,12 +308,6 @@ public final class io/github/johnnycube/kubekmp/config/ImportFinding {
 public final class io/github/johnnycube/kubekmp/config/ImportReport {
 	public static final field Companion Lio/github/johnnycube/kubekmp/config/ImportReport$Companion;
 	public fun <init> (Ljava/util/List;Ljava/util/Map;Ljava/lang/String;Ljava/util/List;)V
-	public final fun component1 ()Ljava/util/List;
-	public final fun component2 ()Ljava/util/Map;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Ljava/util/List;
-	public final fun copy (Ljava/util/List;Ljava/util/Map;Ljava/lang/String;Ljava/util/List;)Lio/github/johnnycube/kubekmp/config/ImportReport;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/ImportReport;Ljava/util/List;Ljava/util/Map;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/ImportReport;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getContexts ()Ljava/util/List;
 	public final fun getCredentials ()Ljava/util/Map;
@@ -427,13 +336,6 @@ public final class io/github/johnnycube/kubekmp/config/Kubeconfig {
 	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun cluster (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/config/ClusterEntry;
-	public final fun component1 ()Ljava/util/List;
-	public final fun component2 ()Ljava/util/List;
-	public final fun component3 ()Ljava/util/List;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun component5 ()Ljava/util/List;
-	public final fun copy (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/util/List;)Lio/github/johnnycube/kubekmp/config/Kubeconfig;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/Kubeconfig;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/Kubeconfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getClusters ()Ljava/util/List;
 	public final fun getContexts ()Ljava/util/List;
@@ -492,11 +394,6 @@ public final class io/github/johnnycube/kubekmp/config/RejectionReason : java/la
 
 public final class io/github/johnnycube/kubekmp/config/ServerReport {
 	public fun <init> (Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/ServerOrigin;Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Lio/github/johnnycube/kubekmp/core/ServerOrigin;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/ServerOrigin;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/config/ServerReport;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/ServerReport;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/ServerOrigin;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/ServerReport;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBasePath ()Ljava/lang/String;
 	public final fun getOrigin ()Lio/github/johnnycube/kubekmp/core/ServerOrigin;
@@ -531,20 +428,6 @@ public final class io/github/johnnycube/kubekmp/config/TlsMode : java/lang/Enum 
 public final class io/github/johnnycube/kubekmp/config/UserEntry {
 	public fun <init> (Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/config/ExecConfig;Lio/github/johnnycube/kubekmp/config/AuthProviderConfig;Z)V
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/config/ExecConfig;Lio/github/johnnycube/kubekmp/config/AuthProviderConfig;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component10 ()Lio/github/johnnycube/kubekmp/config/ExecConfig;
-	public final fun component11 ()Lio/github/johnnycube/kubekmp/config/AuthProviderConfig;
-	public final fun component12 ()Z
-	public final fun component2 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun component5 ()Ljava/lang/String;
-	public final fun component6 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun component7 ()Ljava/lang/String;
-	public final fun component8 ()Ljava/lang/String;
-	public final fun component9 ()Lio/github/johnnycube/kubekmp/core/Secret;
-	public final fun copy (Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/config/ExecConfig;Lio/github/johnnycube/kubekmp/config/AuthProviderConfig;Z)Lio/github/johnnycube/kubekmp/config/UserEntry;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/config/UserEntry;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/config/ExecConfig;Lio/github/johnnycube/kubekmp/config/AuthProviderConfig;ZILjava/lang/Object;)Lio/github/johnnycube/kubekmp/config/UserEntry;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAuthProvider ()Lio/github/johnnycube/kubekmp/config/AuthProviderConfig;
 	public final fun getClientCertificateData ()Ljava/lang/String;

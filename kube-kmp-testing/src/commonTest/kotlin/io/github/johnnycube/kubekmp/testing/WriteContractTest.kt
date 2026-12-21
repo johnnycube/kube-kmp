@@ -65,6 +65,10 @@ private val WAIT_PAUSE = 200.milliseconds
 private const val TMP = ""","labels":{"tmp":"1"}"""
 private val background = DeleteOptions(propagationPolicy = PropagationPolicy.BACKGROUND)
 
+/** [background] with a grace period or as a dry run. */
+private fun backgroundWith(gracePeriodSeconds: Long? = null, dryRun: Boolean = false) =
+    DeleteOptions(gracePeriodSeconds, PropagationPolicy.BACKGROUND, dryRun = dryRun)
+
 /**
  * A copy of a Deployment of [World.deployment] whose container runs [image]. Only for scenarios of the fake: no pod of
  * a cluster may start an image that compatibility/images.sh does not pull.
@@ -375,10 +379,10 @@ abstract class WriteContract {
         assertEquals(mapOf("alice" to setOf("b"), "pock8s" to setOf("a")), dataOwners(forced))
         assertEquals(version, forced.resourceVersion)
         // Delete and delete collection: the answer of the real call, nothing gone.
-        val deleted = assertIs<DeleteResult.Deleted>(client.writer().delete(settings, background.copy(dryRun = true)))
+        val deleted = assertIs<DeleteResult.Deleted>(client.writer().delete(settings, backgroundWith(dryRun = true)))
         assertEquals(live.uid, deleted.status.details?.uid)
         val selected = ListOptions(labelSelector = "tmp=1")
-        val wouldGo = client.writer().deleteCollection(configMaps.inNamespace(namespace), selected, background.copy(dryRun = true))
+        val wouldGo = client.writer().deleteCollection(configMaps.inNamespace(namespace), selected, backgroundWith(dryRun = true))
         assertEquals(listOf("settings"), assertIs<DeleteCollectionResult.Objects>(wouldGo).items.map { it.name })
 
         val after = client.get(settings)
@@ -662,7 +666,7 @@ abstract class WriteContract {
         client.writer().create(configMaps.inNamespace(namespace), configMap("{}", name = "keep"))
         // A page size belongs to lists. A server that got one with a delete would delete that page and stop.
         val paged = ListOptions(labelSelector = "tmp=1", limit = 1)
-        val preview = client.writer().deleteCollection(configMaps.inNamespace(namespace), paged, background.copy(dryRun = true))
+        val preview = client.writer().deleteCollection(configMaps.inNamespace(namespace), paged, backgroundWith(dryRun = true))
         assertEquals(listOf("tmp-1", "tmp-2", "tmp-3"), assertIs<DeleteCollectionResult.Objects>(preview).items.map { it.name })
         assertEquals(listOf<String?>("tmp-1", "tmp-2", "tmp-3"), temporary())
         val gone =
@@ -692,7 +696,7 @@ abstract class WriteContract {
         // A Service: the object as it was, and it is gone all the same.
         val service = services.obj("web", namespace)
         client.writer().create(services.inNamespace(namespace), service("web"))
-        val wouldGo = assertIs<DeleteResult.Object>(client.writer().delete(service, background.copy(dryRun = true)))
+        val wouldGo = assertIs<DeleteResult.Object>(client.writer().delete(service, backgroundWith(dryRun = true)))
         assertEquals("web", wouldGo.obj.name)
         assertEquals("web", client.get(service).name)
         val gone = assertIs<DeleteResult.Object>(client.writer().delete(service, background))
@@ -705,14 +709,14 @@ abstract class WriteContract {
         val pod = pods.obj("once", namespace)
         client.writer().create(pods.inNamespace(namespace), pod("once"))
         awaitScheduled(pod)
-        val preview = assertIs<DeleteResult.Object>(client.writer().delete(pod, background.copy(gracePeriodSeconds = 20, dryRun = true)))
+        val preview = assertIs<DeleteResult.Object>(client.writer().delete(pod, backgroundWith(gracePeriodSeconds = 20, dryRun = true)))
         assertEquals(20L, preview.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertTrue(preview.stillExists)
         assertNull(client.get(pod).deletionTimestamp)
-        val graceful = assertIs<DeleteResult.Object>(client.writer().delete(pod, background.copy(gracePeriodSeconds = 20)))
+        val graceful = assertIs<DeleteResult.Object>(client.writer().delete(pod, backgroundWith(gracePeriodSeconds = 20)))
         assertTrue(graceful.stillExists)
         assertTrue(client.get(pod).isTerminating)
-        val killed = assertIs<DeleteResult.Object>(client.writer().delete(pod, background.copy(gracePeriodSeconds = 0)))
+        val killed = assertIs<DeleteResult.Object>(client.writer().delete(pod, backgroundWith(gracePeriodSeconds = 0)))
         assertTrue(killed.obj.deletionTimestamp != null)
         assertEquals(0L, killed.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertFalse(killed.stillExists)
@@ -722,11 +726,11 @@ abstract class WriteContract {
         val nowhere = pods.obj("nowhere", namespace)
         client.writer().create(pods.inNamespace(namespace), pod("nowhere", schedulable = false))
         val unbound =
-            assertIs<DeleteResult.Object>(client.writer().delete(nowhere, background.copy(gracePeriodSeconds = 20, dryRun = true)))
+            assertIs<DeleteResult.Object>(client.writer().delete(nowhere, backgroundWith(gracePeriodSeconds = 20, dryRun = true)))
         assertEquals(0L, unbound.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertFalse(unbound.stillExists)
         assertNull(client.get(nowhere).deletionTimestamp)
-        val dropped = assertIs<DeleteResult.Object>(client.writer().delete(nowhere, background.copy(gracePeriodSeconds = 20)))
+        val dropped = assertIs<DeleteResult.Object>(client.writer().delete(nowhere, backgroundWith(gracePeriodSeconds = 20)))
         assertEquals(0L, dropped.obj.long("metadata", "deletionGracePeriodSeconds"))
         assertFalse(dropped.stillExists)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(nowhere) }.isNotFound)
@@ -786,7 +790,7 @@ abstract class WriteContract {
             // Something in it that cannot go by itself, so that the namespace cannot either.
             val holding = ""","finalizers":["kube-kmp.test/hold"]"""
             client.writer().create(configMaps.inNamespace(name), configMap("{}", name = "inside", metadata = holding, namespace = name))
-            val preview = assertIs<DeleteResult.Object>(client.writer().delete(doomed, background.copy(dryRun = true)))
+            val preview = assertIs<DeleteResult.Object>(client.writer().delete(doomed, backgroundWith(dryRun = true)))
             assertTrue(preview.stillExists)
             assertNull(client.get(doomed).deletionTimestamp)
 

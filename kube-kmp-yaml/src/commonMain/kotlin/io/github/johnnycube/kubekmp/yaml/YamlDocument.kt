@@ -3,7 +3,17 @@ package io.github.johnnycube.kubekmp.yaml
 import kotlinx.serialization.json.JsonElement
 
 /** A 1-based position in YAML text. */
-public data class YamlPosition(val line: Int, val column: Int)
+public class YamlPosition(public val line: Int, public val column: Int) {
+    override fun equals(other: Any?): Boolean = other is YamlPosition && other.line == line && other.column == column
+
+    override fun hashCode(): Int {
+        var result = line.hashCode()
+        result = 31 * result + column.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "YamlPosition(line=$line, column=$column)"
+}
 
 /**
  * One decoded document plus the position of every value in the text.

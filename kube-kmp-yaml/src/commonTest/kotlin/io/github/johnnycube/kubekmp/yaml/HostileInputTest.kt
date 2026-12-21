@@ -85,7 +85,7 @@ class HostileInputTest {
     @Test
     fun limitsDocumentsNodesAndKeys() {
         fails(Kind.Limit, "---\n1\n".repeat(101), YamlLimits.Kubeconfig)
-        fails(Kind.Limit, "[" + "1,".repeat(1_000) + "]\n", YamlLimits.Kubeconfig.copy(maxNodes = 1_000))
+        fails(Kind.Limit, "[" + "1,".repeat(1_000) + "]\n", YamlLimits.Kubeconfig.changed(maxNodes = 1_000))
         // Plain keys end at 1024 characters in the parser itself; longer keys need the explicit form.
         fails(Kind.Limit, "? " + "k".repeat(4_097) + "\n: v\n")
         KubeYaml.decodeAll("? " + "k".repeat(4_096) + "\n: v\n")

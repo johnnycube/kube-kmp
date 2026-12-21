@@ -50,9 +50,6 @@ public abstract interface class io/github/johnnycube/kubekmp/auth/http/LoginResu
 
 public final class io/github/johnnycube/kubekmp/auth/http/LoginResult$CallbackRejected : io/github/johnnycube/kubekmp/auth/http/LoginResult {
 	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
-	public final fun copy (Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$CallbackRejected;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/http/LoginResult$CallbackRejected;Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$CallbackRejected;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getProblem ()Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
 	public fun hashCode ()I
@@ -61,9 +58,6 @@ public final class io/github/johnnycube/kubekmp/auth/http/LoginResult$CallbackRe
 
 public final class io/github/johnnycube/kubekmp/auth/http/LoginResult$IdTokenRejected : io/github/johnnycube/kubekmp/auth/http/LoginResult {
 	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;)V
-	public final fun component1 ()Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
-	public final fun copy (Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$IdTokenRejected;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/http/LoginResult$IdTokenRejected;Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$IdTokenRejected;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getProblem ()Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
 	public fun hashCode ()I
@@ -72,10 +66,6 @@ public final class io/github/johnnycube/kubekmp/auth/http/LoginResult$IdTokenRej
 
 public final class io/github/johnnycube/kubekmp/auth/http/LoginResult$ProviderError : io/github/johnnycube/kubekmp/auth/http/LoginResult {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$ProviderError;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/http/LoginResult$ProviderError;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/LoginResult$ProviderError;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDescription ()Ljava/lang/String;
 	public final fun getError ()Ljava/lang/String;
@@ -110,9 +100,6 @@ public final class io/github/johnnycube/kubekmp/auth/http/LoopbackPort$Ephemeral
 
 public final class io/github/johnnycube/kubekmp/auth/http/LoopbackPort$Fixed : io/github/johnnycube/kubekmp/auth/http/LoopbackPort {
 	public fun <init> (I)V
-	public final fun component1 ()I
-	public final fun copy (I)Lio/github/johnnycube/kubekmp/auth/http/LoopbackPort$Fixed;
-	public static synthetic fun copy$default (Lio/github/johnnycube/kubekmp/auth/http/LoopbackPort$Fixed;IILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/LoopbackPort$Fixed;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getNumber ()I
 	public fun hashCode ()I
@@ -170,13 +157,6 @@ public final class io/github/johnnycube/kubekmp/auth/http/OidcHttpConfig {
 	public fun <init> ()V
 	public synthetic fun <init> (JLio/github/johnnycube/kubekmp/transport/Timeouts;JJLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (JLio/github/johnnycube/kubekmp/transport/Timeouts;JJLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1-UwyO8pc ()J
-	public final fun component2 ()Lio/github/johnnycube/kubekmp/transport/Timeouts;
-	public final fun component3 ()J
-	public final fun component4-UwyO8pc ()J
-	public final fun component5 ()Ljava/lang/String;
-	public final fun copy-jBbl2E0 (JLio/github/johnnycube/kubekmp/transport/Timeouts;JJLjava/lang/String;)Lio/github/johnnycube/kubekmp/auth/http/OidcHttpConfig;
-	public static synthetic fun copy-jBbl2E0$default (Lio/github/johnnycube/kubekmp/auth/http/OidcHttpConfig;JLio/github/johnnycube/kubekmp/transport/Timeouts;JJLjava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/http/OidcHttpConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEngineTimeouts ()Lio/github/johnnycube/kubekmp/transport/Timeouts;
 	public final fun getMaxBodyBytes ()J

@@ -64,6 +64,11 @@ class InformerMachineTest {
         backoff = Backoff(initial = 1.seconds, max = 8.seconds, jitter = 0.0),
         watchTimeoutSeconds = 300..300,
     )
+    private val watchListOptions = InformerOptions(
+        backoff = Backoff(initial = 1.seconds, max = 8.seconds, jitter = 0.0),
+        watchTimeoutSeconds = 300..300,
+        useWatchList = true,
+    )
 
     private fun machine(opts: InformerOptions = options) = InformerMachine(KubeObjectIdentity, opts, Random(7))
 
@@ -267,7 +272,7 @@ class InformerMachineTest {
     @Test
     fun theInitialEventsEndIsNoSignOfBookmarks() {
         val idle = KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE))
-        val m = machine(options.copy(useWatchList = true))
+        val m = machine(watchListOptions)
         m.start()
         m.onWatchEvent(event(WatchEvent.Bookmark("3", initialEventsEnd = true)))
         m.onWatchLasted()
@@ -345,7 +350,7 @@ class InformerMachineTest {
 
     @Test
     fun anOpenedWatchListIsNotSyncedBeforeItsInitialEventsEnd() {
-        val m = machine(options.copy(useWatchList = true))
+        val m = machine(watchListOptions)
         m.start()
         assertFalse(m.onWatchOpened())
         assertEquals(InformerState.Loading, m.state)
@@ -388,7 +393,7 @@ class InformerMachineTest {
 
     @Test
     fun watchListTakesTheVersionOnlyFromTheInitialEventsEndBookmark() {
-        val m = machine(options.copy(useWatchList = true))
+        val m = machine(watchListOptions)
         val start = assertIs<InformerMachine.Command.Watch>(m.start())
         assertEquals(true, start.options.sendInitialEvents)
         assertEquals(ResourceVersionMatch.NOT_OLDER_THAN, start.options.resourceVersionMatch)
@@ -407,7 +412,7 @@ class InformerMachineTest {
 
     @Test
     fun watchListBrokenBeforeTheEndRestartsAndRejectedWatchListFallsBack() {
-        val m = machine(options.copy(useWatchList = true))
+        val m = machine(watchListOptions)
         m.start()
         m.onWatchEvent(event(WatchEvent.Added(pod("a", "3"))))
         val restart = assertIs<InformerMachine.Command.Wait>(m.onFailure(transportLost, InformerMachine.Phase.WATCH))

@@ -6,6 +6,7 @@ import io.github.johnnycube.kubekmp.auth.oidc.LogoutResult
 import io.github.johnnycube.kubekmp.auth.oidc.OidcIdentity
 import io.github.johnnycube.kubekmp.auth.oidc.OidcSessionRegistry
 import io.github.johnnycube.kubekmp.auth.oidc.RefreshResult
+import io.github.johnnycube.kubekmp.auth.oidc.TokenSet
 import io.github.johnnycube.kubekmp.crypto.PlatformCrypto
 import io.github.johnnycube.kubekmp.transport.EnginePool
 import io.github.johnnycube.kubekmp.transport.OkHttpEngineFactory
@@ -93,7 +94,13 @@ class LiveDexLoginTest {
             assertTrue(after.sameIdentityAs(before))
             // Dex rotates refresh tokens; keep the newest for the logout.
             val rotated = refreshed.tokens.refreshToken
-            store.tokens[identity.key] = stored.copy(refreshToken = rotated ?: refreshToken)
+            store.tokens[identity.key] = TokenSet(
+                stored.idToken,
+                rotated ?: refreshToken,
+                stored.expiresAtEpochSeconds,
+                stored.obtainedAtEpochSeconds,
+                stored.accessToken,
+            )
             val logout = registry.session(identity).logout()
             val revocable = http.discover(identity).revocationEndpoint != null
             val expected = if (revocable) LogoutResult.REVOKED else LogoutResult.REVOCATION_NOT_SUPPORTED

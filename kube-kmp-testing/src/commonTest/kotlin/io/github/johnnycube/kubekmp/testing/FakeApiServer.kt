@@ -155,7 +155,8 @@ internal class FakeApiServer(
                 val patch = patchOf(request, query, body)
                 // Apply names its manager in the patch; the fake's request builder adds it to the query again.
                 val write = writeOptions(query)
-                val options = PatchOptions(if (patch is Patch.Apply) write.copy(fieldManager = null) else write)
+                val apply = WriteOptions(write.dryRun, fieldManager = null, write.fieldValidation)
+                val options = PatchOptions(if (patch is Patch.Apply) apply else write)
                 json(backing.writer().patch(target, patch, options).raw.toString())
             }
             "DELETE" -> when (val result = backing.writer().delete(target, deleteOptions(body, query))) {

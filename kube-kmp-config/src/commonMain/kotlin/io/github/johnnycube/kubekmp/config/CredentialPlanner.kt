@@ -13,7 +13,13 @@ import kotlin.io.encoding.Base64
  */
 public sealed interface CredentialPlan {
     /** A bearer token from the file. */
-    public data class StaticToken(val token: Secret) : CredentialPlan
+    public class StaticToken(public val token: Secret) : CredentialPlan {
+        override fun equals(other: Any?): Boolean = other is StaticToken && other.token == token
+
+        override fun hashCode(): Int = token.hashCode()
+
+        override fun toString(): String = "StaticToken(token=$token)"
+    }
 
     /**
      * A client certificate with its private key. [certificatePem] is public. Import [privateKey] into the platform
@@ -27,29 +33,76 @@ public sealed interface CredentialPlan {
      * Log in with OIDC. [issuerUrl] is https without user info, query or fragment, exactly as written in the file,
      * because the provider's `issuer` must match it byte for byte.
      */
-    public data class Oidc(
-        val issuerUrl: String,
-        val clientId: String,
-        val clientSecret: Secret? = null,
-        val extraScopes: List<String> = emptyList(),
-    ) : CredentialPlan
+    public class Oidc(
+        public val issuerUrl: String,
+        public val clientId: String,
+        public val clientSecret: Secret? = null,
+        public val extraScopes: List<String> = emptyList(),
+    ) : CredentialPlan {
+        override fun equals(other: Any?): Boolean = other is Oidc &&
+            other.issuerUrl == issuerUrl &&
+            other.clientId == clientId &&
+            other.clientSecret == clientSecret &&
+            other.extraScopes == extraScopes
+
+        override fun hashCode(): Int {
+            var result = issuerUrl.hashCode()
+            result = 31 * result + clientId.hashCode()
+            result = 31 * result + clientSecret.hashCode()
+            result = 31 * result + extraScopes.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "Oidc(issuerUrl=$issuerUrl, clientId=$clientId, clientSecret=$clientSecret, " +
+            "extraScopes=$extraScopes)"
+    }
 
     /**
      * A legacy `auth-provider: oidc` entry that carries tokens. The tokens are unverified: the file may come from
      * anyone. Store them under a fresh imported identity (`OidcIdentity.imported`), never under the identity a
      * login creates, and bind that identity only to the servers of this import. A real login replaces it.
      */
-    public data class ImportedOidcSession(val oidc: Oidc, val idToken: Secret?, val refreshToken: Secret?) : CredentialPlan
+    public class ImportedOidcSession(
+        public val oidc: Oidc,
+        public val idToken: Secret?,
+        public val refreshToken: Secret?,
+    ) : CredentialPlan {
+        override fun equals(other: Any?): Boolean = other is ImportedOidcSession &&
+            other.oidc == oidc &&
+            other.idToken == idToken &&
+            other.refreshToken == refreshToken
+
+        override fun hashCode(): Int {
+            var result = oidc.hashCode()
+            result = 31 * result + idToken.hashCode()
+            result = 31 * result + refreshToken.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "ImportedOidcSession(oidc=$oidc, idToken=$idToken, refreshToken=$refreshToken)"
+    }
 
     /**
      * A cloud credential plugin (EKS, GKE, AKS) or the legacy `gcp` and `azure` auth providers. Cloud logins come
      * later; until then the cluster is imported without credentials and never receives a token. The file chooses
      * both the token audience and the server, so a plan that sent a cloud token here could hand it to anyone.
      */
-    public data class UnsupportedUntilCloudLogin(val cloud: CloudLogin) : CredentialPlan
+    public class UnsupportedUntilCloudLogin(public val cloud: CloudLogin) : CredentialPlan {
+        override fun equals(other: Any?): Boolean = other is UnsupportedUntilCloudLogin && other.cloud == cloud
+
+        override fun hashCode(): Int = cloud.hashCode()
+
+        override fun toString(): String = "UnsupportedUntilCloudLogin(cloud=$cloud)"
+    }
 
     /** The credential lives in files on the machine the kubeconfig came from. The user must provide them. */
-    public data class NeedsFiles(val references: List<FileReference>) : CredentialPlan
+    public class NeedsFiles(public val references: List<FileReference>) : CredentialPlan {
+        override fun equals(other: Any?): Boolean = other is NeedsFiles && other.references == references
+
+        override fun hashCode(): Int = references.hashCode()
+
+        override fun toString(): String = "NeedsFiles(references=$references)"
+    }
 
     /** Basic auth was removed from Kubernetes. The entry cannot work against a current cluster. */
     public data object BasicAuthUnsupported : CredentialPlan
@@ -59,14 +112,43 @@ public sealed interface CredentialPlan {
      * replaced, values of secret-looking flags and anything shaped like a token are `***`, and of the environment
      * only the names are kept.
      */
-    public data class UnsupportedExec(val command: String, val args: List<String>, val envNames: List<String> = emptyList()) :
-        CredentialPlan
+    public class UnsupportedExec(
+        public val command: String,
+        public val args: List<String>,
+        public val envNames: List<String> = emptyList(),
+    ) : CredentialPlan {
+        override fun equals(other: Any?): Boolean = other is UnsupportedExec &&
+            other.command == command &&
+            other.args == args &&
+            other.envNames == envNames
+
+        override fun hashCode(): Int {
+            var result = command.hashCode()
+            result = 31 * result + args.hashCode()
+            result = 31 * result + envNames.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "UnsupportedExec(command=$command, args=$args, envNames=$envNames)"
+    }
 
     /** A legacy auth provider other than `oidc`, `gcp` and `azure`. [name] is sanitized for display. */
-    public data class UnsupportedAuthProvider(val name: String) : CredentialPlan
+    public class UnsupportedAuthProvider(public val name: String) : CredentialPlan {
+        override fun equals(other: Any?): Boolean = other is UnsupportedAuthProvider && other.name == name
+
+        override fun hashCode(): Int = name.hashCode()
+
+        override fun toString(): String = "UnsupportedAuthProvider(name=$name)"
+    }
 
     /** The entry is recognised but its data is invalid or incomplete. */
-    public data class Rejected(val reason: RejectionReason) : CredentialPlan
+    public class Rejected(public val reason: RejectionReason) : CredentialPlan {
+        override fun equals(other: Any?): Boolean = other is Rejected && other.reason == reason
+
+        override fun hashCode(): Int = reason.hashCode()
+
+        override fun toString(): String = "Rejected(reason=$reason)"
+    }
 
     /** The user entry carries nothing. The cluster may allow anonymous access. */
     public data object Anonymous : CredentialPlan
@@ -115,7 +197,17 @@ public class PrivateKeyMaterial internal constructor(private val bytes: ByteArra
 }
 
 /** A file the kubeconfig points to. [path] is sanitized for display; the library never opens it. */
-public data class FileReference(val field: FileField, val path: String)
+public class FileReference(public val field: FileField, public val path: String) {
+    override fun equals(other: Any?): Boolean = other is FileReference && other.field == field && other.path == path
+
+    override fun hashCode(): Int {
+        var result = field.hashCode()
+        result = 31 * result + path.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "FileReference(field=$field, path=$path)"
+}
 
 /** Kubeconfig fields that name a file. */
 public enum class FileField(public val key: String) {
@@ -134,30 +226,74 @@ public sealed interface CloudLogin {
     public val droppedParameters: List<String>
 
     /** `aws eks get-token` or `aws-iam-authenticator token`. */
-    public data class Eks(
-        val clusterName: String?,
+    public class Eks(
+        public val clusterName: String?,
         /** An AWS region such as `eu-central-1`. */
-        val region: String? = null,
+        public val region: String? = null,
         /** An IAM role ARN. */
-        val roleArn: String? = null,
-        val profile: String? = null,
+        public val roleArn: String? = null,
+        public val profile: String? = null,
         override val droppedParameters: List<String> = emptyList(),
-    ) : CloudLogin
+    ) : CloudLogin {
+        override fun equals(other: Any?): Boolean = other is Eks &&
+            other.clusterName == clusterName &&
+            other.region == region &&
+            other.roleArn == roleArn &&
+            other.profile == profile &&
+            other.droppedParameters == droppedParameters
+
+        override fun hashCode(): Int {
+            var result = clusterName.hashCode()
+            result = 31 * result + region.hashCode()
+            result = 31 * result + roleArn.hashCode()
+            result = 31 * result + profile.hashCode()
+            result = 31 * result + droppedParameters.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "Eks(clusterName=$clusterName, region=$region, roleArn=$roleArn, profile=$profile, " +
+            "droppedParameters=$droppedParameters)"
+    }
 
     /** `gke-gcloud-auth-plugin` or the `gcp` auth provider. Tokens in the `gcp` config are ignored. */
-    public data class Gke(override val droppedParameters: List<String> = emptyList()) : CloudLogin
+    public class Gke(override val droppedParameters: List<String> = emptyList()) : CloudLogin {
+        override fun equals(other: Any?): Boolean = other is Gke && other.droppedParameters == droppedParameters
+
+        override fun hashCode(): Int = droppedParameters.hashCode()
+
+        override fun toString(): String = "Gke(droppedParameters=$droppedParameters)"
+    }
 
     /** Azure `kubelogin` or the `azure` auth provider. Tokens in the `azure` config are ignored. */
-    public data class Aks(
+    public class Aks(
         /** The AKS server application id, a GUID. */
-        val serverId: String?,
+        public val serverId: String?,
         /** A GUID. */
-        val clientId: String? = null,
+        public val clientId: String? = null,
         /** A GUID or a DNS name such as `contoso.onmicrosoft.com`. */
-        val tenantId: String? = null,
-        val environment: AzureEnvironment? = null,
+        public val tenantId: String? = null,
+        public val environment: AzureEnvironment? = null,
         override val droppedParameters: List<String> = emptyList(),
-    ) : CloudLogin
+    ) : CloudLogin {
+        override fun equals(other: Any?): Boolean = other is Aks &&
+            other.serverId == serverId &&
+            other.clientId == clientId &&
+            other.tenantId == tenantId &&
+            other.environment == environment &&
+            other.droppedParameters == droppedParameters
+
+        override fun hashCode(): Int {
+            var result = serverId.hashCode()
+            result = 31 * result + clientId.hashCode()
+            result = 31 * result + tenantId.hashCode()
+            result = 31 * result + environment.hashCode()
+            result = 31 * result + droppedParameters.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "Aks(serverId=$serverId, clientId=$clientId, tenantId=$tenantId, environment=$environment, " +
+            "droppedParameters=$droppedParameters)"
+    }
 }
 
 /** The Azure clouds kubelogin knows by name. Azure Stack needs a config file and is not supported. */

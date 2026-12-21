@@ -63,9 +63,6 @@ final class io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions { // io.github.j
     final val sortKeys // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.sortKeys|{}sortKeys[0]
         final fun <get-sortKeys>(): kotlin/Boolean // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.sortKeys.<get-sortKeys>|<get-sortKeys>(){}[0]
 
-    final fun component1(): kotlin/Boolean // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.component1|component1(){}[0]
-    final fun component2(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.component2|component2(){}[0]
-    final fun copy(kotlin/Boolean = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.copy|copy(kotlin.Boolean;kotlin.Int){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.yaml/YamlEncodeOptions.toString|toString(){}[0]
@@ -87,13 +84,6 @@ final class io.github.johnnycube.kubekmp.yaml/YamlLimits { // io.github.johnnycu
     final val maxNodes // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxNodes|{}maxNodes[0]
         final fun <get-maxNodes>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.maxNodes.<get-maxNodes>|<get-maxNodes>(){}[0]
 
-    final fun component1(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component1|component1(){}[0]
-    final fun component2(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component2|component2(){}[0]
-    final fun component3(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component3|component3(){}[0]
-    final fun component4(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component4|component4(){}[0]
-    final fun component5(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component5|component5(){}[0]
-    final fun component6(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.component6|component6(){}[0]
-    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.yaml/YamlLimits // io.github.johnnycube.kubekmp.yaml/YamlLimits.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.yaml/YamlLimits.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlLimits.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.yaml/YamlLimits.toString|toString(){}[0]
@@ -116,9 +106,6 @@ final class io.github.johnnycube.kubekmp.yaml/YamlPosition { // io.github.johnny
     final val line // io.github.johnnycube.kubekmp.yaml/YamlPosition.line|{}line[0]
         final fun <get-line>(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlPosition.line.<get-line>|<get-line>(){}[0]
 
-    final fun component1(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlPosition.component1|component1(){}[0]
-    final fun component2(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlPosition.component2|component2(){}[0]
-    final fun copy(kotlin/Int = ..., kotlin/Int = ...): io.github.johnnycube.kubekmp.yaml/YamlPosition // io.github.johnnycube.kubekmp.yaml/YamlPosition.copy|copy(kotlin.Int;kotlin.Int){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.yaml/YamlPosition.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.yaml/YamlPosition.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.yaml/YamlPosition.toString|toString(){}[0]

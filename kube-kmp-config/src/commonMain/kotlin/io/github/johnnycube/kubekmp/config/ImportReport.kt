@@ -12,18 +12,35 @@ import kotlin.io.encoding.Base64
  * applies, which items are unsupported or insecure and need the user's opt-in or input. The consumer renders it
  * and records the user's choices; it never reads files or runs plugins the report mentions.
  */
-public data class ImportReport(
+public class ImportReport(
     /** One entry per context, in file order. */
-    val contexts: List<ContextReport>,
+    public val contexts: List<ContextReport>,
     /**
      * The plan for each user name, planned once. Contexts that share a user share the same plan instance, so a
      * [PrivateKeyMaterial] is imported and wiped once.
      */
-    val credentials: Map<String, CredentialPlan>,
-    val currentContext: String?,
+    public val credentials: Map<String, CredentialPlan>,
+    public val currentContext: String?,
     /** Entries the parser skipped, see [Kubeconfig.skippedEntries]. */
-    val skippedEntries: List<String>,
+    public val skippedEntries: List<String>,
 ) {
+    override fun equals(other: Any?): Boolean = other is ImportReport &&
+        other.contexts == contexts &&
+        other.credentials == credentials &&
+        other.currentContext == currentContext &&
+        other.skippedEntries == skippedEntries
+
+    override fun hashCode(): Int {
+        var result = contexts.hashCode()
+        result = 31 * result + credentials.hashCode()
+        result = 31 * result + currentContext.hashCode()
+        result = 31 * result + skippedEntries.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ImportReport(contexts=$contexts, credentials=$credentials, currentContext=$currentContext, " +
+        "skippedEntries=$skippedEntries)"
+
     public companion object {
         /** Builds the report. Pure: reads no files, opens no connections. */
         public fun of(config: Kubeconfig): ImportReport {
@@ -170,35 +187,69 @@ public data class ImportReport(
 }
 
 /** What the review screen shows for one context. */
-public data class ContextReport(
-    val contextName: String,
-    val clusterName: String,
+public class ContextReport(
+    public val contextName: String,
+    public val clusterName: String,
     /** Null for a context without user. */
-    val userName: String?,
+    public val userName: String?,
     /** The default namespace, or null when absent or not a valid DNS-1123 label. */
-    val namespace: String?,
+    public val namespace: String?,
     /** True for the file's `current-context`. */
-    val isCurrent: Boolean,
+    public val isCurrent: Boolean,
     /** The validated server, or null when the cluster is missing or its URL is rejected. */
-    val server: ServerReport?,
-    val tls: TlsMode,
+    public val server: ServerReport?,
+    public val tls: TlsMode,
     /** `tls-server-name` for verification and SNI, when valid. Never a reason to skip hostname checks. */
-    val tlsServerName: String?,
-    val auth: AuthKind,
+    public val tlsServerName: String?,
+    public val auth: AuthKind,
     /** The same instance as in [ImportReport.credentials] for [userName]. */
-    val credential: CredentialPlan,
+    public val credential: CredentialPlan,
     /** The OIDC issuer's host, for the review screen and the identity consent screen. */
-    val issuerHost: String?,
-    val findings: List<ImportFinding>,
+    public val issuerHost: String?,
+    public val findings: List<ImportFinding>,
 ) {
     /** The most severe finding decides. */
-    val status: ImportStatus
+    public val status: ImportStatus
         get() = when (findings.maxOfOrNull { it.code.severity }) {
             Severity.BLOCKING -> ImportStatus.BLOCKED
             Severity.NEEDS_INPUT -> ImportStatus.NEEDS_INPUT
             Severity.NEEDS_OPT_IN -> ImportStatus.NEEDS_OPT_IN
             Severity.INFO, Severity.WARNING, null -> ImportStatus.READY
         }
+
+    override fun equals(other: Any?): Boolean = other is ContextReport &&
+        other.contextName == contextName &&
+        other.clusterName == clusterName &&
+        other.userName == userName &&
+        other.namespace == namespace &&
+        other.isCurrent == isCurrent &&
+        other.server == server &&
+        other.tls == tls &&
+        other.tlsServerName == tlsServerName &&
+        other.auth == auth &&
+        other.credential == credential &&
+        other.issuerHost == issuerHost &&
+        other.findings == findings
+
+    override fun hashCode(): Int {
+        var result = contextName.hashCode()
+        result = 31 * result + clusterName.hashCode()
+        result = 31 * result + userName.hashCode()
+        result = 31 * result + namespace.hashCode()
+        result = 31 * result + isCurrent.hashCode()
+        result = 31 * result + server.hashCode()
+        result = 31 * result + tls.hashCode()
+        result = 31 * result + tlsServerName.hashCode()
+        result = 31 * result + auth.hashCode()
+        result = 31 * result + credential.hashCode()
+        result = 31 * result + issuerHost.hashCode()
+        result = 31 * result + findings.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ContextReport(contextName=$contextName, clusterName=$clusterName, userName=$userName, " +
+        "namespace=$namespace, isCurrent=$isCurrent, server=$server, tls=$tls, tlsServerName=$tlsServerName, auth=$auth, " +
+        "credential=$credential, issuerHost=$issuerHost, findings=$findings)"
 }
 
 /**
@@ -206,7 +257,21 @@ public data class ContextReport(
  * Requests append their paths to [basePath]; nothing is ever resolved against it. Add the CA fingerprint to
  * [origin] once the transport has pinned it.
  */
-public data class ServerReport(val url: String, val origin: ServerOrigin, val basePath: String)
+public class ServerReport(public val url: String, public val origin: ServerOrigin, public val basePath: String) {
+    override fun equals(other: Any?): Boolean = other is ServerReport &&
+        other.url == url &&
+        other.origin == origin &&
+        other.basePath == basePath
+
+    override fun hashCode(): Int {
+        var result = url.hashCode()
+        result = 31 * result + origin.hashCode()
+        result = 31 * result + basePath.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ServerReport(url=$url, origin=$origin, basePath=$basePath)"
+}
 
 /** How the connection to the server is secured. */
 public enum class TlsMode {
@@ -263,7 +328,17 @@ public enum class AuthKind {
 }
 
 /** One item for the review screen. [field] names the kubeconfig field, such as `cluster.proxy-url`; never a value. */
-public data class ImportFinding(val code: FindingCode, val field: String)
+public class ImportFinding(public val code: FindingCode, public val field: String) {
+    override fun equals(other: Any?): Boolean = other is ImportFinding && other.code == code && other.field == field
+
+    override fun hashCode(): Int {
+        var result = code.hashCode()
+        result = 31 * result + field.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ImportFinding(code=$code, field=$field)"
+}
 
 /** How a finding affects the import, from least to most severe. */
 public enum class Severity {

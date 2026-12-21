@@ -47,13 +47,31 @@ public enum class LoginReason {
 /** What a caller gets when it asks for a bearer token. */
 public sealed interface SessionResult {
     /** Send [bearerToken] as `Authorization: Bearer`. */
-    public data class Valid(val bearerToken: Secret) : SessionResult
+    public class Valid(public val bearerToken: Secret) : SessionResult {
+        override fun equals(other: Any?): Boolean = other is Valid && other.bearerToken == bearerToken
+
+        override fun hashCode(): Int = bearerToken.hashCode()
+
+        override fun toString(): String = "Valid(bearerToken=$bearerToken)"
+    }
 
     /** Interactive login needed. Shown once; the manager does not retry by itself. */
-    public data class LoginRequired(val reason: LoginReason) : SessionResult
+    public class LoginRequired(public val reason: LoginReason) : SessionResult {
+        override fun equals(other: Any?): Boolean = other is LoginRequired && other.reason == reason
+
+        override fun hashCode(): Int = reason.hashCode()
+
+        override fun toString(): String = "LoginRequired(reason=$reason)"
+    }
 
     /** Nothing usable right now, but the session is intact. Retry later. [cause] carries no tokens. */
-    public data class Unavailable(val cause: Throwable?) : SessionResult
+    public class Unavailable(public val cause: Throwable?) : SessionResult {
+        override fun equals(other: Any?): Boolean = other is Unavailable && other.cause == cause
+
+        override fun hashCode(): Int = cause.hashCode()
+
+        override fun toString(): String = "Unavailable(cause=$cause)"
+    }
 
     /**
      * The API server rejected a token that was issued less than

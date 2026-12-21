@@ -18,37 +18,37 @@ import kotlinx.coroutines.flow.Flow
  * gives the command a terminal: output arrives as stdout only, input is echoed and line-edited by the terminal, and
  * [ExecSession.resize] sets its size. That is what an interactive shell needs.
  */
-public data class ExecOptions(
+public class ExecOptions(
     /** The command and its arguments. Not empty; the first element is the program. */
-    val command: List<String>,
+    public val command: List<String>,
     /**
      * The container, a DNS-1123 label. Null lets the server pick, which works only for a pod with exactly one
      * container; otherwise the call fails with [ExecFailureReason.CONTAINER_NAME_REQUIRED].
      */
-    val container: String? = null,
+    public val container: String? = null,
     /** Connect the command's input: [ExecSession.write] and [ExecSession.closeStdin]. */
-    val stdin: Boolean = false,
+    public val stdin: Boolean = false,
     /**
-     * Give the command a terminal. Excludes [stderr]: a terminal has one output. [stderr] defaults to false only in
-     * the constructor; `copy(tty = true)` keeps a `stderr = true` and fails, so write `copy(tty = true, stderr = false)`.
+     * Give the command a terminal. Excludes [stderr]: a terminal has one output, and [stderr] defaults to false
+     * with it. Passing `stderr = true` with it fails.
      */
-    val tty: Boolean = false,
+    public val tty: Boolean = false,
     /** Connect the command's output. */
-    val stdout: Boolean = true,
+    public val stdout: Boolean = true,
     /** Connect the command's error output. False by default with [tty], which has none. */
-    val stderr: Boolean = !tty,
+    public val stderr: Boolean = !tty,
     /**
      * The terminal size the session sends first, before any input. Only with [tty]. The server applies it
      * asynchronously, so nothing guarantees that the command sees it at its start: a command that asks at once may
      * still see 0x0, and the size arrives a moment later, as a resize (a shell redraws its prompt then). Seen on k3s
      * 1.37 under v5 in about one session of eight.
      */
-    val terminalSize: TerminalSize? = null,
+    public val terminalSize: TerminalSize? = null,
     /**
      * The subprotocols offered, in order of preference. The default offers v5 then v4 in one handshake, and the
      * server picks the first it knows. Offer [ChannelProtocol.V4] alone only for a server that mishandles v5.
      */
-    val protocols: List<ChannelProtocol> = ChannelProtocol.OFFERED,
+    public val protocols: List<ChannelProtocol> = ChannelProtocol.OFFERED,
 ) {
     init {
         require(command.isNotEmpty() && command.first().isNotEmpty()) { "command must name a program" }
@@ -57,7 +57,7 @@ public data class ExecOptions(
         }
         require(stdin || stdout || stderr) { "at least one of stdin, stdout and stderr must be connected" }
         require(!(tty && stderr)) {
-            "a terminal has no separate error output: tty excludes stderr (with copy(tty = true), also pass stderr = false)"
+            "a terminal has no separate error output: tty excludes stderr (pass stderr = false or leave it out)"
         }
         require(terminalSize == null || tty) { "terminalSize needs tty" }
         require(protocols.isNotEmpty() && protocols.distinct().size == protocols.size) { "protocols must be distinct and not empty" }
@@ -79,6 +79,28 @@ public data class ExecOptions(
         "ExecOptions(${command.size} words, container=$container, stdin=$stdin, tty=$tty, stdout=$stdout, stderr=$stderr, " +
             "terminalSize=$terminalSize, protocols=${protocols.map { it.header }})"
 
+    override fun equals(other: Any?): Boolean = other is ExecOptions &&
+        other.command == command &&
+        other.container == container &&
+        other.stdin == stdin &&
+        other.tty == tty &&
+        other.stdout == stdout &&
+        other.stderr == stderr &&
+        other.terminalSize == terminalSize &&
+        other.protocols == protocols
+
+    override fun hashCode(): Int {
+        var result = command.hashCode()
+        result = 31 * result + container.hashCode()
+        result = 31 * result + stdin.hashCode()
+        result = 31 * result + tty.hashCode()
+        result = 31 * result + stdout.hashCode()
+        result = 31 * result + stderr.hashCode()
+        result = 31 * result + terminalSize.hashCode()
+        result = 31 * result + protocols.hashCode()
+        return result
+    }
+
     private companion object {
         val DNS_LABEL = Regex("[a-z0-9]([-a-z0-9]*[a-z0-9])?")
         const val DNS_LABEL_MAX = 63
@@ -86,15 +108,25 @@ public data class ExecOptions(
 }
 
 /** The size of a terminal in characters. Both between 1 and 65535, the range the server accepts. */
-public data class TerminalSize(
+public class TerminalSize(
     /** Characters per line. */
-    val columns: Int,
+    public val columns: Int,
     /** Lines. */
-    val rows: Int,
+    public val rows: Int,
 ) {
     init {
         require(columns in 1..MAX && rows in 1..MAX) { "terminal size must be between 1 and $MAX" }
     }
+
+    override fun equals(other: Any?): Boolean = other is TerminalSize && other.columns == columns && other.rows == rows
+
+    override fun hashCode(): Int {
+        var result = columns.hashCode()
+        result = 31 * result + rows.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "TerminalSize(columns=$columns, rows=$rows)"
 
     private companion object {
         const val MAX = 65_535
@@ -125,14 +157,24 @@ public sealed interface ExecOutput {
  * How the command ended: [code] is its exit code, 0 for success. [status] is the server's `Status` from the error
  * channel: `Success`, or `Failure` with reason `NonZeroExitCode` and the code as the `ExitCode` cause.
  */
-public data class ExecExit(
+public class ExecExit(
     /** The exit code. */
-    val code: Int,
+    public val code: Int,
     /** The status the server sent. */
-    val status: KubeStatus,
+    public val status: KubeStatus,
 ) {
     /** True when the command exited with 0. */
-    val isSuccess: Boolean get() = code == 0
+    public val isSuccess: Boolean get() = code == 0
+
+    override fun equals(other: Any?): Boolean = other is ExecExit && other.code == code && other.status == status
+
+    override fun hashCode(): Int {
+        var result = code.hashCode()
+        result = 31 * result + status.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ExecExit(code=$code, status=$status)"
 }
 
 /**

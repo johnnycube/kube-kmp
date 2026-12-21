@@ -50,10 +50,16 @@ public sealed interface Scope {
     public data object AllNamespaces : Scope
 
     /** A namespaced resource in one namespace. [name] is validated as a DNS-1123 label. */
-    public data class Namespace(val name: String) : Scope {
+    public class Namespace(public val name: String) : Scope {
         init {
             ResourcePaths.requireNamespace(name)
         }
+
+        override fun equals(other: Any?): Boolean = other is Namespace && other.name == name
+
+        override fun hashCode(): Int = name.hashCode()
+
+        override fun toString(): String = "Namespace(name=$name)"
     }
 }
 
@@ -62,11 +68,11 @@ public sealed interface Scope {
  * built, so a hostile discovery document or user input cannot produce `..`, `%2F` or an empty segment in
  * a request path.
  */
-public data class ResourceRef(
+public class ResourceRef(
     /** Group, version and plural name. */
-    val resource: GroupVersionResource,
+    public val resource: GroupVersionResource,
     /** True for namespaced resources, false for cluster-scoped ones. Comes from discovery. */
-    val namespaced: Boolean,
+    public val namespaced: Boolean,
 ) {
     init {
         if (resource.group.isNotEmpty()) ResourcePaths.requireSegment(resource.group, PathComponent.GROUP)
@@ -92,14 +98,24 @@ public data class ResourceRef(
     /** The reference to the existing [obj], from its metadata. Throws [InvalidPathException] when it has no name. */
     public fun of(obj: KubeObject): ObjectRef =
         ObjectRef(this, if (namespaced) obj.namespace ?: "" else null, obj.name ?: "")
+
+    override fun equals(other: Any?): Boolean = other is ResourceRef && other.resource == resource && other.namespaced == namespaced
+
+    override fun hashCode(): Int {
+        var result = resource.hashCode()
+        result = 31 * result + namespaced.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ResourceRef(resource=$resource, namespaced=$namespaced)"
 }
 
 /** A collection: a resource and a [Scope] that fits it. Built through [ResourceRef]. */
-public data class CollectionRef(
+public class CollectionRef(
     /** The resource. */
-    val resource: ResourceRef,
+    public val resource: ResourceRef,
     /** Where the collection lives. */
-    val scope: Scope,
+    public val scope: Scope,
 ) {
     init {
         val fits = if (resource.namespaced) scope != Scope.Cluster else scope == Scope.Cluster
@@ -114,7 +130,7 @@ public data class CollectionRef(
     }
 
     /** The namespace, or null for [Scope.Cluster] and [Scope.AllNamespaces]. */
-    val namespace: String? get() = (scope as? Scope.Namespace)?.name
+    public val namespace: String? get() = (scope as? Scope.Namespace)?.name
 
     /** One object of this collection. Throws [InvalidPathException] for [Scope.AllNamespaces]. */
     public fun obj(name: String): ObjectRef {
@@ -123,21 +139,31 @@ public data class CollectionRef(
         }
         return ObjectRef(resource, namespace, name)
     }
+
+    override fun equals(other: Any?): Boolean = other is CollectionRef && other.resource == resource && other.scope == scope
+
+    override fun hashCode(): Int {
+        var result = resource.hashCode()
+        result = 31 * result + scope.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "CollectionRef(resource=$resource, scope=$scope)"
 }
 
 /**
  * One object, optionally one of its subresources. Validated when built: the namespace must fit the scope
  * of the resource, and every segment must pass [ResourcePaths.requireSegment].
  */
-public data class ObjectRef(
+public class ObjectRef(
     /** The resource. */
-    val resource: ResourceRef,
+    public val resource: ResourceRef,
     /** Namespace for namespaced resources, null for cluster-scoped ones. */
-    val namespace: String?,
+    public val namespace: String?,
     /** Object name. */
-    val name: String,
+    public val name: String,
     /** Subresource such as `status` or `scale`, or null for the object itself. */
-    val subresource: String? = null,
+    public val subresource: String? = null,
 ) {
     init {
         if (resource.namespaced) {
@@ -153,14 +179,30 @@ public data class ObjectRef(
     }
 
     /** The same object addressed through [subresource]. */
-    public fun subresource(subresource: String): ObjectRef = copy(subresource = subresource)
+    public fun subresource(subresource: String): ObjectRef = ObjectRef(resource, namespace, name, subresource)
 
     /** The collection the object belongs to. */
-    val collection: CollectionRef
+    public val collection: CollectionRef
         get() = CollectionRef(resource, namespace?.let { Scope.Namespace(it) } ?: Scope.Cluster)
 
     /** The key of the object inside its collection. */
-    val key: ObjectKey get() = ObjectKey(namespace, name)
+    public val key: ObjectKey get() = ObjectKey(namespace, name)
+
+    override fun equals(other: Any?): Boolean = other is ObjectRef &&
+        other.resource == resource &&
+        other.namespace == namespace &&
+        other.name == name &&
+        other.subresource == subresource
+
+    override fun hashCode(): Int {
+        var result = resource.hashCode()
+        result = 31 * result + namespace.hashCode()
+        result = 31 * result + name.hashCode()
+        result = 31 * result + subresource.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ObjectRef(resource=$resource, namespace=$namespace, name=$name, subresource=$subresource)"
 }
 
 /**

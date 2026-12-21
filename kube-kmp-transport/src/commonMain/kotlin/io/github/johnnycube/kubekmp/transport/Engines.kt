@@ -33,31 +33,64 @@ public class ClusterConnection(
  * different keys, so a client certificate or a custom CA can never be used for another cluster
  * (transport requirements 2, 7 and 8).
  */
-public data class EngineSpec(
+public class EngineSpec(
     /** TLS settings. */
-    val tls: TlsConfig,
+    public val tls: TlsConfig,
     /** Timeouts. */
-    val timeouts: Timeouts,
+    public val timeouts: Timeouts,
     /** Size limits; the WebSocket frame limit is an engine setting. */
-    val limits: TransportLimits,
+    public val limits: TransportLimits,
 ) {
     /** The identity of this configuration. The client identity counts by its [ClientIdentity.id]. */
-    val key: EngineKey get() = EngineKey(tls.trust, tls.serverName, tls.clientIdentity?.id, timeouts, limits)
+    public val key: EngineKey get() = EngineKey(tls.trust, tls.serverName, tls.clientIdentity?.id, timeouts, limits)
+
+    override fun equals(other: Any?): Boolean = other is EngineSpec &&
+        other.tls == tls &&
+        other.timeouts == timeouts &&
+        other.limits == limits
+
+    override fun hashCode(): Int {
+        var result = tls.hashCode()
+        result = 31 * result + timeouts.hashCode()
+        result = 31 * result + limits.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "EngineSpec(tls=$tls, timeouts=$timeouts, limits=$limits)"
 }
 
 /** Equality key of an [EngineSpec]. */
-public data class EngineKey(
+public class EngineKey(
     /** Trust. */
-    val trust: TlsTrust,
+    public val trust: TlsTrust,
     /** SNI and verification name override. */
-    val serverName: String?,
+    public val serverName: String?,
     /** Id of the client identity, or null. */
-    val clientIdentityId: String?,
+    public val clientIdentityId: String?,
     /** Timeouts. */
-    val timeouts: Timeouts,
+    public val timeouts: Timeouts,
     /** Limits. */
-    val limits: TransportLimits,
-)
+    public val limits: TransportLimits,
+) {
+    override fun equals(other: Any?): Boolean = other is EngineKey &&
+        other.trust == trust &&
+        other.serverName == serverName &&
+        other.clientIdentityId == clientIdentityId &&
+        other.timeouts == timeouts &&
+        other.limits == limits
+
+    override fun hashCode(): Int {
+        var result = trust.hashCode()
+        result = 31 * result + serverName.hashCode()
+        result = 31 * result + clientIdentityId.hashCode()
+        result = 31 * result + timeouts.hashCode()
+        result = 31 * result + limits.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "EngineKey(trust=$trust, serverName=$serverName, clientIdentityId=$clientIdentityId, " +
+        "timeouts=$timeouts, limits=$limits)"
+}
 
 /**
  * Creates HTTP engines, one per [EngineSpec]. The Ktor implementation is `EngineFactory<HttpClientEngine>`

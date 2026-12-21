@@ -117,7 +117,7 @@ public object KubeRequests {
         return RequestSpec(
             HttpMethod.POST,
             ResourcePaths.collection(target),
-            withManager(options.write, defaultFieldManager).toQuery(),
+            options.write.toQuery(options.write.fieldManager ?: defaultFieldManager),
             contentType = KubeMediaTypes.JSON,
             body = obj.raw.toString(),
         )
@@ -129,7 +129,7 @@ public object KubeRequests {
         return RequestSpec(
             HttpMethod.PUT,
             ResourcePaths.item(target),
-            withManager(options.write, defaultFieldManager).toQuery(),
+            options.write.toQuery(options.write.fieldManager ?: defaultFieldManager),
             contentType = KubeMediaTypes.JSON,
             body = obj.raw.toString(),
         )
@@ -142,9 +142,9 @@ public object KubeRequests {
                 val other = options.write.fieldManager
                 require(other == null || other == patch.fieldManager) { "Patch.Apply and PatchOptions name different field managers" }
                 val force = if (patch.force) listOf("force" to "true") else emptyList()
-                options.write.copy(fieldManager = patch.fieldManager).toQuery() + force
+                options.write.toQuery(patch.fieldManager) + force
             }
-            else -> withManager(options.write, defaultFieldManager).toQuery()
+            else -> options.write.toQuery(options.write.fieldManager ?: defaultFieldManager)
         }
         return RequestSpec(HttpMethod.PATCH, ResourcePaths.item(target), query, contentType = patch.contentType, body = patch.body)
     }
@@ -167,7 +167,7 @@ public object KubeRequests {
         return RequestSpec(
             HttpMethod.DELETE,
             ResourcePaths.collection(target),
-            list.copy(limit = null, continueToken = null).toQuery() + options.toQuery(),
+            list.withoutPaging().toQuery() + options.toQuery(),
             contentType = KubeMediaTypes.JSON,
             body = options.toBody().toString(),
         )
@@ -186,7 +186,7 @@ public object KubeRequests {
             ResourcePaths.item(pod.subresource(LOG_SUBRESOURCE)),
             // Always with timestamps: a line without one is not the container's, which is how the kubelet's error at
             // the end of a started answer is told apart. LogLineFramer strips them for a caller who did not ask.
-            options.copy(timestamps = true).toQuery(),
+            options.withTimestamps().toQuery(),
             accept = LOG_ACCEPT,
             stream = if (options.follow) StreamKind.LOG_FOLLOW else StreamKind.LOG,
         )
@@ -257,9 +257,6 @@ public object KubeRequests {
         pod.subresource?.let { throw InvalidPathException(PathComponent.SUBRESOURCE, "$what: takes the pod itself", it) }
     }
 
-    private fun withManager(write: WriteOptions, defaultFieldManager: String?): WriteOptions =
-        if (write.fieldManager == null && defaultFieldManager != null) write.copy(fieldManager = defaultFieldManager) else write
-
     private fun requireSingleScope(target: CollectionRef, what: String) {
         if (target.scope == Scope.AllNamespaces) {
             throw InvalidPathException(PathComponent.NAMESPACE, "cannot $what across all namespaces", "AllNamespaces")
@@ -303,7 +300,7 @@ public object KubeResponses {
     public fun delete(httpStatus: Int, body: String, limits: JsonLimits): DeleteResult {
         val parsed = KubeJson.parseObject(body, limits, what = "delete answer")
         return if (KubeStatus.isStatus(parsed.element)) {
-            DeleteResult.Deleted(KubeStatus.fromJson(parsed.element, fallbackCode = httpStatus).copy(code = httpStatus))
+            DeleteResult.Deleted(KubeStatus.fromJson(parsed.element, fallbackCode = httpStatus).withCode(httpStatus))
         } else {
             DeleteResult.Object(KubeObject(parsed.element, parsed.truncated))
         }
@@ -328,7 +325,7 @@ public object KubeResponses {
                 DeleteCollectionResult.Objects(it.items, it.resourceVersion)
             }
             KubeStatus.isStatus(parsed.element) ->
-                DeleteCollectionResult.Unlisted(KubeStatus.fromJson(parsed.element, fallbackCode = httpStatus).copy(code = httpStatus))
+                DeleteCollectionResult.Unlisted(KubeStatus.fromJson(parsed.element, fallbackCode = httpStatus).withCode(httpStatus))
             else -> DeleteCollectionResult.Unlisted()
         }
     }

@@ -70,14 +70,24 @@ public object KubeLimits {
  * The JSON parser has its own bound of about 400 levels and rejects deeper documents as a whole with
  * [KubeException.Decode]. Neither path can overflow the stack.
  */
-public data class JsonLimits(
-    val maxDepth: Int = KubeLimits.MAX_JSON_DEPTH,
-    val maxElements: Int = KubeLimits.MAX_JSON_ELEMENTS,
+public class JsonLimits(
+    public val maxDepth: Int = KubeLimits.MAX_JSON_DEPTH,
+    public val maxElements: Int = KubeLimits.MAX_JSON_ELEMENTS,
 ) {
     init {
         require(maxDepth > 0) { "maxDepth must be positive" }
         require(maxElements > 0) { "maxElements must be positive" }
     }
+
+    override fun equals(other: Any?): Boolean = other is JsonLimits && other.maxDepth == maxDepth && other.maxElements == maxElements
+
+    override fun hashCode(): Int {
+        var result = maxDepth.hashCode()
+        result = 31 * result + maxElements.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "JsonLimits(maxDepth=$maxDepth, maxElements=$maxElements)"
 
     public companion object {
         /** Key of the placeholder object that replaces a truncated subtree. */

@@ -14,45 +14,85 @@ import io.github.johnnycube.kubekmp.core.stringList
 import kotlinx.serialization.json.JsonObject
 
 /** A subresource as discovery reports it, for example `pods/log` with verb `get`. */
-public data class ApiSubresource(
+public class ApiSubresource(
     /** Name, for example `log`, `exec`, `scale`, `status`. */
-    val name: String,
+    public val name: String,
     /** Verbs the subresource supports. Empty when the server did not say (older aggregated discovery). */
-    val verbs: Set<String> = emptySet(),
+    public val verbs: Set<String> = emptySet(),
     /** Kind of the subresource's body, for example `Scale`, if reported. */
-    val kind: String? = null,
-)
+    public val kind: String? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is ApiSubresource && other.name == name && other.verbs == verbs && other.kind == kind
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + verbs.hashCode()
+        result = 31 * result + kind.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ApiSubresource(name=$name, verbs=$verbs, kind=$kind)"
+}
 
 /** What discovery says about one resource in one version. */
-public data class ApiResourceInfo(
+public class ApiResourceInfo(
     /** The resource and its scope, with validated path segments. */
-    val ref: ResourceRef,
+    public val ref: ResourceRef,
     /** Kind of the objects. */
-    val kind: String,
+    public val kind: String,
     /** Verbs, for example `get`, `list`, `watch`, `delete`. */
-    val verbs: Set<String>,
+    public val verbs: Set<String>,
     /** Singular name, for example `deployment`. Empty if the server sent none. */
-    val singularName: String = "",
+    public val singularName: String = "",
     /** Short names, for example `deploy`. */
-    val shortNames: List<String> = emptyList(),
+    public val shortNames: List<String> = emptyList(),
     /** Categories, for example `all`. */
-    val categories: List<String> = emptyList(),
+    public val categories: List<String> = emptyList(),
     /** Subresources with their verbs. */
-    val subresources: List<ApiSubresource> = emptyList(),
+    public val subresources: List<ApiSubresource> = emptyList(),
     /** True for the preferred version of the group. Name resolution only considers preferred versions. */
-    val preferred: Boolean = true,
+    public val preferred: Boolean = true,
 ) {
     /** Group, version and plural name. */
-    val resource: GroupVersionResource get() = ref.resource
+    public val resource: GroupVersionResource get() = ref.resource
 
     /** True for namespaced resources. */
-    val namespaced: Boolean get() = ref.namespaced
+    public val namespaced: Boolean get() = ref.namespaced
 
     /** True if the resource supports [verb]. */
     public fun supports(verb: String): Boolean = verb in verbs
 
     /** The subresource called [name], or null. */
     public fun subresource(name: String): ApiSubresource? = subresources.firstOrNull { it.name == name }
+
+    /** The same resource with [preferred]. */
+    internal fun withPreferred(preferred: Boolean): ApiResourceInfo =
+        ApiResourceInfo(ref, kind, verbs, singularName, shortNames, categories, subresources, preferred)
+
+    override fun equals(other: Any?): Boolean = other is ApiResourceInfo &&
+        other.ref == ref &&
+        other.kind == kind &&
+        other.verbs == verbs &&
+        other.singularName == singularName &&
+        other.shortNames == shortNames &&
+        other.categories == categories &&
+        other.subresources == subresources &&
+        other.preferred == preferred
+
+    override fun hashCode(): Int {
+        var result = ref.hashCode()
+        result = 31 * result + kind.hashCode()
+        result = 31 * result + verbs.hashCode()
+        result = 31 * result + singularName.hashCode()
+        result = 31 * result + shortNames.hashCode()
+        result = 31 * result + categories.hashCode()
+        result = 31 * result + subresources.hashCode()
+        result = 31 * result + preferred.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ApiResourceInfo(ref=$ref, kind=$kind, verbs=$verbs, singularName=$singularName, " +
+        "shortNames=$shortNames, categories=$categories, subresources=$subresources, preferred=$preferred)"
 }
 
 /**
@@ -170,42 +210,96 @@ public class DiscoveryIndex(
 }
 
 /** A group of the legacy `APIGroupList`. */
-public data class LegacyApiGroup(
+public class LegacyApiGroup(
     /** Group name. */
-    val name: String,
+    public val name: String,
     /** Served versions, in server order. */
-    val versions: List<String>,
+    public val versions: List<String>,
     /** The preferred version. */
-    val preferredVersion: String?,
-)
+    public val preferredVersion: String?,
+) {
+    override fun equals(other: Any?): Boolean = other is LegacyApiGroup &&
+        other.name == name &&
+        other.versions == versions &&
+        other.preferredVersion == preferredVersion
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + versions.hashCode()
+        result = 31 * result + preferredVersion.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "LegacyApiGroup(name=$name, versions=$versions, preferredVersion=$preferredVersion)"
+}
 
 /** The discovery document shapes the client understands. Anything else fails loudly. */
 public sealed interface DiscoveryDocument {
     /** `APIGroupDiscoveryList` (`apidiscovery.k8s.io/v2` or `v2beta1`): all resources of `/api` or `/apis` in one answer. */
-    public data class Aggregated(
+    public class Aggregated(
         /** Resources of all versions, preferred marked. */
-        val resources: List<ApiResourceInfo>,
+        public val resources: List<ApiResourceInfo>,
         /** Group versions the server marked stale. */
-        val stale: Set<GroupVersion>,
+        public val stale: Set<GroupVersion>,
         /** Entries skipped because of invalid names. */
-        val rejected: Int,
-    ) : DiscoveryDocument
+        public val rejected: Int,
+    ) : DiscoveryDocument {
+        override fun equals(other: Any?): Boolean = other is Aggregated &&
+            other.resources == resources &&
+            other.stale == stale &&
+            other.rejected == rejected
+
+        override fun hashCode(): Int {
+            var result = resources.hashCode()
+            result = 31 * result + stale.hashCode()
+            result = 31 * result + rejected.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "Aggregated(resources=$resources, stale=$stale, rejected=$rejected)"
+    }
 
     /** Legacy `APIVersions`, the answer of `/api`: the core versions. */
-    public data class LegacyVersions(val versions: List<String>) : DiscoveryDocument
+    public class LegacyVersions(public val versions: List<String>) : DiscoveryDocument {
+        override fun equals(other: Any?): Boolean = other is LegacyVersions && other.versions == versions
+
+        override fun hashCode(): Int = versions.hashCode()
+
+        override fun toString(): String = "LegacyVersions(versions=$versions)"
+    }
 
     /** Legacy `APIGroupList`, the answer of `/apis`. */
-    public data class LegacyGroups(val groups: List<LegacyApiGroup>) : DiscoveryDocument
+    public class LegacyGroups(public val groups: List<LegacyApiGroup>) : DiscoveryDocument {
+        override fun equals(other: Any?): Boolean = other is LegacyGroups && other.groups == groups
+
+        override fun hashCode(): Int = groups.hashCode()
+
+        override fun toString(): String = "LegacyGroups(groups=$groups)"
+    }
 
     /** Legacy `APIResourceList`, the answer of `/api/v1` or `/apis/<group>/<version>`. */
-    public data class ResourceList(
+    public class ResourceList(
         /** The group version of the list. */
-        val groupVersion: GroupVersion,
+        public val groupVersion: GroupVersion,
         /** Resources with subresources attached; [ApiResourceInfo.preferred] is decided by the caller. */
-        val resources: List<ApiResourceInfo>,
+        public val resources: List<ApiResourceInfo>,
         /** Entries skipped because of invalid names. */
-        val rejected: Int,
-    ) : DiscoveryDocument
+        public val rejected: Int,
+    ) : DiscoveryDocument {
+        override fun equals(other: Any?): Boolean = other is ResourceList &&
+            other.groupVersion == groupVersion &&
+            other.resources == resources &&
+            other.rejected == rejected
+
+        override fun hashCode(): Int {
+            var result = groupVersion.hashCode()
+            result = 31 * result + resources.hashCode()
+            result = 31 * result + rejected.hashCode()
+            return result
+        }
+
+        override fun toString(): String = "ResourceList(groupVersion=$groupVersion, resources=$resources, rejected=$rejected)"
+    }
 }
 
 /** Parses discovery documents of either generation. */
@@ -343,7 +437,7 @@ internal class DiscoveryIndexBuilder {
     }
 
     fun add(document: DiscoveryDocument.ResourceList, preferred: Boolean) {
-        resources += document.resources.map { it.copy(preferred = preferred) }
+        resources += document.resources.map { it.withPreferred(preferred) }
         rejected += document.rejected
     }
 

@@ -27,7 +27,13 @@ public sealed interface Credentials {
     public data object None : Credentials
 
     /** An interactive login is needed first, for example after `invalid_grant`. [reason] is shown to the user. */
-    public data class LoginRequired(val reason: String) : Credentials
+    public class LoginRequired(public val reason: String) : Credentials {
+        override fun equals(other: Any?): Boolean = other is LoginRequired && other.reason == reason
+
+        override fun hashCode(): Int = reason.hashCode()
+
+        override fun toString(): String = "LoginRequired(reason=$reason)"
+    }
 
     /** The credential exists but cannot be read now, for example while the vault is locked. */
     public class Unavailable(
@@ -92,10 +98,22 @@ public object NoCredentialSource : CredentialSource {
 /** Outcome of one HTTP attempt as seen by [CredentialExecutor]. */
 public sealed interface AttemptOutcome<out R> {
     /** Anything other than 401, including other errors the attempt chose to return instead of throwing. */
-    public data class Done<out R>(val value: R) : AttemptOutcome<R>
+    public class Done<out R>(public val value: R) : AttemptOutcome<R> {
+        override fun equals(other: Any?): Boolean = other is Done<*> && other.value == value
+
+        override fun hashCode(): Int = value.hashCode()
+
+        override fun toString(): String = "Done(value=$value)"
+    }
 
     /** The server answered 401. [error] is the decoded status, kept as cause of the final failure. */
-    public data class Unauthorized(val error: KubeException.Api) : AttemptOutcome<Nothing>
+    public class Unauthorized(public val error: KubeException.Api) : AttemptOutcome<Nothing> {
+        override fun equals(other: Any?): Boolean = other is Unauthorized && other.error == error
+
+        override fun hashCode(): Int = error.hashCode()
+
+        override fun toString(): String = "Unauthorized(error=$error)"
+    }
 }
 
 /**

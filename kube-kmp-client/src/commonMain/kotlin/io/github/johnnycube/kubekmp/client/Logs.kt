@@ -17,43 +17,43 @@ import kotlin.time.Instant
  * Without [follow] the server sends the log as it is and ends the stream. With [follow] it keeps the stream open
  * and sends new lines as the container writes them, until the container stops or restarts.
  */
-public data class LogOptions(
+public class LogOptions(
     /**
      * The container to read, a DNS-1123 label. Null lets the server pick, which works only for a pod with exactly
      * one container; otherwise the call fails with [LogUnavailableReason.CONTAINER_NAME_REQUIRED]. Init and
      * ephemeral containers are named the same way.
      */
-    val container: String? = null,
+    public val container: String? = null,
     /** Keep the stream open and send new lines as they are written. */
-    val follow: Boolean = false,
+    public val follow: Boolean = false,
     /**
      * Read the previous instance of the container, the one that terminated before the last restart. Fails with
      * [LogUnavailableReason.NO_PREVIOUS_CONTAINER] when there is none.
      */
-    val previous: Boolean = false,
+    public val previous: Boolean = false,
     /** Only the last lines of the log, then (with [follow]) new ones. Zero or more. Null means the whole log. */
-    val tailLines: Long? = null,
+    public val tailLines: Long? = null,
     /** Only lines written in the last seconds. Positive. Excludes [sinceTime]. */
-    val sinceSeconds: Long? = null,
+    public val sinceSeconds: Long? = null,
     /**
      * Only lines written at or after this instant. Excludes [sinceSeconds]. Sent in UTC with whole seconds, the
      * precision the kubelet compares with, so a stream resumed from the last line's timestamp repeats the lines of
      * that second rather than missing any.
      */
-    val sinceTime: Instant? = null,
+    public val sinceTime: Instant? = null,
     /**
      * Hand the timestamp of every line to the caller in [LogLine.timestamp]. The server is asked for timestamps
      * either way (`KubeClient.logs` needs them to tell the kubelet's error from a line); without this the prefix is
      * dropped.
      */
-    val timestamps: Boolean = false,
+    public val timestamps: Boolean = false,
     /**
      * Stop after this many bytes of log. Positive. The server cuts wherever the limit falls, so the last line may be
      * incomplete; it is still emitted. The server counts the timestamp prefix of every line, about 31 bytes, which
      * it always sends: without [timestamps] fewer bytes of text arrive than the limit says, and a last line cut
      * inside its prefix is dropped.
      */
-    val limitBytes: Long? = null,
+    public val limitBytes: Long? = null,
 ) {
     init {
         require(container == null || (container.length <= DNS_LABEL_MAX && DNS_LABEL.matches(container))) {
@@ -64,6 +64,10 @@ public data class LogOptions(
         require(limitBytes == null || limitBytes > 0) { "limitBytes must be positive" }
         require(sinceSeconds == null || sinceTime == null) { "sinceSeconds and sinceTime exclude each other" }
     }
+
+    /** The same options with timestamps, which the client always asks for. */
+    internal fun withTimestamps(): LogOptions =
+        LogOptions(container, follow, previous, tailLines, sinceSeconds, sinceTime, timestamps = true, limitBytes)
 
     /** Query parameters. Shared plumbing for the engines. */
     @InternalKubeKmpApi
@@ -77,6 +81,31 @@ public data class LogOptions(
         if (timestamps) add("timestamps" to "true")
         limitBytes?.let { add("limitBytes" to it.toString()) }
     }
+
+    override fun equals(other: Any?): Boolean = other is LogOptions &&
+        other.container == container &&
+        other.follow == follow &&
+        other.previous == previous &&
+        other.tailLines == tailLines &&
+        other.sinceSeconds == sinceSeconds &&
+        other.sinceTime == sinceTime &&
+        other.timestamps == timestamps &&
+        other.limitBytes == limitBytes
+
+    override fun hashCode(): Int {
+        var result = container.hashCode()
+        result = 31 * result + follow.hashCode()
+        result = 31 * result + previous.hashCode()
+        result = 31 * result + tailLines.hashCode()
+        result = 31 * result + sinceSeconds.hashCode()
+        result = 31 * result + sinceTime.hashCode()
+        result = 31 * result + timestamps.hashCode()
+        result = 31 * result + limitBytes.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "LogOptions(container=$container, follow=$follow, previous=$previous, tailLines=$tailLines, " +
+        "sinceSeconds=$sinceSeconds, sinceTime=$sinceTime, timestamps=$timestamps, limitBytes=$limitBytes)"
 
     private companion object {
         val DNS_LABEL = Regex("[a-z0-9]([-a-z0-9]*[a-z0-9])?")
@@ -92,28 +121,40 @@ public data class LogOptions(
  * it may contain ANSI escape sequences, other control characters and anything else a process prints. Escape it
  * for the display, and never interpret it as markup. [toString] never prints it.
  */
-public data class LogLine(
+public class LogLine(
     /** The text of the line, without line break and without the timestamp prefix. Untrusted. */
-    val text: String,
+    public val text: String,
     /**
      * When the container runtime received the line, parsed from the RFC 3339 prefix the kubelet adds, with
      * [LogOptions.timestamps]. Null without timestamps, and for a line without a prefix that parses; such a line
      * keeps its whole text. The kubelet leaves the prefix off a line that continues a partial record whose start was
      * older than `since`, and off its own error text at the end of an answer.
      */
-    val timestamp: Instant? = null,
+    public val timestamp: Instant? = null,
     /**
      * True when the line was longer than the line limit (`TransportLimits.maxLogLineBytes`, by default
      * [KubeLimits.MAX_LOG_LINE_BYTES] bytes; with [LogOptions.timestamps] including the timestamp prefix). [text]
      * then holds its beginning, cut at a character boundary, and the rest of the line was dropped.
      */
-    val truncated: Boolean = false,
+    public val truncated: Boolean = false,
 ) {
     override fun toString(): String = buildString {
         append("LogLine(").append(text.length).append(" chars")
         timestamp?.let { append(", ").append(it) }
         if (truncated) append(", truncated")
         append(')')
+    }
+
+    override fun equals(other: Any?): Boolean = other is LogLine &&
+        other.text == text &&
+        other.timestamp == timestamp &&
+        other.truncated == truncated
+
+    override fun hashCode(): Int {
+        var result = text.hashCode()
+        result = 31 * result + timestamp.hashCode()
+        result = 31 * result + truncated.hashCode()
+        return result
     }
 }
 
