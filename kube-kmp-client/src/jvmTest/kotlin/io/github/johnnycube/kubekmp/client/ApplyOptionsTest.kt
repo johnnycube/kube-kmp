@@ -23,7 +23,13 @@ class ApplyOptionsTest {
     private fun properties(type: Class<*>): Set<String> = type.declaredMethods
         .filter { Modifier.isPublic(it.modifiers) && !Modifier.isStatic(it.modifiers) && it.parameterCount == 0 }
         .map { it.name }
-        .filter { it.startsWith("get") }
-        .map { it.removePrefix("get").replaceFirstChar(Char::lowercase) }
+        .mapNotNull { name ->
+            when {
+                // A Boolean property named isSomething keeps its name as its getter.
+                name.startsWith("is") && name.getOrNull(2)?.isUpperCase() == true -> name
+                name.startsWith("get") -> name.removePrefix("get").replaceFirstChar(Char::lowercase)
+                else -> null
+            }
+        }
         .toSet()
 }

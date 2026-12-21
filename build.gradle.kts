@@ -47,8 +47,8 @@ subprojects {
         extensions.configure<KotlinMultiplatformExtension> {
             // What a consumer needs: its compiler reads class files up to one version above its own. So the code and the
             // standard library it asks for stay at 2.3 while the build's compiler moves on; consumer-check compiles with
-            // Kotlin 2.3.0. (kotlinx.serialization brings the standard library 2.4, so Kotlin 2.2 is not enough, see
-            // gradle/libs.versions.toml.)
+            // Kotlin 2.3.0. A consumer still resolves the standard library 2.4.10, which kotlinx.serialization and
+            // snakeyaml-engine-kmp ask for, so Kotlin 2.2 is not enough (gradle/libs.versions.toml).
             compilerOptions {
                 languageVersion = KotlinVersion.KOTLIN_2_3
                 apiVersion = KotlinVersion.KOTLIN_2_3
@@ -91,8 +91,10 @@ subprojects {
                 kotlin.srcDir(rootProject.file("kube-kmp-core/src/modelTestSupport/kotlin"))
             }
             val dump = layout.projectDirectory.file("api/${project.name}.api")
+            // It also reads the constructors of the other modules' classes from their dumps.
+            val dumps = rootProject.fileTree(rootProject.rootDir) { include("kube-kmp-*/api/*.api") }
             tasks.withType<Test>().matching { it.name == "jvmTest" }.configureEach {
-                inputs.file(dump).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("modelsDump")
+                inputs.files(dumps).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("modelsDumps")
                 systemProperty("kubekmp.models.dump", dump.asFile.absolutePath)
             }
             sourceSets.configureEach {
@@ -401,12 +403,18 @@ tasks.named("check") {
 /**
  * No public class is a data class (docs/decisions/0004-api-that-can-grow.md): its generated `copy` and `componentN` would make
  * every property added later a break. Reads the ABI dumps, which checkKotlinAbi ties to the code, and fails on any public
- * `copy` or `componentN` in them, so a data class that comes back fails the build with the next dump update.
+ * `copy` or `componentN` in them, so a data class that comes back fails the build with the next dump update. Most dumps leave
+ * out what is marked InternalKubeKmpApi, which a consumer can still opt in to: so the main sources are read as well, and
+ * every data class there has to say `private` or `internal` on its own line, or be one of [NESTED_IN_INTERNAL].
  */
 abstract class CheckNoDataClasses : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val dumps: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
 
     @get:OutputFile
     abstract val report: RegularFileProperty
@@ -420,25 +428,38 @@ abstract class CheckNoDataClasses : DefaultTask() {
                 if (CLASS.containsMatchIn(line)) owner = line.trim().substringBefore(" {")
                 if (generated.containsMatchIn(line)) "${dump.name}: $owner: ${line.trim().substringBefore(" //")}" else null
             }
+        } + sources.files.sortedBy { it.path }.flatMap { source ->
+            source.readLines().mapIndexedNotNull { index, line ->
+                val name = SOURCE.find(line)?.groupValues?.last()
+                if (name != null && "${source.name}: $name" !in NESTED_IN_INTERNAL) "${source.name}:${index + 1}: ${line.trim()}" else null
+            }
         }
         if (found.isNotEmpty()) {
             throw GradleException(
                 "Public data classes, or functions that look like theirs, are in the API. Write a plain class with equals, " +
-                    "hashCode and toString instead (CONTRIBUTING.md, \"The public API\"):\n" + found.joinToString("\n"),
+                    "hashCode and toString instead (CONTRIBUTING.md, \"Rules\"):\n" + found.joinToString("\n"),
             )
         }
-        report.get().asFile.writeText("No public copy or componentN in ${dumps.files.size} dumps.\n")
+        val checked = "${dumps.files.size} dumps and ${sources.files.size} sources"
+        report.get().asFile.writeText("No public copy or componentN and no public data class in $checked.\n")
     }
 
     private companion object {
         val CLASS = Regex("""^\s*(public |final |open |abstract |sealed |data )*(class|interface|object) """)
+
+        /** A data class that does not say private or internal. */
+        val SOURCE = Regex("""^\s*((public|open|final|sealed|abstract|inner|expect|actual|@\S+)\s+)*data\s+class\s+(\w+)""")
+
+        /** Data classes in an internal interface, which cannot say internal themselves. */
+        val NESTED_IN_INTERNAL = setOf("PortForwardSessions.kt: Opened", "PortForwardSessions.kt: Error")
     }
 }
 
 val checkNoDataClasses = tasks.register<CheckNoDataClasses>("checkNoDataClasses") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    description = "Checks that no public class is a data class, by the ABI dumps."
+    description = "Checks that no public class is a data class, by the ABI dumps and the main sources."
     dumps.from(fileTree(rootDir) { include("kube-kmp-*/api/*.api") })
+    sources.from(fileTree(rootDir) { include("kube-kmp-*/src/*Main/**/*.kt") })
     report.set(layout.buildDirectory.file("reports/api/no-data-classes.txt"))
     // After a dump update in the same build.
     mustRunAfter(published.map { "${it.path}:updateKotlinAbi" })

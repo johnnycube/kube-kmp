@@ -2,11 +2,13 @@
 [versions]
 kotlin = "2.5.0"
 # The standard library the published modules ask for, see the root build; and the oldest Kotlin a consumer is tested with.
-# Not the Kotlin 2.2 of the Android Gradle plugin 9.5: kotlinx.serialization 1.13.0 brings the standard library 2.4.
+# Not the Kotlin 2.2 of the Android Gradle plugin 9.5: kotlinx.serialization 1.13.0 and snakeyaml-engine-kmp 5.0.0 bring the
+# standard library 2.4.10, which a consumer resolves whatever these say. Renovate leaves both alone (renovate.json, below
+# 2.5.0): raise them by hand when the floor moves, in a minor release with a note.
 kotlin-consumer-stdlib = "2.3.21"
 kotlin-consumer-compiler = "2.3.0"
 coroutines = "1.11.0"
-# 1.13.0 asks for the standard library 2.4, whose classes a Kotlin before 2.3 cannot read; 1.11.0, which Ktor asks for, lets a
+# 1.13.0 asks for the standard library 2.4.10, whose classes a Kotlin before 2.3 cannot read; 1.11.0, which Ktor asks for, lets a
 # JSON nested 100 000 deep overflow the stack (JsonLimitsTest). So a consumer needs Kotlin 2.3.
 serialization = "1.13.0"
 ktor = "3.6.2"

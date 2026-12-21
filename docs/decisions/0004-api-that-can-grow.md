@@ -27,9 +27,15 @@ so that the library can follow?
   `docs/releases/unreleased.md` lists the change.
 - `equals`, `hashCode` and `toString` are written by hand, and a property can be forgotten in one of them.
   `PublicModelsTest` (in `kube-kmp-core/src/modelTestSupport`, added to the JVM tests of every module by the root build) finds
-  every class of the module's JVM dump that has an `equals` and a public constructor, builds it from sample values and
-  changes each constructor parameter on its own: the change has to show in all three. What a class leaves out on purpose,
-  such as the token of a `Secret` or the body of a patch in `toString`, is listed in the test with its reason. It found two
-  gaps in a class that was hand-written already: `ExecConfig` hashed neither `env` nor `apiVersion` and did not print
-  `apiVersion`.
+  every class of the module's JVM dump that has an `equals`. One with a public constructor is built from sample values and
+  each constructor parameter is changed on its own: the change has to show in all three. One without (`ServerOrigin`,
+  `WebUrl`, `ServerEndpoint`, `Sha256Fingerprint`) is built by its factories, and two of those have to be equal exactly when
+  their public properties are. Every instance has to equal one built from copies of its values, so an `equals` by identity
+  fails, and no `toString` may show what a sample `Secret` holds. What a class leaves out on purpose, such as the token of
+  a `Secret` or the body of a patch in `toString`, is listed in the test with its reason. It found two gaps in a class that
+  was hand-written already: `ExecConfig` hashed neither `env` nor `apiVersion` and did not print `apiVersion`.
+- Not covered: `FieldSet`, which only the managedFields of an object build, and the data objects, whose `equals` the
+  compiler writes. A class marked `InternalKubeKmpApi` is not in most dumps; `checkNoDataClasses` reads the main sources for
+  it as well, and every data class there has to say `private` or `internal`, or sit in an internal interface (two, listed in
+  the task).
 - Same as for talos-kmp, the sibling library: its decision 0003.

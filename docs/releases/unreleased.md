@@ -14,18 +14,20 @@ The public classes are no data classes any more, so that 1.x can add properties 
 | --- | --- |
 | `copy(...)` of an options, model or result class (`ListOptions`, `WatchOptions`, `LogOptions`, `InformerOptions`, `KubeClientConfig`, `TransportConfig`, `YamlLimits`, `KubeStatus`, `StatusDetails`, `StatusCause`, `TokenSet` and the others that were data classes) | Gone: call the constructor with the properties you keep, by name. `equals`, `hashCode` and `toString` are as before |
 | Destructuring of those classes (`val (group, version) = gv`) | Gone: read the properties |
-| Classes written by Kotlin 2.5 | Written for Kotlin 2.3. A consumer needs Kotlin 2.3.0 or newer, because kotlinx.serialization 1.13.0 brings the standard library 2.4 |
+| Classes written by Kotlin 2.5 | Written for Kotlin 2.3. A consumer compiles with Kotlin 2.3.0 or newer and resolves the standard library 2.4.10, which kotlinx.serialization 1.13.0 and snakeyaml-engine-kmp 5.0.0 ask for |
 | `ExecOptions` with `tty = true, stderr = true`: the message said how to `copy` | The same failure; the message says to pass `stderr = false` or leave it out |
 | `ExecConfig.hashCode` left out `env` and `apiVersion`, and `toString` left out `apiVersion` | Both take them in |
 
 ## Build
 
 - Gradle 9.9.4, which fixes GHSA-586q-8676-p43g; the build was not open to it.
-- The published modules are compiled with language and API version 2.3 and ask for the standard library 2.3.21; the JVM main
-  code compiles against the class library of Java 17. `compileWithOlderKotlin` in `consumer-check` compiles a consumer with
-  Kotlin 2.3.0. `checkNoDataClasses` fails on a public `copy` or `componentN` in the ABI dumps, and `PublicModelsTest`, in
-  the JVM tests of every module, changes each constructor parameter of a class with an `equals` on its own and checks that
-  `equals`, `hashCode` and `toString` see it.
+- The published modules are compiled with language and API version 2.3 and ask for the standard library 2.3.21; their
+  dependencies raise it to 2.4.10 in a consumer's build. The JVM main code compiles against the class library of Java 17.
+  `compileWithOlderKotlin` in `consumer-check` compiles a consumer with Kotlin 2.3.0. `checkNoDataClasses` fails on a public
+  `copy` or `componentN` in the ABI dumps and on a data class in the main sources that is not private or internal.
+  `PublicModelsTest`, in the JVM tests of every module, changes each constructor parameter of a class with an `equals` on
+  its own and checks that `equals`, `hashCode` and `toString` see it; it also compares with copies, so an `equals` by
+  identity fails, and checks that no `toString` shows a `Secret`.
 - `ktlintCheck` and `ktlintFormat` run ktlint in a forked JVM with a heap of at most 1 GB. Without a limit that JVM
   could take a quarter of the machine's memory.
 - `detektCheck` looks for faults. `build` also holds the line coverage of each module, and checks the licences of what the

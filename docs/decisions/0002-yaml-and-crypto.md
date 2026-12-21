@@ -262,7 +262,7 @@ public object KubeYaml {
     public fun encodeAll(elements: List<JsonElement>, options: YamlEncodeOptions = YamlEncodeOptions()): String
 }
 
-public data class YamlLimits(
+public class YamlLimits(
     val maxInputChars: Int, val maxDepth: Int, val maxNodes: Int,
     val maxAliasExpandedNodes: Int, val maxDocuments: Int, val maxKeyChars: Int,
 ) { public companion object { public val Manifests: YamlLimits; public val Kubeconfig: YamlLimits; public val Descriptor: YamlLimits } }
@@ -274,9 +274,9 @@ public class YamlDecodeException(public val kind: Kind, public val line: Int, pu
     public enum class Kind { Syntax, Limit, DuplicateKey, Unsupported, InvalidValue }
 }
 
-public data class YamlPosition(val line: Int, val column: Int)
+public class YamlPosition(val line: Int, val column: Int)
 public class YamlDocument(public val element: JsonElement, public val positions: Map<String, YamlPosition>)
-public data class YamlEncodeOptions(val sortKeys: Boolean = false)
+public class YamlEncodeOptions(val sortKeys: Boolean = false)
 ```
 
 `kube-kmp-config` adds `Kubeconfig.fromYaml(text: String): Kubeconfig` and `Kubeconfig.fromYamlAll(text): List<Kubeconfig>`

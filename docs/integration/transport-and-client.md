@@ -105,7 +105,7 @@ Per-verb options:
 Logs:
 
 ```kotlin
-data class LogLine(val text: String, val timestamp: Instant? = null, val truncated: Boolean = false) // toString hides text
+class LogLine(val text: String, val timestamp: Instant? = null, val truncated: Boolean = false) // toString hides text
 enum class LogUnavailableReason {
     CONTAINER_NOT_STARTED, NO_PREVIOUS_CONTAINER, CONTAINER_NAME_REQUIRED, UNKNOWN_CONTAINER, LOG_NOT_RETRIEVABLE,
 }
@@ -158,14 +158,14 @@ val KubeException.Api.logUnavailableReason: LogUnavailableReason? // for a 400 o
 
 ```kotlin
 // Paths: every segment validated and encoded, scope fixed when the reference is built
-data class ResourceRef(resource: GroupVersionResource, namespaced: Boolean) {
+class ResourceRef(resource: GroupVersionResource, namespaced: Boolean) {
     fun inNamespace(namespace: String): CollectionRef
     fun allNamespaces(): CollectionRef
     fun clusterWide(): CollectionRef
     fun obj(name: String, namespace: String? = null): ObjectRef
     fun of(obj: KubeObject): ObjectRef
 }
-data class ObjectRef(...) { fun subresource(subresource: String): ObjectRef }
+class ObjectRef(...) { fun subresource(subresource: String): ObjectRef }
 sealed interface Scope { Cluster; AllNamespaces; Namespace(name) }
 class InvalidPathException(component: PathComponent, reason: String)
 
@@ -186,7 +186,7 @@ class Sha256Fingerprint // a pin value: parse(hex or base64), hex, base64. No ha
 // Watch and Table
 sealed interface WatchEvent<out T> { Added; Modified; Deleted; Bookmark(resourceVersion, initialEventsEnd) }
 sealed interface WatchFrame { Event; Error(status); Skipped }
-data class TableWatchEvent(columns: List<TableColumn>, event: WatchEvent<TableRow>, serverRendered: Boolean = true)
+class TableWatchEvent(columns: List<TableColumn>, event: WatchEvent<TableRow>, serverRendered: Boolean = true)
 class TableWatchDecoder(slim: Boolean = true, limits: JsonLimits = JsonLimits(), initialColumns: List<TableColumn> = emptyList()) {
     fun decode(line: String): List<TableWatchEvent>
 }
@@ -255,14 +255,14 @@ sealed interface TlsTrust {
     @InsecureTlsApi InsecureAcknowledged
 }
 interface ClientIdentity { val id: String }
-data class TlsConfig(trust: TlsTrust = SystemRoots, serverName: String? = null, clientIdentity: ClientIdentity? = null)
+class TlsConfig(trust: TlsTrust = SystemRoots, serverName: String? = null, clientIdentity: ClientIdentity? = null)
 object CaPinning { fun check(trust: TlsTrust.Pinned, presentedCaSpkiSha256: List<Sha256Fingerprint>): KubeException.Transport? }
 
-data class Timeouts(connect = 10s, read = 30s, request = 60s, watchIdle = 3min)
-data class Backoff(initial = 1s, max = 30s, multiplier = 2.0, jitter = 0.2)
-data class RetryPolicy(...) { fun decide(attempt: Int, method: HttpMethod, failure: KubeException, random: Random): RetryDecision }
-data class TransportLimits(...)
-data class TransportConfig(timeouts, retry, limits, userAgent, gzip = true)
+class Timeouts(connect = 10s, read = 30s, request = 60s, watchIdle = 3min)
+class Backoff(initial = 1s, max = 30s, multiplier = 2.0, jitter = 0.2)
+class RetryPolicy(...) { fun decide(attempt: Int, method: HttpMethod, failure: KubeException, random: Random): RetryDecision }
+class TransportLimits(...)
+class TransportConfig(timeouts, retry, limits, userAgent, gzip = true)
 object SensitiveHeaders { fun redact(name: String, value: String): String }
 
 class ClusterConnection(endpoint: ServerEndpoint, tls: TlsConfig, credentials: CredentialSource)
@@ -319,7 +319,7 @@ class Informer<T>(source: InformerSource<T>, identity: ItemIdentity<T>, options:
 }
 fun KubeClient.informer(target: CollectionRef, options: InformerOptions = InformerOptions(), random: Random = Random.Default): Informer<KubeObject>
 fun KubeClient.tableInformer(target: CollectionRef, options: InformerOptions = InformerOptions(), random: Random = Random.Default): Informer<TableRow>
-data class InformerSnapshot<T>(items, state, resourceVersion, columns, hasSynced, isStale)
+class InformerSnapshot<T>(items, state, resourceVersion, columns, hasSynced, isStale)
 sealed interface InformerState { Loading; Synced; Reconnecting(attempt, cause); Forbidden; NotFound; Unauthenticated }
 class WatchOpenListener(onOpen: suspend () -> Unit) : CoroutineContext.Element // given to a watch flow with flowOn
 ```
@@ -380,7 +380,7 @@ enum class ChannelProtocol {
 }
 class ChannelCodec(protocol: ChannelProtocol) // encodeClose fails on V4
 
-data class ExecOptions(
+class ExecOptions(
     val command: List<String>,          // one `command` query parameter per word; never printed
     val container: String? = null,      // null: the pod's only container
     val stdin: Boolean = false,
@@ -390,9 +390,9 @@ data class ExecOptions(
     val terminalSize: TerminalSize? = null, // sent first, needs tty
     val protocols: List<ChannelProtocol> = ChannelProtocol.OFFERED,
 )
-data class TerminalSize(val columns: Int, val rows: Int) // 1..65535 each
+class TerminalSize(val columns: Int, val rows: Int) // 1..65535 each
 sealed interface ExecOutput { val data: ByteArray; class Stdout; class Stderr }
-data class ExecExit(val code: Int, val status: KubeStatus) { val isSuccess: Boolean }
+class ExecExit(val code: Int, val status: KubeStatus) { val isSuccess: Boolean }
 interface ExecSession {
     val protocol: ChannelProtocol
     val output: Flow<ExecOutput>        // stdout and stderr in arrival order; collected once
@@ -414,7 +414,7 @@ class ExecResult(val exit: ExecExit, val stdout: ByteArray, val stderr: ByteArra
 @KubeWriteApi suspend fun KubeWriter.execAndCollect(pod: ObjectRef, options: ExecOptions, input: ByteArray? = null, maxOutputBytes: Int = 1 MiB): ExecResult
 
 // port-forward, kube-kmp-stream
-data class PortForwardOptions(val port: Int, val maxBufferedBytes: Int = 4 MiB) // one port per connection
+class PortForwardOptions(val port: Int, val maxBufferedBytes: Int = 4 MiB) // one port per connection
 interface PortForwardConnection {
     val port: Int
     suspend fun read(): ByteArray?          // null once the pod's side closed; throws the failure
@@ -428,12 +428,12 @@ val KubeException.portForwardFailureReason: PortForwardFailureReason?
 // a member of KubeWriter, and the local listener of kube-kmp-client (commonMain types, jvmMain entry point)
 suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R
 enum class LoopbackAddress(val literal: String) { IPV4, IPV6 }   // 127.0.0.1, ::1; nothing else
-data class LocalPortForwardOptions(
+class LocalPortForwardOptions(
     val podPort: Int, val localPort: Int = 0, val address: LoopbackAddress = IPV4,
     val maxConnections: Int = 16, val inputEndGrace: Duration = 10.seconds, val maxBufferedBytes: Int = 4 MiB,
 )
 interface LocalPortForward { val pod; val podPort; val address; val localPort; val state: StateFlow<LocalPortForwardState> }
-data class LocalPortForwardState(val activeConnections: Int, val acceptedConnections: Long, val failedConnections: Long, val lastFailure: KubeException?)
+class LocalPortForwardState(val activeConnections: Int, val acceptedConnections: Long, val failedConnections: Long, val lastFailure: KubeException?)
 @KubeWriteApi suspend fun <R> KubeWriter.forwardLocalPort(pod: ObjectRef, options: LocalPortForwardOptions, block: suspend (LocalPortForward) -> R): R // JVM, Android; asks the check per connection
 class LocalBindException(val address: LoopbackAddress, val port: Int, detail: String)
 
@@ -1140,7 +1140,7 @@ two types above, not their supertype, when cancellation must pass).
 ```kotlin
 sealed interface Patch { Json(body); Merge(body); StrategicMerge(body); Apply(body, fieldManager, force = false) } // toString hides body
 fun Patch.Apply.Companion.of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Patch.Apply
-data class ApplyOptions(fieldManager: String, force: Boolean = false, dryRun: Boolean = false, fieldValidation: FieldValidation? = null)
+class ApplyOptions(fieldManager: String, force: Boolean = false, dryRun: Boolean = false, fieldValidation: FieldValidation? = null)
 @KubeWriteApi suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
 sealed interface DeleteResult { Deleted(status); Object(obj) { val stillExists: Boolean } }
 sealed interface DeleteCollectionResult { Objects(items, resourceVersion); Unlisted(status) }
