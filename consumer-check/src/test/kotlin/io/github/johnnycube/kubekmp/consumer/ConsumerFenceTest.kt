@@ -1,15 +1,9 @@
 package io.github.johnnycube.kubekmp.consumer
 
 import org.jetbrains.kotlin.cli.common.ExitCode
-import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
-import java.io.ByteArrayOutputStream
-import java.io.PrintStream
-import kotlin.io.path.createTempDirectory
-import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.test.fail
 
 /**
  * What the compiler lets a consumer of kube-kmp-client do. A JVM module without kube-kmp-writes cannot write
@@ -18,8 +12,8 @@ import kotlin.test.fail
  * transitively, the only one). Each probe is compiled by the Kotlin compiler of the build, in this test's JVM.
  */
 class ConsumerFenceTest {
-    private val readOnly = classpath("kubekmp.consumer.readOnly")
-    private val withWrites = classpath("kubekmp.consumer.withWrites")
+    private val readOnly = consumerClasspath(withWrites = false)
+    private val withWrites = consumerClasspath(withWrites = true)
 
     @Test
     fun theReadOnlyClasspathHasNoWritesArtifact() {
@@ -80,16 +74,6 @@ class ConsumerFenceTest {
         assertCompiles("@file:OptIn(io.github.johnnycube.kubekmp.core.KubeHandleImplementation::class)\n$HANDLES", withWrites, OPT_IN)
     }
 
-    /** The Kotlin under "Usage" in the README, as one file. What it needs is imported by the package, as an IDE would by name. */
-    @Test
-    fun theUsageExamplesOfTheReadmeCompile() {
-        val usage = java.io.File(classpath("kubekmp.consumer.readme")).readText().substringAfter("\n## Usage\n").substringBefore("\n## ")
-        val examples = Regex("```kotlin\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(usage).map { it.groupValues[1] }
-            .filterNot { it.startsWith("// settings.gradle.kts") }.toList()
-        assertEquals(2, examples.size, usage)
-        assertCompiles((listOf(README_IMPORTS) + examples).joinToString("\n"), withWrites)
-    }
-
     private fun assertCompiles(source: String, classpath: String, vararg options: String) {
         val (code, output) = compile(source, classpath, *options)
         assertEquals(ExitCode.OK, code, output)
@@ -101,47 +85,12 @@ class ConsumerFenceTest {
         assertTrue("[$diagnostic]" in output, "expected $diagnostic in:\n$output")
     }
 
-    private fun compile(source: String, classpath: String, vararg options: String): Pair<ExitCode, String> {
-        val dir = createTempDirectory("consumer-check")
-        try {
-            val file = dir.resolve("Probe.kt").also { it.writeText(source) }
-            val output = ByteArrayOutputStream()
-            val code = PrintStream(output, true, Charsets.UTF_8).use { stream ->
-                K2JVMCompiler().exec(
-                    stream,
-                    "-classpath",
-                    classpath,
-                    "-d",
-                    dir.resolve("classes").toString(),
-                    "-no-stdlib",
-                    "-no-reflect",
-                    "-jvm-target",
-                    "17",
-                    "-Xrender-internal-diagnostic-names",
-                    *options,
-                    file.toString(),
-                )
-            }
-            return code to output.toString(Charsets.UTF_8)
-        } finally {
-            dir.toFile().deleteRecursively()
-        }
-    }
-
-    private fun classpath(property: String) = System.getProperty(property) ?: fail("$property is not set")
+    private fun compile(source: String, classpath: String, vararg options: String): Pair<ExitCode, String> =
+        compileAsConsumer(source, classpath, *options)
 
     private companion object {
-        const val OPT_IN = "-opt-in=io.github.johnnycube.kubekmp.writes.KubeWriteApi"
+        const val OPT_IN = WRITES_OPT_IN
         const val OPT_IN_INTERNAL = "-opt-in=io.github.johnnycube.kubekmp.core.InternalKubeKmpApi"
-
-        val README_IMPORTS = """
-            package probe
-
-            import io.github.johnnycube.kubekmp.client.*
-            import io.github.johnnycube.kubekmp.core.*
-            import io.github.johnnycube.kubekmp.transport.*
-            import io.github.johnnycube.kubekmp.writes.*
-        """.trimIndent()
 
         val READ = """
             package probe

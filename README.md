@@ -16,24 +16,33 @@ val pod = KubeObject.parse(json)
 pod.condition("Ready")?.status                     // works for any kind, including CRDs
 ```
 
-Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`). Web follows.
+## Getting started
 
-## Usage
+```kotlin
+// build.gradle.kts
+dependencies {
+    implementation("io.github.johnnycube:kube-kmp-client:1.0.0")
+    implementation("io.github.johnnycube:kube-kmp-writes:1.0.0") // only in the module that writes
+}
+```
 
-Nothing is published to a Maven repository yet. Use the sources as an included build, next to your project:
+From 1.0.0 on the artifacts go to Maven Central, some time after the tag, and Gradle reads them with `mavenCentral()` in its
+repositories. A Maven build names the JVM artifacts, `kube-kmp-client-jvm` and so on, see rule 9 of "What 1.x will keep". Each
+file there is signed with the GnuPG key `86E2D3362C4E133B43CD617B22F84D113BE538BB`; `SECURITY.md` says how to check it.
+
+As long as a version is not on Maven Central, the lines above need an included build: a checkout of the tag beside your
+project, and one line in its `settings.gradle.kts`. Your own Gradle, on your JDK, then compiles the library too. That was
+tried only with Gradle 9.9.4 and JDK 27 on Linux x86-64, in a project with Kotlin 2.5.0; other versions and systems may
+work or not.
 
 ```kotlin
 // settings.gradle.kts
 includeBuild("../kube-kmp")
-
-// build.gradle.kts
-dependencies {
-    implementation("io.github.johnnycube:kube-kmp-client")
-    implementation("io.github.johnnycube:kube-kmp-writes") // only in the module that writes
-}
 ```
 
-Make the engines once per process and a client per cluster, and close both:
+A project needs Kotlin 2.3.0 or newer and Java 17, an Android app a `minSdk` of 30 and what "Android" below says. Every call
+is a suspend function, so the examples stand in a coroutine. Make the engines once per process and a client per cluster, and
+close both:
 
 ```kotlin
 val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
@@ -69,41 +78,23 @@ suspend fun deletePod(client: KubeClient, name: String) {
 [docs/integration/transport-and-client.md](docs/integration/transport-and-client.md) goes on with watches, the informer, logs, exec and
 port-forward, [docs/integration/auth-and-config.md](docs/integration/auth-and-config.md) with kubeconfig files and OIDC logins.
 
+Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`): compiled in the build, not published in 1.0
+([decision 0005](docs/decisions/0005-jvm-artifacts-only.md)).
+
 ## Status
 
-Version 0.5.0 (tagged `v0.5.0`, notes in `docs/releases/v0.5.0.md`), made for the pock8s app as its first consumer;
-what comes after it is in `docs/releases/unreleased.md`. 0.5.0 is a security release: a write, an exec and a
-port-forward are sent once; one that meets a 401 or a 429 fails instead of being resent, and only an attempt whose
-connect failed is tried again, so an app that relied on the automatic retry must ask the user again (the notes have
-a migration table, `FakeKubeClient` included). Reads still renew the credentials and retry. 0.3.0 takes the writes out
-of `KubeClient`: a write goes through `client.writer(check)`, in the artifact kube-kmp-writes behind the opt-in
-`KubeWriteApi`, and the check is asked right before each attempt leaves (`docs/releases/v0.3.0.md`, with a migration
-table). 0.1.1 added pod log streaming; 0.1.3 keeps a login waiting when a callback with another login's state reaches the loopback receiver; 0.1.4 adds server-side apply with
-field managers, dry run on every write, and conflicts and validation errors as data, lets the app run a step of its
-own before the code of a login is exchanged (`beforeExchange`), and changes what a delete answers:
-`deleteCollection` answers with a `DeleteCollectionResult`, and `delete` with the object instead of `Pending`. 0.2.0
-makes `logs` always ask the server for timestamps and fail with `LOG_NOT_RETRIEVABLE` where the kubelet's "unable to
-retrieve container logs" used to arrive as a line, for example the previous log of a crash-looping container;
-`limitBytes` counts the timestamps. It adds the app link redirect of the OIDC login (`AppLinkRedirects`) beside the
-loopback receiver, ends a login only on a callback that carries its state, and adds exec over WebSocket
-(`KubeClient.exec`). 0.3.0 adds port-forward over WebSocket (`KubeWriter.portForward`, and `forwardLocalPort` for a
-local port on loopback, JVM and Android), and stops the OkHttp engines from sending a write a second time when its
-connection breaks. In 0.3.0 the informer backs off on
-repeated failures even when its lists succeed (a server that answered every watch with 410 got relists in a loop),
-watches again after a 429 instead of relisting, jitters the retry of a forbidden collection, shows a resumed watch as
-synced a second after the server accepted it (`WatchOpenListener`), and treats a quiet watch on a server without
-bookmarks that lasted as healthy; a watch whose headers do not arrive within the read timeout fails. An acceptance
-test holds its store equal to the server's through forced disconnects. The API is not stable yet: it may change in
-any 0.x release, and `api/` in each module records it. Any 0.x release may add entries to an enum such as
-`LogUnavailableReason`, so a `when` over one keeps an `else` branch. Not published to a Maven repository; consume it
-as an included build.
+Version 0.5.0 (tag `v0.5.0`). The notes of every release are in [docs/releases/](docs/releases/), with a migration table where
+a release breaks a caller; what comes next is in `docs/releases/unreleased.md`. The next release is 1.0.0, the first with a
+promise for its API, see "What 1.x will keep"; its notes are drafted in `docs/releases/v1.0.0.md`. Until 1.0.0 the API may
+change in any release, and `api/` in each module records it. Nothing is on Maven Central yet: use a tag as an included build,
+as "Getting started" shows.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
-`KtorKubeClient` with discovery, informers, pod log streaming, exec over WebSocket (terminal, resize, exit code),
-port-forward over WebSocket with a loopback listener, and all write paths (create, update, the patch types,
-server-side apply, delete with its options, each with dry run), the exec and attach channel codec, OIDC session logic
-and the OIDC HTTP client and login flow, kubeconfig parsing and mapping, safe YAML, platform crypto, and a fake
-client for consumers' tests.
+`KtorKubeClient` with discovery, informers, pod log streaming, a GET through the proxy of a Service, exec over WebSocket
+(terminal, resize, exit code), port-forward over WebSocket with a loopback listener, and all write paths (create, update, the
+patch types, server-side apply, delete with its options, each with dry run), the exec and attach channel codec, OIDC session
+logic and the OIDC HTTP client and login flow, kubeconfig parsing and mapping, safe YAML, platform crypto, and a fake client for
+consumers' tests.
 
 What is tested, and where:
 
@@ -117,14 +108,14 @@ What is tested, and where:
   every snapshot against the server's history.
 - Live tests: `LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest`, `LiveInformerTest` (the
   informer while a proxy resets its connections) and `LiveWriteContractTest`, the write contract of the fake client
-  run against a real API server, need a real cluster (a throwaway k3d cluster, via `KUBEKMP_IT_KUBECONFIG`) and
+  run against a real API server, need a real cluster (a throwaway k3d or kind cluster, via `KUBEKMP_IT_KUBECONFIG`) and
   `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). They are skipped unless their variables are set, so
   the build skips them. The workflow `compatibility.yml` runs the first six against a kind cluster of each of the
   four newest Kubernetes minors, weekly and on changes to `main`.
 
 Not there yet: attach, a local port-forward listener on iOS, cloud provider logins, typed models.
 
-What 1.0 needs is in [docs/ROADMAP.md](docs/ROADMAP.md). Which Kubernetes versions each release was tested against,
+What may come next is in [docs/ROADMAP.md](docs/ROADMAP.md). Which Kubernetes versions each release was tested against,
 and where to see the latest run of the test matrix, is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## What 1.x will keep
@@ -166,10 +157,22 @@ as the names and the order of parameters, and a mark in one of those forms are h
 A consumer compiles with Kotlin 2.3.0 or newer, and resolves the standard library 2.4.10, which kotlinx.serialization and
 snakeyaml-engine-kmp ask for.
 
+## Android
+
+Android uses the JVM artifacts. They need API level 30 (Android 11); `checkAndroidApi` holds the code of every module to what
+that level has, though not that of its dependencies. On Android the client uses the OkHttp engine of
+`KubeEngines.platformDefault()`.
+
+kube-kmp has no R8 rules of its own, and its jars carry none. The pock8s app, built on kube-kmp, shrinks with R8 and needs no
+rule for the library or its dependencies; no test in this repository builds a shrunk app. An app that shrinks should still try
+every feature it uses with the shrunk build.
+
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test the library, how to send a change and which rules it follows.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows on one page how it is put together.
+
+kube-kmp was developed with the help of AI: Anthropic's Claude Fable and Claude Opus.
 
 ## Security
 
@@ -178,3 +181,11 @@ Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 ## License
 
 Copyright 2026 Johannes Küber. Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+kube-kmp is provided as is, without warranty. It is developed with the best intentions and with security in mind, but no
+guarantees are given.
+
+## Trademarks
+
+Kubernetes® is a registered trademark of The Linux Foundation in the United States and/or other countries. It is used here
+only to say what the library works with.

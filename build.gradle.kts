@@ -461,7 +461,7 @@ abstract class CheckNoDataClasses : DefaultTask() {
         if (found.isNotEmpty()) {
             throw GradleException(
                 "Public data classes, or functions that look like theirs, are in the API. Write a plain class with equals, " +
-                    "hashCode and toString instead (CONTRIBUTING.md, \"Rules\"):\n" + found.joinToString("\n"),
+                    "hashCode and toString instead (CONTRIBUTING.md, \"The public API\"):\n" + found.joinToString("\n"),
             )
         }
         val checked = "${dumps.files.size} dumps and ${sources.files.size} sources"
