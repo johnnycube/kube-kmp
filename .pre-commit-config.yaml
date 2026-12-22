@@ -30,6 +30,12 @@ repos:
         entry: mise exec -- config/gitleaks-planted.sh
         files: ^(\.gitleaks\.toml|config/gitleaks-planted\.sh)$
         pass_filenames: false
+      - id: contributing-sections
+        name: each section of CONTRIBUTING.md that a file names is there
+        language: system
+        entry: config/contributing-sections.sh
+        pass_filenames: false
+        always_run: true
       - id: ktlint
         name: ktlint formats the changed Kotlin
         language: system

@@ -126,7 +126,8 @@ Nothing is published yet: kube-kmp goes to Maven Central with 1.0 (`docs/ROADMAP
 is not written yet. What it will upload can be made and checked today. The Gradle plugin `com.vanniktech.maven.publish` makes
 the publications ([decision 0009](docs/decisions/0009-maven-central-by-plugin.md)). Its setup is in `build.gradle.kts` and
 `publication/publication.gradle.kts`, and only a build with `-Pkubekmp.publication` has it; an ordinary build has no task
-that publishes and does not even resolve the plugin, so an app that includes kube-kmp needs no sums for it.
+that publishes and does not even resolve the plugin, so an app that includes kube-kmp needs no sums for it. The property, and
+`kubekmp.next` below, takes no value or `true`; `false` is the same as leaving it out, and any other value fails the build.
 
 Every module is published under the group `io.github.johnnycube`, all at one version, as two artifacts: `kube-kmp-client`,
 Gradle metadata that leads to the JVM artifact and the name a Gradle build uses, and `kube-kmp-client-jvm`, the JVM artifact,

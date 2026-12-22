@@ -39,13 +39,18 @@ val ownGroup = "io.github.johnnycube"
 
 if (!providers.gradleProperty("signingInMemoryKey").isPresent) {
     throw GradleException(
-        "A publication is signed: set the Gradle property signingInMemoryKey, see \"The upload to Maven Central\" in CONTRIBUTING.md",
+        "A publication is signed: set the Gradle property signingInMemoryKey, see \"The publication\" in CONTRIBUTING.md",
     )
 }
 
 val released = version.toString()
 val next = Regex("""(\d+)\.(\d+)\..*""").matchEntire(released)!!.destructured.let { (major, minor) -> "$major.${minor.toInt() + 1}.0" }
-val asNext = providers.gradleProperty("kubekmp.next").isPresent
+// -Pkubekmp.next and -Pkubekmp.next=true set it, =false or no property leave it out, as -Pkubekmp.publication in build.gradle.kts.
+val asNext = when (val value = providers.gradleProperty("kubekmp.next").orNull) {
+    null, "false" -> false
+    "", "true" -> true
+    else -> throw GradleException("kubekmp.next is \"$value\": give it no value, true or false")
+}
 if (asNext) allprojects { version = next }
 val rehearsal = layout.buildDirectory.dir(if (asNext) "publication/next" else "publication/repository")
 

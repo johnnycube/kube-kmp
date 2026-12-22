@@ -1,7 +1,7 @@
 // A project outside the build that takes kube-kmp from the rehearsal of the publication, as a user takes it from Maven Central.
 // The task rehearsalConsumer of publication/publication.gradle.kts copies it to build/publication/consumer, with OlderKotlinUse.kt,
 // the version catalog, the sums of the dependencies and the versions beside it; then `./gradlew -p build/publication/consumer
-// check` runs there. See "The upload to Maven Central" in CONTRIBUTING.md.
+// check` runs there. See "The publication" in CONTRIBUTING.md.
 pluginManagement {
     val kotlin = Regex("""(?m)^kotlin = "(.+)"$""").find(file("gradle/libs.versions.toml").readText())!!.groupValues[1]
     repositories { mavenCentral() }

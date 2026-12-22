@@ -78,11 +78,13 @@ The public classes are no data classes any more, so that 1.x can add properties 
   `LICENSE` and `NOTICE` in every jar and a CycloneDX SBOM beside each JVM artifact. `checkPublication` checks what it made,
   and `publication/consumer`, a build of its own, compiles and runs against it. CI makes it on every commit, signed with a key
   made for the run, and uploads nothing. An ordinary build is unchanged; the iOS targets are now added by the root build.
+  `-Pkubekmp.publication` and `-Pkubekmp.next` take no value or `true`; `=false` leaves them out, and any other value fails.
 - `NOTICE` names the repository, and in the jars the tag of the version.
 - `.gitleaks.toml` replaces `.gitleaksignore`: what gitleaks finds in the history and is no secret is now allowed by file
   and content, not by commit, so it holds when the history is rewritten. Each entry is the whole text that gitleaks matches,
   so a key next to it is still found; `config/gitleaks-planted.sh` plants one in each of these files to check that. The
   goldens of the kubeconfig import show the label of a PEM block, such as `PEM EC PRIVATE KEY`, and no longer its first line.
+- A hook checks that each section of `CONTRIBUTING.md` that a file names is there.
 - `.github/allowed_signers` names the key that signs the release tags, for the release workflow to come.
 - `mise.toml` names the JDK and the tools of a developer and of CI. `.pre-commit-config.yaml` has the checks of a commit.
 

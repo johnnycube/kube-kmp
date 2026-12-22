@@ -16,7 +16,13 @@ buildscript {
         constraints { classpath(libs.freemarker) }
         // The Gradle plugin that makes the publication (docs/decisions/0009-maven-central-by-plugin.md), for a publication
         // alone: an app that includes this build checks the plugins of the build against its own sums, and has none for it.
-        if (providers.gradleProperty("kubekmp.publication").isPresent) classpath(libs.maven.publish.plugin)
+        // As publication below, which the build script cannot see from here.
+        val publication = when (val value = providers.gradleProperty("kubekmp.publication").orNull) {
+            null, "false" -> false
+            "", "true" -> true
+            else -> throw GradleException("kubekmp.publication is \"$value\": give it no value, true or false")
+        }
+        if (publication) classpath(libs.maven.publish.plugin)
     }
 }
 
@@ -36,7 +42,12 @@ apply(from = "gradle/shipped-dependencies.gradle.kts")
 
 // Set for a publication alone: it has the JVM artifacts only (docs/decisions/0005-jvm-artifacts-only.md), see
 // publication/publication.gradle.kts. Only then is the plugin that publishes on the classpath, see buildscript above.
-val publication = providers.gradleProperty("kubekmp.publication").isPresent
+// -Pkubekmp.publication and -Pkubekmp.publication=true set it, =false or no property leave it out.
+val publication = when (val value = providers.gradleProperty("kubekmp.publication").orNull) {
+    null, "false" -> false
+    "", "true" -> true
+    else -> throw GradleException("kubekmp.publication is \"$value\": give it no value, true or false")
+}
 if (publication) apply(from = "publication/publication.gradle.kts")
 
 // Modules that use plumbing marked with InternalKubeKmpApi. Consumers outside this build must opt in
