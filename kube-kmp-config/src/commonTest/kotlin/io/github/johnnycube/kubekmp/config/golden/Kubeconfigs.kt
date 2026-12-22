@@ -2,7 +2,7 @@ package io.github.johnnycube.kubekmp.config.golden
 
 /**
  * Kubeconfigs as the tools of each distribution and cloud write them (layout, key order, indentation and field set
- * as of December 2026), with fake certificates, keys and tokens. The M1-8 golden inputs.
+ * as of December 2026), with fake certificates, keys and tokens. The golden inputs.
  */
 internal object Kubeconfigs {
     /** `/etc/rancher/k3s/k3s.yaml` on a k3s server. */

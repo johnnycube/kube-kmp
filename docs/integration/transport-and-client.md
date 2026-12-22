@@ -597,8 +597,8 @@ accepted connection over its own `portForward`:
 - `LocalBindException` when the address or port cannot be bound (in use, or no `::1` on the device).
 
 Security: any process on the device can connect to a loopback port, on Android every other app too, and reach the
-pod with the user's credentials while the forward runs. The app has to keep forwards visible (the foreground
-service with its notification of M5-4) and stoppable.
+pod with the user's credentials while the forward runs. The app has to keep forwards visible (for example a foreground
+service with a notification) and stoppable.
 
 iOS: the forwarding is common code (the `@InternalKubeKmpApi` `KubeWriter.forwardLocalPort(listener, ...)` over the
 ports `LoopbackListener` and `LocalSocket`); only the JVM implements the listener. An iOS listener on POSIX sockets,
@@ -718,7 +718,7 @@ val client = KubeClients.create(connection, engines)
 the default `TlsConfig()` and `NoCredentialSource`. `KubeClients.create` routes it to `KubeEngines.plainHttp` (CIO
 on the JVM and Android) and throws `IllegalArgumentException` for any other credential source or when no plain
 pool exists. On Android this works under the strict network security config (cleartext forbidden), because CIO
-does not consult it while OkHttp keeps refusing cleartext for everything else (pock8s decision 0003). iOS has no
+does not consult it while OkHttp keeps refusing cleartext for everything else. iOS has no
 plain http engine: App Transport Security decides.
 
 ```kotlin
@@ -844,7 +844,7 @@ connection per request and never sends one again after it was written; only the 
   of a local throwaway cluster, and is skipped otherwise:
 
   ```
-  KUBEKMP_IT_KUBECONFIG=/path/to/kubeconfig.yaml ./gradlew :kube-kmp-client:jvmTest --tests '*LiveConformanceTest*'
+  KUBEKMP_IT_KUBECONFIG=/path/to/throwaway-kubeconfig ./gradlew :kube-kmp-client:jvmTest --tests '*LiveConformanceTest*'
   ```
 
   It uses the file's current context, refuses the default kubeconfig and any server not on loopback, and cleans
@@ -1397,7 +1397,7 @@ drops. In turn nothing warns the user that a field belongs to a controller that 
 Sending only the fields the user changed as the apply configuration avoids rule 3, and keeps rule 1: such an apply
 cannot remove a field either.
 
-**One way to split it**, the one pock8s's editor uses (its design M4-1), offered as an example and not built into
+**One way to split it**, the one pock8s's editor uses, offered as an example and not built into
 the library:
 
 - Edit an existing object with `update`, sending the edited object with the `metadata.resourceVersion` and the

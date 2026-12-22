@@ -83,7 +83,7 @@ private const val API_SERVER_401 = "Unauthorized"
 private const val WEBHOOK_401 = """admission webhook \"deny.example.com\" denied the request: not today"""
 
 /**
- * The writer of [KtorKubeClient] and its `SendCheck` (M4-5): when the check is asked, what it sees, and that a refusal
+ * The writer of [KtorKubeClient] and its `SendCheck`: when the check is asked, what it sees, and that a refusal
  * sends nothing. Against a scripted MockEngine; the upgrades of exec and port-forward are in the JVM tests.
  */
 class KtorWriteCheckTest {

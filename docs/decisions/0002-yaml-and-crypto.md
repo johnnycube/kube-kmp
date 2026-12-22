@@ -1,11 +1,11 @@
-# 0002: YAML library and crypto library (spike M0-5)
+# 0002: YAML library and crypto library
 
 Date: 5 December 2026. Status: accepted, implemented in `kube-kmp-yaml` and `kube-kmp-crypto` (and
 `Kubeconfig.fromYaml` in `kube-kmp-config`). Deviations from the proposal below are listed under "Implementation".
 Inputs: `docs/decisions/0001-review-decisions.md`, `docs/reviews/2026-12-05-security-review.md` (findings 12, 13,
-17), the app's spec (kubeconfig import by paste and QR, descriptors, YAML viewer M3-7, descriptor errors
-with line and reason M6-1, PKCE, CA pinning, backup crypto).
-Prototype code: `spike-yaml/`, `spike-yaml-kaml/`, `spike-crypto/` on branch `spike/m0-5-yaml-crypto`. All of it is
+17), and what the first consumer, the pock8s app, needs (kubeconfig import by paste and QR, descriptors, a YAML viewer,
+descriptor errors with line and reason, PKCE, CA pinning, backup crypto).
+Prototype code: `spike-yaml/`, `spike-yaml-kaml/`, `spike-crypto/` on a branch of its own, never merged. All of it is
 spike code: no explicit API, no KDoc polish, to be rewritten into the modules proposed below, not moved.
 
 ## Decision
@@ -116,7 +116,7 @@ Emit, `JsonElement` of the List document to YAML text:
 | kotlinx.serialization JSON | 0.9 | 0.5 | 0.1 MB | baseline |
 
 Reading: YAML costs about ten times JSON. A 5,000-line object parses in roughly 6 to 13 ms on a JVM desktop and
-emits in 2 to 4 ms, so the YAML viewer's budget (M3-7, 5,000 lines without dropped frames) is dominated by text
+emits in 2 to 4 ms, so the budget of a YAML viewer (5,000 lines without dropped frames) is dominated by text
 layout, not by the emitter. Android ART and Kotlin/Native were not measured (no device, no Mac); expect a constant
 factor of 2 to 5. Parsing belongs on `Dispatchers.Default` regardless. Cold first calls cost 13 to 90 ms (class
 loading); kaml's cold call was 80 to 345 ms.
@@ -180,7 +180,7 @@ local tags). `ScalarSchema.Core` exists for content that is not Kubernetes YAML;
 Multi-document streams: kube-yaml returns every document (empty documents become `null`); anchors never cross
 documents; a kubeconfig paste with two documents is reported, not merged (the import flow decides).
 Line and column: 1-based, from the parser's marks, on every syntax, limit and duplicate-key error. For errors found
-later by a validator on the JSON tree (descriptor schema, M6-1), `parseAllWithPositions` returns a source map from
+later by a validator on the JSON tree (a descriptor schema), `parseAllWithPositions` returns a source map from
 RFC 6901 JSON pointer to line and column for about 10 % more allocation (tested in `KubeYamlPositionsTest`).
 
 ## Emitter
@@ -281,8 +281,8 @@ public class YamlEncodeOptions(val sortKeys: Boolean = false)
 
 `kube-kmp-config` adds `Kubeconfig.fromYaml(text: String): Kubeconfig` and `Kubeconfig.fromYamlAll(text): List<Kubeconfig>`
 on top of `KubeYaml.decode` with `YamlLimits.Kubeconfig`; `fromJson` stays the core. The app uses `decodeAll` for
-pasted manifests (M4), `decodeAllWithPositions` with `YamlLimits.Descriptor` for descriptors (M6-1), and `encode`
-for the YAML viewer (M3-7). A later addition for the viewer: an outline (line ranges per JSON pointer) for folding,
+pasted manifests, `decodeAllWithPositions` with `YamlLimits.Descriptor` for descriptors, and `encode`
+for the YAML viewer. A later addition for the viewer: an outline (line ranges per JSON pointer) for folding,
 which the emitter can produce in the same pass. Whether `YamlDecodeException` becomes a case of the planned sealed
 `KubeException.Decode` is left to that module's design; it must keep the "no cause, no input" rule either way.
 
@@ -386,4 +386,4 @@ Implemented on 5 December 2026 as proposed, with these differences:
 - Confirm `maxDepth` 256 against the deepest real CRD schemas in the descriptor packs (Flux, Argo CD,
   CloudNativePG, cert-manager, Cilium) and align it with the transport's JSON depth limit.
 - Viewer outline (folding ranges) from the emitter; Secret masking on the tree in the app.
-- The spike modules were never merged; branch `spike/m0-5-yaml-crypto` can be deleted.
+- The spike modules were never merged.

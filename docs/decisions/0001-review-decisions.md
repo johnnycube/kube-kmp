@@ -1,8 +1,8 @@
 # 0001: Decisions after the architecture and security reviews
 
 Date: 5 December 2026. Status: accepted.
-Inputs: `docs/reviews/2026-12-05-*.md`. The full product record, including app-side decisions, is
-`docs/decisions/0001-review-decisions.md` in the pock8s repository.
+Inputs: `docs/reviews/2026-12-05-*.md`. The decisions that concern the app that first used the library are not
+recorded here.
 
 ## Modules
 

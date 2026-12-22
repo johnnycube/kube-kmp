@@ -6,7 +6,7 @@ internal class Golden(val name: String, val kubeconfig: String, val expected: St
 }
 
 /**
- * The expected output per distribution (M1-8). Review a change here as carefully as a change to the import itself:
+ * The expected output per distribution. Review a change here as carefully as a change to the import itself:
  * every line is a decision the review screen shows to the user.
  */
 internal object Goldens {

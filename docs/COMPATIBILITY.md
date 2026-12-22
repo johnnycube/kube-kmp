@@ -250,7 +250,7 @@ starts from. Choices the step made, and why:
   definition it has just created. After that the suite passed against all four node images of the table, with the
   steps of the workflow run by hand; those runs are not recorded as "tested".
 - **Fixtures:** the two workloads the log tests read are in `compatibility/samples.yaml` (a subset of the
-  manifest in the pock8s workspace); `compatibility/samples.sh` applies them and waits until `web` is ready and
+  sample manifest of the pock8s app's test cluster); `compatibility/samples.sh` applies them and waits until `web` is ready and
   `batch-worker` is unschedulable. The previous log tests create their own pods instead of the crash-looping
   `payments/api` of that manifest. A missing workload still skips the test locally; in the
   matrix a skipped test fails the job instead.
@@ -273,8 +273,8 @@ starts from. Choices the step made, and why:
   1.34 and 1.37 and k3s 1.37 in 8 to 20 seconds. Watched on k3s 1.37 every 2 seconds, the failure lasted about as
   long as the back-off, at most about 85 seconds: about 13, 28, 46, 85 and 81 seconds after crashes with back-offs
   of 10 to 160 seconds.
-- **The gate before a tag:** kube-kmp has no release workflow. Its tags are made by hand, in step 2 of
-  the app's release guide. Until the library has a release workflow that calls `compatibility.yml`, the gate
+- **The gate before a tag:** kube-kmp has no release workflow that calls this one. Its tags are made by hand, as
+  `CONTRIBUTING.md`, "The tag", says. Until the library has a release workflow that calls `compatibility.yml`, the gate
   is a line in those steps: a green run of the workflow for the commit that gets the tag. Nothing enforces it
   until then.
 

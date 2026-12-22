@@ -49,7 +49,7 @@ private const val ROOT_CA_CONFIG_MAP = "kube-root-ca.crt"
 
 /**
  * The informer against a real API server while its connections are killed: the live half of the acceptance test
- * of M1-5, whose simulated half is `InformerConsistencyTest`. Runs only when `KUBEKMP_IT_KUBECONFIG` names a
+ * of the informer, whose simulated half is `InformerConsistencyTest`. Runs only when `KUBEKMP_IT_KUBECONFIG` names a
  * kubeconfig file, with the safety rules of [LiveCluster]: loopback servers only, never the default kubeconfig.
  *
  * The informer reaches the server through [KillingProxy], a TCP proxy in the test that resets every connection

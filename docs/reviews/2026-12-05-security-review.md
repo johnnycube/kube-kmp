@@ -1,6 +1,6 @@
 # kube-kmp security review
 
-Independent security review of the first scaffold, 5 December 2026. Read-only review of all five
+Independent security review of the first version of the library, 5 December 2026. Read-only review of all five
 modules, CI, wrapper and the spec sections on authentication and security. Decisions taken on each
 finding are recorded in `docs/decisions/`.
 

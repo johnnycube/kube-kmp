@@ -185,7 +185,7 @@ Rules:
 
 ## OIDC over HTTP (kube-kmp-auth-ktor)
 
-Backlog M2-4 (login with PKCE, loopback and app link redirect) and M2-5 (refresh over HTTP).
+The login with PKCE and a loopback or app link redirect, and the refresh over HTTP.
 
 ### Why a separate module
 

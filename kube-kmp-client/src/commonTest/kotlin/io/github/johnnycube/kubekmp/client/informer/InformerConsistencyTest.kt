@@ -30,7 +30,7 @@ import kotlin.time.Duration.Companion.minutes
 private val configMaps = ResourceRef(GroupVersionResource("", "v1", "configmaps"), namespaced = true)
 
 /**
- * The acceptance test of the informer (M1-5): the store stays consistent through forced disconnects.
+ * The acceptance test of the informer: the store stays consistent through forced disconnects.
  *
  * Each scenario runs `KtorKubeClient` and an informer against a [SimulatedApiServer] of its own, on virtual time,
  * with a seeded random mix of writes and faults: connections lost before an answer, in a stream and in the middle

@@ -10,7 +10,7 @@ import io.ktor.client.engine.cio.endpoint
  *
  * Why a second engine: on Android, OkHttp enforces the app's network security config, which forbids cleartext
  * for every host and cannot make a run-time exception for one user-approved cluster. The CIO engine does not
- * consult that policy (pock8s decision 0003). Keeping OkHttp strict for everything else means a bug that sends
+ * consult that policy. Keeping OkHttp strict for everything else means a bug that sends
  * an https cluster or an identity provider over http still fails closed.
  *
  * Guarantees:

@@ -1,13 +1,13 @@
 # kube-kmp architecture review
 
-Independent architecture review of the first scaffold, 5 December 2026.
+Independent architecture review of the first version of the library, with five modules, 5 December 2026.
 Read-only review of every `commonMain` source of the five modules, the tests, build files, CI,
-`CONTRIBUTING.md`, the spec sections on the library, authentication and security, and the backlog.
+the contributor guide of the time, and the parts of the first consumer's specification and plan that concern the library.
 Decisions taken on each finding are recorded in `docs/decisions/`.
 
-Verdict: the pure parts are sound, but `KubeClient` is not yet a basis for M1-2. It has no way to plug
+Verdict: the pure parts are sound, but `KubeClient` is not yet a basis for the REST verbs. It has no way to plug
 in credentials or TLS, no error model beyond API status, and no answer for live Table lists. Findings
-1, 2, 5, 6 and 7 must be settled before M1-2, M1-3 or M1-5 starts.
+1, 2, 5, 6 and 7 must be settled before work starts on the REST verbs, discovery or the informer.
 
 ## Findings
 

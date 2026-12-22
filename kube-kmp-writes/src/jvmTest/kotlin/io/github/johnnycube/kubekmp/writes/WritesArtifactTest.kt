@@ -32,7 +32,7 @@ import kotlin.test.fail
  * iOS targets, where generics are not erased). Two more read the compiled JVM classes themselves. Every rule is shown
  * to fire on a planted fixture (the `...SeesPlanted...` tests), so a rule that silently stops matching is seen too.
  *
- * A change that breaks one of these is a change of the design (M4-5, section 5.1), not of this test.
+ * A change that breaks one of these is a change of the design of the writes (`docs/ARCHITECTURE.md`), not of this test.
  */
 class WritesArtifactTest {
     private val apiDir = File(property("kubekmp.writes.apiDir"))

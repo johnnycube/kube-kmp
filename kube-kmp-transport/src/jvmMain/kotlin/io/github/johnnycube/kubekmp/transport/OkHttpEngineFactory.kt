@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
  * 2. [TlsTrust.CustomCa] builds a key store from the PEM bundle and a trust manager over it for this engine.
  *    Nothing global (`SSLContext.setDefault`, `HttpsURLConnection` defaults) is touched.
  * 3. [TlsTrust.SystemRoots] is the platform default trust manager. On Android it follows the app's network
- *    security config, which must trust system CAs only (pock8s decision 0003).
+ *    security config, which should trust system CAs only: user-added CAs would otherwise be trusted too.
  * 4. [TlsConfig.serverName] is sent as SNI and OkHttp's own hostname verifier checks the certificate against it.
  * 5. IP hosts are checked against IP SANs by OkHttp's hostname verifier.
  * 6. [TlsTrust.Pinned]: the trust manager checks the pin after normal verification, inside every handshake of

@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** M1-8: realistic kubeconfigs of every supported distribution, from YAML to the import report. */
+/** Realistic kubeconfigs of every supported distribution, from YAML to the import report. */
 class KubeconfigGoldenTest {
     private fun report(golden: Golden): ImportReport = ImportReport.of(Kubeconfig.fromYaml(golden.kubeconfig))
 
