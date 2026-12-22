@@ -9,6 +9,8 @@ import io.github.johnnycube.kubekmp.client.Patch
 import io.github.johnnycube.kubekmp.client.Preconditions
 import io.github.johnnycube.kubekmp.client.RawGet
 import io.github.johnnycube.kubekmp.client.RawResponse
+import io.github.johnnycube.kubekmp.client.ServiceProxyFailure
+import io.github.johnnycube.kubekmp.client.ServiceProxyGet
 import io.github.johnnycube.kubekmp.client.WatchOpenListener
 import io.github.johnnycube.kubekmp.client.informer.InformerMachine
 import io.github.johnnycube.kubekmp.client.informer.InformerOptions
@@ -17,6 +19,7 @@ import io.github.johnnycube.kubekmp.client.informer.InformerState
 import io.github.johnnycube.kubekmp.client.informer.informer
 import io.github.johnnycube.kubekmp.client.informer.tableInformer
 import io.github.johnnycube.kubekmp.client.listAll
+import io.github.johnnycube.kubekmp.client.serviceProxyFailure
 import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
@@ -25,6 +28,7 @@ import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.ResourceRef
+import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.TableColumn
 import io.github.johnnycube.kubekmp.core.TableRow
 import io.github.johnnycube.kubekmp.core.TableWatchEvent
@@ -216,6 +220,46 @@ class FakeKubeClientTest {
         assertTrue(assertFailsWith<KubeException.Api> { client.getRaw(RawGet.of(listOf("openapi", "v3"))) }.isNotFound)
         client.close()
         assertFalse(assertFailsWith<KubeClientClosedException> { client.serverVersion() }.maybeSent)
+    }
+
+    @Test
+    fun serviceProxyAnswersAreScriptedPerPath() = runTest {
+        val client = FakeKubeClient()
+        val query = ServiceProxyGet.of("monitoring", "prometheus", "/api/v1/query", listOf("query" to "up"), port = "web")
+        val other = ServiceProxyGet.of("monitoring", "grafana", "/api/health")
+        assertEquals(
+            ServiceProxyFailure.SERVICE_NOT_FOUND,
+            assertFailsWith<KubeException.Api> { client.serviceProxyGet(query) }.serviceProxyFailure,
+        )
+        client.setServiceProxy(query, RawResponse(200, "application/json", """{"status":"success"}""".encodeToByteArray()))
+        // Any query of the path gets the answer; the call is recorded with the query as the client sends it.
+        val again = ServiceProxyGet.of("monitoring", "prometheus", "/api/v1/query", listOf("query" to "sum(up)"), port = "web")
+        assertEquals("""{"status":"success"}""", client.serviceProxyGet(again).text())
+        assertEquals(
+            "/api/v1/namespaces/monitoring/services/prometheus%3Aweb/proxy/api/v1/query?query=sum%28up%29",
+            client.calls.last().path,
+        )
+        assertEquals(Verb.SERVICE_PROXY_GET, client.calls.last().verb)
+        // Another path of a scripted Service is the workload's 404; another Service is the API server's.
+        val unknownPath = assertFailsWith<KubeException.Api> {
+            client.serviceProxyGet(ServiceProxyGet.of("monitoring", "prometheus", "/x", port = "web"))
+        }
+        assertTrue(unknownPath.isNotFound)
+        assertNull(unknownPath.serviceProxyFailure)
+        val otherService = assertFailsWith<KubeException.Api> { client.serviceProxyGet(other) }
+        assertEquals(ServiceProxyFailure.SERVICE_NOT_FOUND, otherService.serviceProxyFailure)
+        // The request's body limit holds, and failures are scripted as for every verb.
+        val small = ServiceProxyGet.of("monitoring", "prometheus", "/api/v1/query", port = "web", maxBodyBytes = 5)
+        val tooLarge = assertFailsWith<KubeException.Transport> { client.serviceProxyGet(small) }
+        assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.BODY, 5), tooLarge.failure)
+        client.failNext(
+            Verb.SERVICE_PROXY_GET,
+            KubeException.Api(
+                KubeStatus(code = 503, reason = "ServiceUnavailable", message = "no endpoints available for service \"prometheus\""),
+            ),
+        )
+        val noEndpoints = assertFailsWith<KubeException.Api> { client.serviceProxyGet(query) }
+        assertEquals(ServiceProxyFailure.NO_ENDPOINTS, noEndpoints.serviceProxyFailure)
     }
 
     @Test

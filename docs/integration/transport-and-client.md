@@ -58,6 +58,7 @@ interface KubeClient : AutoCloseable {
     fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine> // one container of a core v1 pod
     suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject // the one POST: a self-subject review
     suspend fun getRaw(request: RawGet): RawResponse // never a path with exec, attach, portforward or proxy
+    suspend fun serviceProxyGet(request: ServiceProxyGet): RawResponse // GET through a Service's proxy, see below
     override fun close()
 }
 enum class ReviewResource { SELF_SUBJECT_ACCESS_REVIEWS, SELF_SUBJECT_RULES_REVIEWS, SELF_SUBJECT_REVIEWS }
@@ -1066,13 +1067,16 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   no `runBlocking`, no new thread, scope or coroutine start outside the files that have one today, a reviewed list of
   every line that can send a write or an upgrade or reach the engine). `ReadEntriesTest` calls every
   READ entry, keyed by name and parameters, against a local server and allows only GETs without `Upgrade` that reach
-  no exec, attach, port-forward or proxy, and the three review POSTs.
+  no exec, attach, port-forward or proxy, and the three review POSTs; the two `serviceProxyGet` entries also a GET
+  through a Service's proxy.
 - The same interceptor is a fence at run time, and it fails closed. A request leaves an OkHttp engine of
   `OkHttpEngineFactory` only
   - with a gate of the writer that says yes;
   - with the mark of `KtorKubeClient`, which its own HttpClient puts on every request, as a read: a GET without
     `Upgrade` or a method override that reaches no `exec`, `attach`, `portforward` or `proxy` (an encoded slash counts
     as a slash), or a POST without query to exactly one of the three self-subject review paths;
+  - with the mark of `serviceProxyGet`, as a GET without `Upgrade` or a method override whose decoded path is
+    `api/v1/namespaces/<ns>/services/<service>/proxy` after the base path, with no `.` or `..` segment after it;
   - with the mark of the OIDC client, as a GET or POST without `Upgrade` and without a bearer token, on an engine
     without a client certificate.
 
@@ -1414,6 +1418,57 @@ a real cluster, as far as this goes:
 
 Each of them takes `dryRun = true` in its options for a preview. Suspend and resume of a CronJob, or of a Flux or
 Argo CD object, are merge patches of the same shape as pause.
+
+Reading a workload through the proxy of a Service ([decision 0007](../decisions/0007-service-proxy-read.md)):
+
+```kotlin
+class ServiceProxyGet private constructor(...) { // namespace, service, port, scheme, servicePath, query, accept, maxBodyBytes, timeout, path
+    companion object {
+        const val DEFAULT_MAX_BODY_BYTES: Long = 4L * 1024 * 1024
+        fun of(
+            namespace: String,
+            service: String,
+            path: String = "/",                                // as the workload sees it, starting with /
+            query: List<Pair<String, String>> = emptyList(),   // encoded by the library
+            port: String? = null,                              // a port name or number of the Service
+            scheme: String? = null,                            // "http" or "https"
+            accept: String = "*/*",
+            maxBodyBytes: Long = DEFAULT_MAX_BODY_BYTES,       // at most the client's body limit
+            timeout: Duration? = null,                         // at most MAX_TIMEOUT (5 min); else the client's
+        ): ServiceProxyGet
+    }
+}
+enum class ServiceProxyFailure { SERVICE_NOT_FOUND, PORT_NOT_FOUND, NO_ENDPOINTS, UNREACHABLE }
+val KubeException.Api.serviceProxyFailure: ServiceProxyFailure?
+
+val answer = client.serviceProxyGet(
+    ServiceProxyGet.of("monitoring", "prometheus", "/api/v1/query", listOf("query" to "up"), port = "web"),
+)
+```
+
+- `GET /api/v1/namespaces/<ns>/services/[scheme:]<service>[:port]/proxy/<path>`, nothing else: no other verb, no pod or
+  node proxy, no headers but `Accept`. The API server authenticates the call, takes the credentials off and forwards the
+  GET to one ready endpoint of the Service.
+- RBAC: `get` on `services/proxy` in the namespace. The `view` role has none. The permission reaches every path of
+  every Service of the namespace, from where the API server sits in the network.
+- The path is split at `/`; no segment may be empty, `.` or `..`, or contain `%`, `\` or a control character; each is
+  encoded, so `?`, `#` and `;` stay in their segment. A trailing `/` is kept; `/` alone becomes `.../proxy/`.
+- The answer is the workload's, untrusted: a 2xx `RawResponse`, or `KubeException.Api` with the workload's code. A body
+  above `maxBodyBytes` fails with `ResponseTooLarge`. A redirect is refused. Only an attempt the engine proves never
+  left (a failed connect) is tried again. A 401 is final and never renews the credentials, even one that reads as the
+  API server's refusal: the workload can send that too. The next ordinary call renews them.
+- With a scheme and no port the target is `scheme:name:` (the API server reads `scheme:name` as Service `scheme`, port
+  `name`).
+- `serviceProxyFailure` reads the API server's failures: `SERVICE_NOT_FOUND` (404; only when a port number is given,
+  since only then does the API server read the Service), `PORT_NOT_FOUND` (503, a port number the Service lacks),
+  `NO_ENDPOINTS` (503: no ready endpoint, a port name no endpoint has, no port given for a Service whose ports have
+  names, or a missing Service without port number), `UNREACHABLE` (the endpoint refused or did not answer). Measured
+  on k3s 1.37. The workload can send the same text: show it as the likely cause, and read the Service to tell a missing
+  one from one without endpoints.
+- Name the port. Without one the API server asks for the Service's unnamed port, which only a Service with one
+  unnamed port has.
+- `RawGet` and `get` keep refusing `proxy`; on the OkHttp engines only a request of this call carries the mark that
+  lets a Service proxy GET leave.
 
 ## Using FakeKubeClient in consumer tests
 

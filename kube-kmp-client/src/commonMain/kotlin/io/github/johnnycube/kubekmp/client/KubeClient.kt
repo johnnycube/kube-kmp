@@ -85,7 +85,8 @@ public class ServerVersion(
  *
  * It reads only: a path with a segment `exec`, `attach`, `portforward` or `proxy` is refused with
  * [IllegalArgumentException], wherever the segment is. Those reach into a pod or node, where a GET can change
- * things; exec and port-forward are on the writer. An object of one of these names is read with [KubeClient.get].
+ * things; exec and port-forward are on the writer, a GET through a Service's proxy is [KubeClient.serviceProxyGet]. An
+ * object of one of these names is read with [KubeClient.get].
  */
 public class RawGet private constructor(
     /** Absolute, validated and encoded path. */
@@ -221,7 +222,8 @@ public enum class ReviewResource(
  * - Limits: bodies larger than the body limit fail with `ResponseTooLarge`; JSON depth and element limits are
  *   applied before objects are built.
  * - Lists use [KubeLimits.DEFAULT_PAGE_LIMIT] per page unless the options say otherwise.
- * - Reads only: every call is a `GET`, except [review], a `POST` the server stores nothing of. The writes (create,
+ * - Reads only: every call is a `GET`, except [review], a `POST` the server stores nothing of. Only
+ *   [serviceProxyGet] reaches past the API server, to a workload behind a Service, and only with a GET. The writes (create,
  *   update, patch, delete, exec, port-forward) are on the client's writer, [writer], which needs kube-kmp-writes and
  *   asks the caller's `SendCheck` before each attempt; it goes through this client, its credentials and its TLS
  *   settings, and these guarantees hold for it unchanged.
@@ -345,6 +347,24 @@ public interface KubeClient : AutoCloseable {
 
     /** A raw GET. Errors are thrown like for every other call. */
     public suspend fun getRaw(request: RawGet): RawResponse
+
+    /**
+     * A GET through the API server's proxy of a Service ([ServiceProxyGet]): the one read of this client that reaches
+     * a workload, for example the HTTP API of a Prometheus. Needs `get` on `services/proxy`. The API server
+     * authenticates the call, removes the credentials and forwards the GET to one ready endpoint of the Service.
+     *
+     * The answer is the workload's, untrusted, and bounded by [ServiceProxyGet.maxBodyBytes]: a larger body fails with
+     * `ResponseTooLarge` (`KubeException.Transport`). [RawResponse.status] is a 2xx. Every other answer fails with
+     * [KubeException.Api], the workload's own error codes included; [serviceProxyFailure] tells the API server's
+     * (Service or port not found, no ready endpoint, endpoint unreachable). A redirect is refused, as everywhere. A
+     * 401 is final and never renews the credentials, also when it reads as the API server's refusal of them: the
+     * workload can send that same answer through the proxy. The next call that is no proxy read renews them if needed.
+     *
+     * Retries: only an attempt that the engine proves never left (its connect failed) is tried again; an answer, a
+     * timeout or a lost connection is the result, since the workload may have worked on the request. Timeouts: [ServiceProxyGet.timeout]
+     * for the whole request and for silence on it, or the client's request and read timeouts.
+     */
+    public suspend fun serviceProxyGet(request: ServiceProxyGet): RawResponse
 
     /** Releases connections and caches of this client. */
     override fun close()

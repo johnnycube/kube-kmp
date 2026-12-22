@@ -22,6 +22,7 @@ import io.github.johnnycube.kubekmp.client.RawResponse
 import io.github.johnnycube.kubekmp.client.RequestSpec
 import io.github.johnnycube.kubekmp.client.ReviewResource
 import io.github.johnnycube.kubekmp.client.ServerVersion
+import io.github.johnnycube.kubekmp.client.ServiceProxyGet
 import io.github.johnnycube.kubekmp.client.TableOptions
 import io.github.johnnycube.kubekmp.client.UpdateOptions
 import io.github.johnnycube.kubekmp.client.WatchOpenListener
@@ -43,6 +44,7 @@ import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ObjectKey
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.Scope
+import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.StatusCause
 import io.github.johnnycube.kubekmp.core.StatusCauseReasons
 import io.github.johnnycube.kubekmp.core.StatusDetails
@@ -136,6 +138,9 @@ public enum class Verb {
 
     /** [KubeWriter.portForward]. */
     PORT_FORWARD,
+
+    /** [KubeClient.serviceProxyGet]. */
+    SERVICE_PROXY_GET,
 }
 
 /**
@@ -475,6 +480,11 @@ public object FakeWriteErrors {
  *   tried again as the client does (three attempts in all, without waiting), asking a write's check again with the
  *   failures in `OutgoingWrite.earlierFailures`.
  * - [review] answers what [setReview] scripts, else 404 as a server without that API.
+ * - [serviceProxyGet] answers what [setServiceProxy] scripts for the request's path, whatever its query; a body
+ *   larger than the request's `maxBodyBytes` fails with `ResponseTooLarge` as on the client. A path without script
+ *   is a 404: the API server's `services "<name>" not found` when nothing is scripted for that Service, else the
+ *   workload's own, without `Status`. The API server's other answers (no endpoints, unreachable) are scripted with
+ *   [failNext].
  * - [failNext] scripts failures per verb, consumed in order; [calls] records every call.
  * - [warnings] makes every answer of a verb carry `Warning` headers, as an admission webhook or a policy with the
  *   `Warn` action does: a `collectWarnings` around the call gets them, once per answer, a [throttleNext] 429 included,
@@ -550,6 +560,7 @@ public class FakeKubeClient(
         hashSetOf(PODS, GroupVersionResource("", "v1", "services"), GroupVersionResource("", "v1", "serviceaccounts"))
     private val tables = HashMap<CollectionRef, KubeTable>()
     private val raw = HashMap<String, RawResponse>()
+    private val proxied = HashMap<String, RawResponse>()
     private val failures = HashMap<Verb, ArrayDeque<Throwable>>()
     private val throttles = HashMap<Verb, Int>()
     private val unreachables = HashMap<Verb, Int>()
@@ -657,6 +668,11 @@ public class FakeKubeClient(
     /** The answer of [getRaw] for the request path (without query). */
     public fun setRaw(path: String, response: RawResponse) {
         raw[path] = response
+    }
+
+    /** The answer of [serviceProxyGet] for the path of [request], whatever query a call sends. */
+    public fun setServiceProxy(request: ServiceProxyGet, response: RawResponse) {
+        proxied[request.path] = response
     }
 
     /**
@@ -1189,6 +1205,36 @@ public class FakeKubeClient(
         call(Verb.GET_RAW, KubeRequests.raw(request).pathAndQuery, request, currentCoroutineContext()) {
             raw[request.path] ?: throw apiError(404, "NotFound", "not found")
         }
+
+    override suspend fun serviceProxyGet(request: ServiceProxyGet): RawResponse =
+        call(Verb.SERVICE_PROXY_GET, KubeRequests.serviceProxy(request).pathAndQuery, request, currentCoroutineContext()) {
+            val answer = proxied[request.path] ?: throw serviceProxyNotFound(request)
+            if (answer.body.size > request.maxBodyBytes) {
+                throw KubeException.Transport(
+                    TransportFailure.ResponseTooLarge(SizeLimit.BODY, request.maxBodyBytes),
+                    "The response exceeds ${request.maxBodyBytes} bytes",
+                )
+            }
+            answer
+        }
+
+    /** The API server's 404 for a Service nothing is scripted for, else the workload's. */
+    private fun serviceProxyNotFound(request: ServiceProxyGet): KubeException.Api {
+        val root = ServiceProxyGet.of(request.namespace, request.service, port = request.port, scheme = request.scheme).path
+        return if (proxied.keys.none { it.startsWith(root) }) {
+            KubeException.Api(
+                KubeStatus(
+                    code = 404,
+                    status = "Failure",
+                    reason = StatusReasons.NOT_FOUND,
+                    message = "services \"${request.service}\" not found",
+                    details = StatusDetails(name = request.service, kind = "services"),
+                ),
+            )
+        } else {
+            KubeException.Api(KubeStatus(code = 404, status = "Failure", reason = StatusReasons.NOT_FOUND))
+        }
+    }
 
     override fun close() {
         closed = true

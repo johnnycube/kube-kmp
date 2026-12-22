@@ -8,6 +8,23 @@
 The public classes are no data classes any more, so that 1.x can add properties without a break
 ([decision 0004](../decisions/0004-api-that-can-grow.md)). The libraries are compiled for Kotlin 2.3 and Java 17.
 
+## New
+
+- **`KubeClient.serviceProxyGet(ServiceProxyGet)`: a GET through the API server's proxy of a Service**, for example to read
+  a Prometheus in the cluster ([decision 0007](../decisions/0007-service-proxy-read.md)). GET only, to a Service only; the
+  namespace, Service, port (name or number) and scheme are validated, the path is validated and encoded segment by segment
+  (no `..`, no empty segment, no `%`), the query is encoded by the library. The answer is a `RawResponse`, bounded by
+  `maxBodyBytes` (4 MiB by default, at most the client's body limit), with its own `timeout` if set (at most 5 minutes).
+  Only an attempt whose connect failed is tried again; an error answer, a timeout or a lost connection is final; a
+  redirect is refused; a 401 is final and never renews the credentials. `KubeException.Api.serviceProxyFailure` tells the API server's failures apart: `SERVICE_NOT_FOUND`,
+  `PORT_NOT_FOUND`, `NO_ENDPOINTS`, `UNREACHABLE`. Needs `get` on `services/proxy`. `RawGet` and `get` still refuse every
+  `proxy` segment. `FakeKubeClient` answers it with `setServiceProxy`; `Verb.SERVICE_PROXY_GET` is new.
+- **Breaking for a class that implements `KubeClient` itself**: it has to implement the new abstract member
+  `serviceProxyGet`. **Breaking for an exhaustive `when` over `Verb`** of kube-kmp-testing: `SERVICE_PROXY_GET` is a new
+  entry.
+- The run-time fence of the OkHttp engines lets a request with the new Service proxy mark leave only as a GET through a
+  Service's proxy (`SendGates.serviceProxyMark`, `@InternalKubeKmpApi`).
+
 ## Migration
 
 | 0.5.0 | Now |

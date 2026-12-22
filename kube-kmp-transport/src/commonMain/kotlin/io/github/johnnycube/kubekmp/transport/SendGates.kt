@@ -18,15 +18,18 @@ import kotlin.concurrent.atomics.update
  * - with the mark of a Kubernetes client ([apiMark]), as a read: a GET without `Upgrade` or a method override that
  *   reaches no `exec`, `attach`, `portforward` or `proxy` (judged on the decoded path), or a POST without query whose
  *   encoded path is exactly the marked base path and one of the three self-subject review paths;
+ * - with the mark of a Service proxy read ([serviceProxyMark]), as a GET without `Upgrade` or a method override whose
+ *   decoded path is the marked base path, then `api/v1/namespaces/<ns>/services/<service>/proxy`, then segments of
+ *   which none is `.` or `..`: the one read that reaches a workload, and only through a Service;
  * - with the mark of the OIDC client ([oidcMark]), as a GET or a form POST (`application/x-www-form-urlencoded`)
  *   without `Upgrade`, a bearer token in any `Authorization` value, a cookie or a method override, on an engine
  *   without a client certificate.
  * Anything else fails before it leaves, unmarked requests included, so a request built around the client's own
  * HttpClient (another HttpClient on its engine, a pipeline step that drops the mark, OkHttp called directly) cannot
- * write. Both marks carry a random value of this process that only [apiMark] and [oidcMark] hand out, so a mark is
- * not forged by writing its header. Code that may call this object can still mark a request or open a gate:
- * the fence holds against what code outside the reviewed lines of the client does, not against those lines, and the
- * client's source rules keep the OIDC mark out of the client.
+ * write. Each mark carries a random value of this process that only [apiMark], [serviceProxyMark] and [oidcMark]
+ * hand out, so a mark is not forged by writing its header. Code that may call this object can still mark a request or
+ * open a gate: the fence holds against what code outside the reviewed lines of the client does, not against those
+ * lines, and the client's source rules keep the OIDC mark out of the client.
  *
  * The OkHttp engines of [OkHttpEngineFactory] are covered (on the JVM and Android), as the factory returns them: code
  * that changes such an engine's Ktor configuration afterwards (`preconfigured`, `config { }`) can build its clients
@@ -45,10 +48,17 @@ public object SendGates {
     public const val MARK_HEADER: String = "X-Kube-Kmp-Mark"
 
     private val apiToken = newGateToken()
+    private val proxyToken = newGateToken()
     private val oidcToken = newGateToken()
 
     /** The mark of a Kubernetes client of a server whose paths start with [basePath] (empty, or starting with `/`). */
     public fun apiMark(basePath: String): String = "api $apiToken base=$basePath"
+
+    /**
+     * The mark of a GET through the Service proxy, of a Kubernetes client of a server whose paths start with [basePath]
+     * (`KubeClient.serviceProxyGet`, and nothing else).
+     */
+    public fun serviceProxyMark(basePath: String): String = "proxy $proxyToken base=$basePath"
 
     /** The mark of the OIDC client. Never used by a Kubernetes client. */
     public fun oidcMark(): String = "oidc $oidcToken"
@@ -102,6 +112,10 @@ public object SendGates {
                     else -> false
                 }
             }
+            parts.size == 3 && parts[0] == "proxy" && parts[1] == proxyToken && parts[2].startsWith("base=") -> {
+                val base = parts[2].removePrefix("base=").split('/').filter { it.isNotEmpty() }
+                method == "GET" && !overridden && readsThroughAServiceProxy(segments, base)
+            }
             parts.size == 2 && parts[0] == "oidc" && parts[1] == oidcToken ->
                 !withClientCertificate && !overridden && headers("Cookie").isEmpty() &&
                     headers("Authorization").none { BEARER.containsMatchIn(it) } &&
@@ -132,6 +146,37 @@ public object SendGates {
         val inVersion = rest.drop(version)
         return listOf(0, 2, 4).any { inVersion.getOrNull(it) in NOT_READ }
     }
+
+    /**
+     * True for `api/v1/namespaces/<ns>/services/[scheme:]<service>[:port]/proxy` after the base path and anything after
+     * it, with a DNS-1123 label as namespace, a DNS-1035 label as Service name, and no `.` or `..` segment anywhere: the
+     * API server hands what follows `proxy` to an endpoint of the Service.
+     */
+    private fun readsThroughAServiceProxy(segments: List<String>, base: List<String>): Boolean {
+        if (segments.size < base.size + SERVICE_PROXY_SEGMENTS || segments.subList(0, base.size) != base) return false
+        if (segments.any { it == "." || it == ".." }) return false
+        val rest = segments.drop(base.size)
+        val prefix = rest[0] == "api" && rest[1] == "v1" && rest[2] == "namespaces" && rest[4] == "services" && rest[6] == "proxy"
+        return prefix && isLabel(rest[3], DNS_1123_LABEL) && isLabel(serviceName(rest[5]) ?: return false, DNS_1035_LABEL)
+    }
+
+    /** The name in `[scheme:]name[:port]`, split as the API server does: two parts are name and port, three scheme too. */
+    private fun serviceName(target: String): String? {
+        val parts = target.split(':')
+        return when (parts.size) {
+            1, 2 -> parts[0]
+            3 -> parts[1]
+            else -> null
+        }
+    }
+
+    private fun isLabel(value: String, label: Regex): Boolean = value.length <= LABEL_MAX && label.matches(value)
+
+    /** The segments of `api/v1/namespaces/<ns>/services/<service>/proxy`. */
+    private const val SERVICE_PROXY_SEGMENTS = 7
+    private const val LABEL_MAX = 63
+    private val DNS_1123_LABEL = Regex("[a-z0-9]([-a-z0-9]*[a-z0-9])?")
+    private val DNS_1035_LABEL = Regex("[a-z]([-a-z0-9]*[a-z0-9])?")
 
     private val open = AtomicReference(emptyMap<String, () -> Boolean>())
 

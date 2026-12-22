@@ -89,6 +89,7 @@ public final class io/github/johnnycube/kubekmp/testing/FakeKubeClient : io/gith
 	public final fun put (Lio/github/johnnycube/kubekmp/core/GroupVersionResource;[Lio/github/johnnycube/kubekmp/core/KubeObject;)V
 	public fun review (Lio/github/johnnycube/kubekmp/client/ReviewResource;Lio/github/johnnycube/kubekmp/core/KubeObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun serverVersion (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun serviceProxyGet (Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setDeleteAnswersWithObject (Lio/github/johnnycube/kubekmp/core/GroupVersionResource;Z)V
 	public final fun setDiscoveryIndex (Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;)V
 	public final fun setExecProtocol (Lio/github/johnnycube/kubekmp/stream/ChannelProtocol;)V
@@ -97,6 +98,7 @@ public final class io/github/johnnycube/kubekmp/testing/FakeKubeClient : io/gith
 	public final fun setRaw (Ljava/lang/String;Lio/github/johnnycube/kubekmp/client/RawResponse;)V
 	public final fun setReview (Lio/github/johnnycube/kubekmp/client/ReviewResource;Lkotlin/jvm/functions/Function1;)V
 	public final fun setServer (Ljava/lang/String;)V
+	public final fun setServiceProxy (Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;Lio/github/johnnycube/kubekmp/client/RawResponse;)V
 	public final fun setTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeTable;)V
 	public final fun setTrust (Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;)V
 	public final fun setValidator (Lio/github/johnnycube/kubekmp/core/GroupVersionResource;Lkotlin/jvm/functions/Function1;)V
@@ -201,6 +203,7 @@ public final class io/github/johnnycube/kubekmp/testing/Verb : java/lang/Enum {
 	public static final field PORT_FORWARD Lio/github/johnnycube/kubekmp/testing/Verb;
 	public static final field REVIEW Lio/github/johnnycube/kubekmp/testing/Verb;
 	public static final field SERVER_VERSION Lio/github/johnnycube/kubekmp/testing/Verb;
+	public static final field SERVICE_PROXY_GET Lio/github/johnnycube/kubekmp/testing/Verb;
 	public static final field UPDATE Lio/github/johnnycube/kubekmp/testing/Verb;
 	public static final field WATCH Lio/github/johnnycube/kubekmp/testing/Verb;
 	public static final field WATCH_TABLE Lio/github/johnnycube/kubekmp/testing/Verb;

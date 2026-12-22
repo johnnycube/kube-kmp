@@ -169,7 +169,9 @@ auth-ktor depends on auth, transport and Ktor core (not on client: it takes `Kub
 - Writes are methods of `KubeWriter` in `kube-kmp-writes`, reached only through `client.writer(check)`. `KubeClient`
   is read-only: nothing else in the client's public API writes, InternalKubeKmpApi included (`api/public-api.txt`,
   `ClientWritesApiTest`, `ReadEntriesTest`). A read is a GET without `Upgrade` that reaches no exec, attach,
-  port-forward or proxy, or a POST of one of the three self-subject reviews; `RawGet` and `get` refuse the rest. In the
+  port-forward or proxy, or a POST of one of the three self-subject reviews; `RawGet` and `get` refuse the rest. The one
+  exception is `serviceProxyGet`, a GET through a Service's proxy with a mark of its own ([decision
+  0007](docs/decisions/0007-service-proxy-read.md)). In the
   client's main code only the writer's declarations carry or opt in to `KubeWriteApi` (the writer classes are marked,
   only `newWriter` opts in); no `Suppress`, no `runBlocking`, no GlobalScope, thread or new scope, `launch` and
   `async` only in the files that use them today, and a new line that can send a write or an upgrade, or reach the

@@ -27,6 +27,7 @@ import io.github.johnnycube.kubekmp.stream.PortForwardOptions
 import io.github.johnnycube.kubekmp.transport.HttpMethod
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlin.time.Duration
 
 /**
  * One HTTP request, fully described without an engine. The Ktor client executes it as is: method, the path
@@ -48,6 +49,15 @@ public class RequestSpec(
     public val body: String? = null,
     /** How the client reads the answer: whole, or as a watch or log stream with their own timeouts. */
     public val stream: StreamKind = StreamKind.NONE,
+    /**
+     * A GET through a Service proxy ([KubeClient.serviceProxyGet]): its answer is the workload's, so it carries its own
+     * mark, a 401 never renews the credentials, and it is tried again only when the engine proves nothing was sent.
+     */
+    public val serviceProxy: Boolean = false,
+    /** Largest body read, below the client's limit; null for the client's limit. */
+    public val maxBodyBytes: Long? = null,
+    /** Request and read timeout of this request; null for the client's. Only for [StreamKind.NONE]. */
+    public val timeout: Duration? = null,
 ) {
     /** Path plus encoded query, ready for `ServerEndpoint.url`. */
     public val pathAndQuery: String get() = ResourcePaths.withQuery(path, query)
@@ -88,6 +98,17 @@ public object KubeRequests {
         require(target.subresource !in NOT_READ_SUBRESOURCES) { "A read does not reach ${target.subresource}" }
         return RequestSpec(HttpMethod.GET, ResourcePaths.item(target), options.toQuery())
     }
+
+    /** GET through the proxy of a Service, as [request] describes it. */
+    public fun serviceProxy(request: ServiceProxyGet): RequestSpec = RequestSpec(
+        HttpMethod.GET,
+        request.path,
+        request.query,
+        accept = request.accept,
+        serviceProxy = true,
+        maxBodyBytes = request.maxBodyBytes,
+        timeout = request.timeout,
+    )
 
     /** GET of one page. */
     public fun list(target: CollectionRef, options: ListOptions): RequestSpec =

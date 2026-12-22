@@ -59,7 +59,8 @@ private const val CONT = "Lkotlin/coroutines/Continuation;"
 /**
  * Every entry that api/public-api.txt lists as READ is called here against a local TLS server, with a client of its
  * own over kube-kmp's OkHttp engine, and may send only reads: a GET without `Upgrade` that reaches no exec, attach,
- * port-forward or proxy, or a POST to one of the three self-subject review paths. Anything else fails, whatever
+ * port-forward or proxy, or a POST to one of the three self-subject review paths; the entries of `serviceProxyGet`
+ * also a GET through the proxy of a Service, and nothing else that names a proxy. Anything else fails, whatever
  * entry sends it and whatever method the API server adds later. ClientWritesApiTest ties public-api.txt to the dumps,
  * so a new public entry that may reach the network is called here, or this test fails.
  *
@@ -99,11 +100,16 @@ class ReadEntriesTest {
         server.close()
     }
 
-    private class Call(val sends: Boolean, val run: suspend (KtorKubeClient) -> Unit)
+    private class Call(val sends: Boolean, val run: suspend (KtorKubeClient) -> Unit, val throughServiceProxy: Boolean = false)
 
     private fun reads(run: suspend (KtorKubeClient) -> Unit) = Call(sends = true, run)
 
     private fun quiet(run: suspend (KtorKubeClient) -> Unit) = Call(sends = false, run)
+
+    /** A read that may also GET through the proxy of a Service. */
+    private fun readsThroughServiceProxy(run: suspend (KtorKubeClient) -> Unit) = Call(sends = true, run, throughServiceProxy = true)
+
+    private val prometheus = ServiceProxyGet.of("monitoring", "prometheus", "/api/v1/query", listOf("query" to "up"), port = "9090")
 
     /** Collects [this] until the server got a request, or for a while: a flow that reads must read when collected. */
     private suspend fun Flow<*>.drain() {
@@ -155,6 +161,8 @@ class ReadEntriesTest {
             for (resource in ReviewResource.entries) (c as KubeClient).review(resource, review)
         },
         "KubeClient.serverVersion ($CONT)" to reads { (it as KubeClient).serverVersion() },
+        "KubeClient.serviceProxyGet (${C}ServiceProxyGet;$CONT)" to
+            readsThroughServiceProxy { (it as KubeClient).serviceProxyGet(prometheus) },
         "KubeClient.watch (${CORE}CollectionRef;${C}WatchOptions;)" to reads { (it as KubeClient).watch(shop).drain() },
         "KubeClient.watchTable (${CORE}CollectionRef;${C}WatchOptions;${C}TableOptions;)" to
             reads { (it as KubeClient).watchTable(shop).drain() },
@@ -175,6 +183,7 @@ class ReadEntriesTest {
         "KtorKubeClient.review (${C}ReviewResource;${CORE}KubeObject;$CONT)" to
             reads { it.review(ReviewResource.SELF_SUBJECT_REVIEWS, review) },
         "KtorKubeClient.serverVersion ($CONT)" to reads { it.serverVersion() },
+        "KtorKubeClient.serviceProxyGet (${C}ServiceProxyGet;$CONT)" to readsThroughServiceProxy { it.serviceProxyGet(prometheus) },
         "KtorKubeClient.toString ()" to quiet { it.toString() },
         "KtorKubeClient.watch (${CORE}CollectionRef;${C}WatchOptions;)" to reads { it.watch(shop, WatchOptions()).drain() },
         "KtorKubeClient.watchTable (${CORE}CollectionRef;${C}WatchOptions;${C}TableOptions;)" to
@@ -240,7 +249,7 @@ class ReadEntriesTest {
     fun everyReadEntrySendsOnlyReads() = runBlocking {
         for ((entry, call) in calls) {
             val sent = record(call)
-            assertEquals(emptyList(), offending(sent), "$entry sent what is not a read")
+            assertEquals(emptyList(), offending(sent, call.throughServiceProxy), "$entry sent what is not a read")
             if (call.sends) {
                 assertTrue(sent.isNotEmpty(), "$entry reached the server")
             } else {
@@ -305,10 +314,13 @@ class ReadEntriesTest {
 
     private fun RecordedRequest.describe() = "$method $target"
 
-    /** The requests that are not reads. */
-    private fun offending(requests: List<RecordedRequest>) = requests.filterNot { request ->
+    /** The requests that are not reads; with [throughServiceProxy] a GET through the proxy of a Service is one. */
+    private fun offending(requests: List<RecordedRequest>, throughServiceProxy: Boolean = false) = requests.filterNot { request ->
         val path = request.target.substringBefore('?')
-        val reachesInto = path.split('/').any { it in NOT_READ }
+        val segments = path.split('/').filter { it.isNotEmpty() }
+        val serviceProxy = throughServiceProxy && segments.size >= 7 && segments.take(3) == listOf("api", "v1", "namespaces") &&
+            segments[4] == "services" && segments[6] == "proxy" && segments.drop(7).none { it in NOT_READ || it == ".." }
+        val reachesInto = !serviceProxy && segments.any { it in NOT_READ }
         when (request.method) {
             "GET" -> request.headers["Upgrade"] == null && !reachesInto
             "POST" -> path in REVIEW_PATHS && request.target == path

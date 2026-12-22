@@ -67,6 +67,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.contentLength
+import io.ktor.util.AttributeKey
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CoroutineScope
@@ -201,9 +202,13 @@ public class KtorKubeClient(
         // writer with a gate (SendGates). Installed on the client, so no request of it goes without.
         if (asksWhereItLeaves) {
             val mark = SendGates.apiMark(endpoint.basePath)
+            val proxyMark = SendGates.serviceProxyMark(endpoint.basePath)
             install(
                 createClientPlugin("KubeKmpApiMark") {
-                    onRequest { request, _ -> request.headers[SendGates.MARK_HEADER] = mark }
+                    onRequest { request, _ ->
+                        val proxied = request.attributes.contains(SERVICE_PROXY_READ)
+                        request.headers[SendGates.MARK_HEADER] = if (proxied) proxyMark else mark
+                    }
                 },
             )
         }
@@ -276,6 +281,11 @@ public class KtorKubeClient(
 
     override suspend fun getRaw(request: RawGet): RawResponse =
         exchange(KubeRequests.raw(request)) { RawResponse(it.status.value, it.headers[HttpHeaders.ContentType], bodyBytes(it)) }
+
+    override suspend fun serviceProxyGet(request: ServiceProxyGet): RawResponse {
+        val spec = KubeRequests.serviceProxy(request)
+        return exchange(spec) { RawResponse(it.status.value, it.headers[HttpHeaders.ContentType], bodyBytes(it, spec)) }
+    }
 
     override fun close() {
         closed = true
@@ -541,6 +551,11 @@ public class KtorKubeClient(
                     // Again only when the engine's failure proves the attempt never left: the connect failed.
                     write != null ->
                         if (progress.neverSent) transport.retry.decide(attempt, spec.method, e, random) else RetryDecision.GiveUp
+                    // Through a Service proxy, again only when the engine proves the attempt never left, as for a
+                    // write: an answer, also an error, is the workload's or about it, and after a timeout or a lost
+                    // connection the workload may have worked on it.
+                    spec.serviceProxy ->
+                        if (progress.neverSent) transport.retry.decide(attempt, spec.method, e, random) else RetryDecision.GiveUp
                     !spec.streaming -> transport.retry.decide(attempt, spec.method, e, random)
                     // A stream is retried only when its connection broke before any answer, as on a pooled connection
                     // the server had closed: nothing reached the collector yet. Once the answer started, never. A watch
@@ -592,14 +607,20 @@ public class KtorKubeClient(
                     val warnings = warnings(response)
                     val status = response.status.value
                     when {
-                        status == UNAUTHORIZED ->
-                            AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(status, errorBody(response), null, warnings))
+                        status == UNAUTHORIZED -> {
+                            val error = KubeException.Api.fromResponse(status, errorBody(response, spec), null, warnings)
+                            // Through a Service proxy a 401 is final: the workload's says nothing of the credentials,
+                            // which the API server took off, and it can copy the API server's own refusal. The next
+                            // call that is no proxy read renews them if they were the cause.
+                            if (spec.serviceProxy) throw error
+                            AttemptOutcome.Unauthorized(error)
+                        }
                         status == NOT_MODIFIED && allowNotModified -> AttemptOutcome.Done(handle(response))
                         status in REDIRECTS -> throw KubeException.Transport(TransportFailure.RedirectRefused, "The server sent a redirect")
                         status !in SUCCESS -> {
                             throw KubeException.Api.fromResponse(
                                 status,
-                                errorBody(response),
+                                errorBody(response, spec),
                                 response.headers[HttpHeaders.RetryAfter],
                                 warnings,
                             )
@@ -782,13 +803,14 @@ public class KtorKubeClient(
         for ((name, value) in extra) header(name, value)
         // The exact bytes a write's check saw (OutgoingWrite.body), sent as they are.
         if (body != null) setBody(ByteArrayContent(body, ContentType.parse(spec.contentType ?: KubeMediaTypes.JSON)))
+        if (spec.serviceProxy) attributes.put(SERVICE_PROXY_READ, Unit)
         val timeouts = transport.timeouts
         timeout {
             connectTimeoutMillis = timeouts.connect.inWholeMilliseconds
             when (spec.stream) {
                 StreamKind.NONE -> {
-                    socketTimeoutMillis = timeouts.read.inWholeMilliseconds
-                    requestTimeoutMillis = timeouts.request.inWholeMilliseconds
+                    socketTimeoutMillis = (spec.timeout ?: timeouts.read).inWholeMilliseconds
+                    requestTimeoutMillis = (spec.timeout ?: timeouts.request).inWholeMilliseconds
                 }
                 // A log without follow may take long as a whole, but it must not stall.
                 StreamKind.LOG -> {
@@ -883,14 +905,17 @@ public class KtorKubeClient(
         }
     }
 
-    private suspend fun bodyBytes(response: HttpResponse): ByteArray =
-        BoundedBody.read(response.bodyAsChannel(), limits.maxBodyBytes, response.contentLength())
+    private suspend fun bodyBytes(response: HttpResponse, spec: RequestSpec? = null): ByteArray =
+        BoundedBody.read(response.bodyAsChannel(), bodyLimit(spec), response.contentLength())
+
+    /** The body limit of [spec]: its own, at most the client's. */
+    private fun bodyLimit(spec: RequestSpec?): Long = minOf(spec?.maxBodyBytes ?: limits.maxBodyBytes, limits.maxBodyBytes)
 
     private suspend fun bodyText(response: HttpResponse): String = bodyBytes(response).decodeToString()
 
     /** The error body for the `Status` it may hold; dropped, never fatal, when it is larger than the body limit. */
-    private suspend fun errorBody(response: HttpResponse): String? =
-        BoundedBody.readOrNull(response.bodyAsChannel(), limits.maxBodyBytes, response.contentLength())?.decodeToString()
+    private suspend fun errorBody(response: HttpResponse, spec: RequestSpec? = null): String? =
+        BoundedBody.readOrNull(response.bodyAsChannel(), bodyLimit(spec), response.contentLength())?.decodeToString()
 
     /**
      * For a write or an upgrade, whose caller reads `Unreachable` and a `Timeout` of the connect as "nothing was sent":
@@ -1015,6 +1040,9 @@ public class KtorKubeClient(
         const val NOT_MODIFIED = 304
         const val STREAM_CHUNK = 16 * 1024
         val REDIRECTS = 300..399
+
+        /** On a request through a Service proxy: the mark plugin puts the proxy's mark on it. */
+        val SERVICE_PROXY_READ = AttributeKey<Unit>("KubeKmpServiceProxyRead")
         val SUCCESS = 200..299
     }
 }

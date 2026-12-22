@@ -210,6 +210,7 @@ public final class io/github/johnnycube/kubekmp/client/KtorKubeClient : io/githu
 	public fun logs (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/LogOptions;)Lkotlinx/coroutines/flow/Flow;
 	public fun review (Lio/github/johnnycube/kubekmp/client/ReviewResource;Lio/github/johnnycube/kubekmp/core/KubeObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun serverVersion (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun serviceProxyGet (Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 	public fun watch (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;)Lkotlinx/coroutines/flow/Flow;
 	public fun watchTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;Lio/github/johnnycube/kubekmp/client/TableOptions;)Lkotlinx/coroutines/flow/Flow;
@@ -229,6 +230,7 @@ public abstract interface class io/github/johnnycube/kubekmp/client/KubeClient :
 	public static synthetic fun logs$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/LogOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public abstract fun review (Lio/github/johnnycube/kubekmp/client/ReviewResource;Lio/github/johnnycube/kubekmp/core/KubeObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun serverVersion (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun serviceProxyGet (Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun watch (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;)Lkotlinx/coroutines/flow/Flow;
 	public static synthetic fun watch$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public abstract fun watchTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;Lio/github/johnnycube/kubekmp/client/TableOptions;)Lkotlinx/coroutines/flow/Flow;
@@ -312,6 +314,7 @@ public final class io/github/johnnycube/kubekmp/client/KubeRequests {
 	public final fun raw (Lio/github/johnnycube/kubekmp/client/RawGet;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 	public final fun review (Lio/github/johnnycube/kubekmp/client/ReviewResource;Lio/github/johnnycube/kubekmp/core/KubeObject;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 	public final fun serverVersion ()Lio/github/johnnycube/kubekmp/client/RequestSpec;
+	public final fun serviceProxy (Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 	public final fun update (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 	public static synthetic fun update$default (Lio/github/johnnycube/kubekmp/client/KubeRequests;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 	public final fun watch (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
@@ -496,17 +499,20 @@ public final class io/github/johnnycube/kubekmp/client/RawResponse {
 }
 
 public final class io/github/johnnycube/kubekmp/client/RequestSpec {
-	public fun <init> (Lio/github/johnnycube/kubekmp/transport/HttpMethod;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/client/StreamKind;)V
-	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/transport/HttpMethod;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/client/StreamKind;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/transport/HttpMethod;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/client/StreamKind;ZLjava/lang/Long;Lkotlin/time/Duration;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/transport/HttpMethod;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/client/StreamKind;ZLjava/lang/Long;Lkotlin/time/Duration;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAccept ()Ljava/lang/String;
 	public final fun getBody ()Ljava/lang/String;
 	public final fun getContentType ()Ljava/lang/String;
+	public final fun getMaxBodyBytes ()Ljava/lang/Long;
 	public final fun getMethod ()Lio/github/johnnycube/kubekmp/transport/HttpMethod;
 	public final fun getPath ()Ljava/lang/String;
 	public final fun getPathAndQuery ()Ljava/lang/String;
 	public final fun getQuery ()Ljava/util/List;
+	public final fun getServiceProxy ()Z
 	public final fun getStream ()Lio/github/johnnycube/kubekmp/client/StreamKind;
 	public final fun getStreaming ()Z
+	public final fun getTimeout-FghU774 ()Lkotlin/time/Duration;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -533,6 +539,43 @@ public final class io/github/johnnycube/kubekmp/client/ServerVersion {
 	public final fun getPlatform ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/ServiceProxyFailure : java/lang/Enum {
+	public static final field NO_ENDPOINTS Lio/github/johnnycube/kubekmp/client/ServiceProxyFailure;
+	public static final field PORT_NOT_FOUND Lio/github/johnnycube/kubekmp/client/ServiceProxyFailure;
+	public static final field SERVICE_NOT_FOUND Lio/github/johnnycube/kubekmp/client/ServiceProxyFailure;
+	public static final field UNREACHABLE Lio/github/johnnycube/kubekmp/client/ServiceProxyFailure;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/ServiceProxyFailure;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/client/ServiceProxyFailure;
+}
+
+public final class io/github/johnnycube/kubekmp/client/ServiceProxyGet {
+	public static final field Companion Lio/github/johnnycube/kubekmp/client/ServiceProxyGet$Companion;
+	public static final field DEFAULT_MAX_BODY_BYTES J
+	public final fun getAccept ()Ljava/lang/String;
+	public final fun getMaxBodyBytes ()J
+	public final fun getNamespace ()Ljava/lang/String;
+	public final fun getPath ()Ljava/lang/String;
+	public final fun getPort ()Ljava/lang/String;
+	public final fun getQuery ()Ljava/util/List;
+	public final fun getScheme ()Ljava/lang/String;
+	public final fun getService ()Ljava/lang/String;
+	public final fun getServicePath ()Ljava/lang/String;
+	public final fun getTimeout-FghU774 ()Lkotlin/time/Duration;
+	public static final fun of (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLkotlin/time/Duration;)Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/ServiceProxyGet$Companion {
+	public final fun getMAX_TIMEOUT-UwyO8pc ()J
+	public final fun of (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLkotlin/time/Duration;)Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;
+	public static synthetic fun of$default (Lio/github/johnnycube/kubekmp/client/ServiceProxyGet$Companion;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLkotlin/time/Duration;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;
+}
+
+public final class io/github/johnnycube/kubekmp/client/ServiceProxyKt {
+	public static final fun getServiceProxyFailure (Lio/github/johnnycube/kubekmp/core/KubeException$Api;)Lio/github/johnnycube/kubekmp/client/ServiceProxyFailure;
 }
 
 public final class io/github/johnnycube/kubekmp/client/StreamKind : java/lang/Enum {

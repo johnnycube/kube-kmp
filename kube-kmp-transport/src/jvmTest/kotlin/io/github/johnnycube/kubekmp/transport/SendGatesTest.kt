@@ -150,6 +150,62 @@ class SendGatesTest {
     }
 
     @Test
+    fun theServiceProxyMarkLetsOutOnlyAGetThroughAServiceProxy() {
+        repeat(5) { server.enqueue(MockResponse()) }
+        val proxy = SendGates.serviceProxyMark("")
+        marked("GET", "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/api/v1/query?query=up", mark = proxy)
+        marked("GET", "/api/v1/namespaces/monitoring/services/https:prometheus:web/proxy", mark = proxy)
+        marked("GET", "/api/v1/namespaces/monitoring/services/https%3Aprometheus%3A/proxy/", mark = proxy)
+        // What follows proxy is the workload's path, whatever its words.
+        marked("GET", "/api/v1/namespaces/shop/services/web/proxy/exec", mark = proxy)
+        marked(
+            "GET",
+            "/k8s/clusters/c-1/api/v1/namespaces/shop/services/web/proxy/metrics",
+            mark = SendGates.serviceProxyMark("/k8s/clusters/c-1"),
+        )
+        assertEquals(5, server.requestCount)
+        assertNull(server.takeRequest().headers[SendGates.MARK_HEADER], "the mark never leaves the engine")
+
+        for ((method, path) in listOf(
+            "POST" to "/api/v1/namespaces/shop/services/web/proxy/api/v1/query",
+            // Names the API server would not route as a namespace and a Service, and too many parts.
+            "GET" to "/api/v1/namespaces/Shop/services/web/proxy/x",
+            "GET" to "/api/v1/namespaces/shop/services/1web/proxy/x",
+            "GET" to "/api/v1/namespaces/shop/services/http:Web:80/proxy/x",
+            "GET" to "/api/v1/namespaces/shop/services/a:web:80:x/proxy/x",
+            "GET" to "/api/v1/namespaces/shop/services/%2E%2E/proxy/x",
+            "DELETE" to "/api/v1/namespaces/shop/services/web/proxy/api/v1/admin/tsdb/delete_series",
+            "PUT" to "/api/v1/namespaces/shop/services/web/proxy/x",
+            "HEAD" to "/api/v1/namespaces/shop/services/web/proxy/x",
+            // Not a Service proxy: a pod's, a node's, the old proxy path, another resource, a plain read.
+            "GET" to "/api/v1/namespaces/shop/pods/web/proxy/metrics",
+            "GET" to "/api/v1/nodes/n1/proxy/metrics",
+            "GET" to "/api/v1/proxy/namespaces/shop/services/web",
+            "GET" to "/api/v1/namespaces/shop/services/web",
+            "GET" to "/api/v1/namespaces/shop/services/web/proxx/x",
+            "GET" to "/apis/apps/v1/namespaces/shop/services/web/proxy/x",
+            "GET" to "/api/v1/namespaces/shop/configmaps",
+            // A dot segment after proxy, encoded so OkHttp keeps it: the server would clean it to another path.
+            "GET" to "/api/v1/namespaces/shop/services/web/proxy/a/%2E%2E%2F%2E%2E/b",
+        )) {
+            assertFailsWith<SendFenceException>("$method $path") { marked(method, path, mark = proxy) }
+        }
+        // Another base, an upgrade, a method override, and the API mark on a Service proxy path.
+        assertFailsWith<SendFenceException> {
+            marked("GET", "/api/v1/namespaces/shop/services/web/proxy/x", mark = SendGates.serviceProxyMark("/k8s"))
+        }
+        assertFailsWith<SendFenceException> { marked("GET", "/api/v1/namespaces/shop/services/web/proxy/x", mark = proxy, upgrade = true) }
+        assertFailsWith<SendFenceException> {
+            val override = listOf("X-HTTP-Method-Override" to "POST")
+            marked("GET", "/api/v1/namespaces/shop/services/web/proxy/x", mark = proxy, headers = override)
+        }
+        assertFailsWith<SendFenceException> { marked("GET", "/api/v1/namespaces/shop/services/web/proxy/x") }
+        // A forged mark of the right shape.
+        assertFailsWith<SendFenceException> { marked("GET", "/api/v1/namespaces/shop/services/web/proxy/x", mark = "proxy 00 base=") }
+        assertEquals(5, server.requestCount, "nothing refused was sent")
+    }
+
+    @Test
     fun anUnmarkedRequestIsRefusedWhateverItIs() {
         // The review's P1: a DELETE through another HttpClient on the client's engine had no mark and left.
         for (method in listOf("GET", "POST", "DELETE")) {

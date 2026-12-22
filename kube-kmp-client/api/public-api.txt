@@ -62,6 +62,7 @@ READ   KtorKubeClient.listTable (Lio/github/johnnycube/kubekmp/core/CollectionRe
 READ   KtorKubeClient.logs (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/LogOptions;)Lkotlinx/coroutines/flow/Flow;
 READ   KtorKubeClient.review (Lio/github/johnnycube/kubekmp/client/ReviewResource;Lio/github/johnnycube/kubekmp/core/KubeObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 READ   KtorKubeClient.serverVersion (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+READ   KtorKubeClient.serviceProxyGet (Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 READ   KtorKubeClient.toString ()Ljava/lang/String;
 READ   KtorKubeClient.watch (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;)Lkotlinx/coroutines/flow/Flow;
 READ   KtorKubeClient.watchTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;Lio/github/johnnycube/kubekmp/client/TableOptions;)Lkotlinx/coroutines/flow/Flow;
@@ -78,6 +79,7 @@ READ   KubeClient.logs (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/
 READ   KubeClient.logs$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/LogOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 READ   KubeClient.review (Lio/github/johnnycube/kubekmp/client/ReviewResource;Lio/github/johnnycube/kubekmp/core/KubeObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 READ   KubeClient.serverVersion (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+READ   KubeClient.serviceProxyGet (Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 READ   KubeClient.watch (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;)Lkotlinx/coroutines/flow/Flow;
 READ   KubeClient.watch$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 READ   KubeClient.watchTable (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;Lio/github/johnnycube/kubekmp/client/TableOptions;)Lkotlinx/coroutines/flow/Flow;
@@ -118,6 +120,7 @@ INERT  KubeRequests.portForward (Lio/github/johnnycube/kubekmp/core/ObjectRef;Li
 INERT  KubeRequests.raw (Lio/github/johnnycube/kubekmp/client/RawGet;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 INERT  KubeRequests.review (Lio/github/johnnycube/kubekmp/client/ReviewResource;Lio/github/johnnycube/kubekmp/core/KubeObject;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 INERT  KubeRequests.serverVersion ()Lio/github/johnnycube/kubekmp/client/RequestSpec;
+INERT  KubeRequests.serviceProxy (Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 INERT  KubeRequests.update (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 INERT  KubeRequests.update$default (Lio/github/johnnycube/kubekmp/client/KubeRequests;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 INERT  KubeRequests.watch (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
@@ -160,6 +163,12 @@ INERT  class RawResponse
 INERT  class RequestSpec
 INERT  class ReviewResource
 INERT  class ServerVersion
+INERT  class ServiceProxyFailure
+INERT  class ServiceProxyGet
+INERT  ServiceProxyGet$Companion.getMAX_TIMEOUT-UwyO8pc ()J
+INERT  ServiceProxyGet$Companion.of (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLkotlin/time/Duration;)Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;
+INERT  ServiceProxyGet$Companion.of$default (Lio/github/johnnycube/kubekmp/client/ServiceProxyGet$Companion;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLkotlin/time/Duration;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/ServiceProxyGet;
+INERT  ServiceProxyKt.getServiceProxyFailure (Lio/github/johnnycube/kubekmp/core/KubeException$Api;)Lio/github/johnnycube/kubekmp/client/ServiceProxyFailure;
 INERT  class StreamKind
 INERT  class TableOptions
 INERT  class WatchLineFramer
