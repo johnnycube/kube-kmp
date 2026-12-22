@@ -28,6 +28,7 @@ import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
+import io.github.johnnycube.kubekmp.core.KubeTable
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.TableColumn
@@ -209,6 +210,29 @@ class FakeKubeClientTest {
             }
         }
         assertEquals(listOf("a", "b"), flaky.listAll(pods.allNamespaces(), ListOptions(limit = 1)).items.map { it.name })
+    }
+
+    @Test
+    fun bodyLimitsOfListsTablesAndRawGetsHold() = runTest {
+        val client = FakeKubeClient()
+        client.put(podsGvr, *Array(20) { pod("pod-$it") })
+        val target = pods.inNamespace("shop")
+        val small = ListOptions(maxBodyBytes = 500)
+        for (call in listOf<suspend () -> Unit>({ client.list(target, small) }, { client.listTable(target, small) })) {
+            val error = assertFailsWith<KubeException.Transport> { call() }
+            assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.BODY, 500), error.failure)
+        }
+        // A page that fits, by a smaller limit of items or a larger one of bytes, is read.
+        assertEquals(2, client.list(target, ListOptions(limit = 2, maxBodyBytes = 500)).items.size)
+        assertEquals(20, client.list(target, ListOptions(maxBodyBytes = 10_000)).items.size)
+        assertEquals(20, client.listTable(target, ListOptions(maxBodyBytes = 10_000)).rows.size)
+        val tall = KubeTable(listOf(TableColumn("Name", "string")), List(50) { TableRow(listOf(JsonPrimitive("row-$it")), null) })
+        client.setTable(target, tall)
+        assertFailsWith<KubeException.Transport> { client.listTable(target, small) }
+        client.setRaw("/openapi/v3", RawResponse(200, "application/json", ByteArray(2_000)))
+        val raw = assertFailsWith<KubeException.Transport> { client.getRaw(RawGet.of(listOf("openapi", "v3"), maxBodyBytes = 1_999)) }
+        assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.BODY, 1_999), raw.failure)
+        assertEquals(2_000, client.getRaw(RawGet.of(listOf("openapi", "v3"), maxBodyBytes = 2_000)).body.size)
     }
 
     @Test

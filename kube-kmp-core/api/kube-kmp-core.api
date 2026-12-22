@@ -76,13 +76,14 @@ public final class io/github/johnnycube/kubekmp/client/FieldValidation : java/la
 
 public final class io/github/johnnycube/kubekmp/client/ListOptions {
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/client/ResourceVersionMatch;Ljava/lang/Integer;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/client/ResourceVersionMatch;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/client/ResourceVersionMatch;Ljava/lang/Integer;Ljava/lang/Long;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/client/ResourceVersionMatch;Ljava/lang/Integer;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getContinueToken ()Ljava/lang/String;
 	public final fun getFieldSelector ()Ljava/lang/String;
 	public final fun getLabelSelector ()Ljava/lang/String;
 	public final fun getLimit ()Ljava/lang/Integer;
+	public final fun getMaxBodyBytes ()Ljava/lang/Long;
 	public final fun getResourceVersion ()Ljava/lang/String;
 	public final fun getResourceVersionMatch ()Lio/github/johnnycube/kubekmp/client/ResourceVersionMatch;
 	public final fun getTimeoutSeconds ()Ljava/lang/Integer;

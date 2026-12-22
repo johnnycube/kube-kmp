@@ -4,6 +4,7 @@ import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.InvalidPathException
 import io.github.johnnycube.kubekmp.core.JsonLimits
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeLimits
 import io.github.johnnycube.kubekmp.core.KubeMediaTypes
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.ResourceRef
@@ -33,12 +34,18 @@ class OptionsTest {
             options.toQuery(),
         )
         assertEquals(ListOptions(labelSelector = "app=api", continueToken = "c"), options.nextPage("c"))
+        // The body limit is no query parameter, and the next page keeps it.
+        val bounded = ListOptions(maxBodyBytes = 2_000)
+        assertEquals(ListOptions().toQuery(), bounded.toQuery())
+        assertEquals(2_000, bounded.nextPage("c").maxBodyBytes)
     }
 
     @Test
     fun listOptionsRejectInvalidCombinations() {
         assertFailsWith<IllegalArgumentException> { ListOptions(resourceVersionMatch = ResourceVersionMatch.EXACT) }
         assertFailsWith<IllegalArgumentException> { ListOptions(limit = 0) }
+        assertFailsWith<IllegalArgumentException> { ListOptions(maxBodyBytes = 0) }
+        assertFailsWith<IllegalArgumentException> { ListOptions(maxBodyBytes = KubeLimits.MAX_BODY_BYTES + 1) }
         assertFailsWith<IllegalArgumentException> {
             ListOptions(continueToken = "c", resourceVersion = "1", resourceVersionMatch = ResourceVersionMatch.EXACT)
         }
@@ -112,6 +119,24 @@ class RequestsTest {
         assertEquals("/api/v1/pods?watch=true&resourceVersion=5&allowWatchBookmarks=true&includeObject=Object", watch.pathAndQuery)
         assertEquals("/api/v1/namespaces/shop/pods/a", KubeRequests.get(pods.obj("a", "shop"), GetOptions()).pathAndQuery)
         assertEquals("/version", KubeRequests.serverVersion().path)
+    }
+
+    @Test
+    fun bodyLimitsReachTheRequest() {
+        assertNull(KubeRequests.list(pods.inNamespace("shop"), ListOptions()).maxBodyBytes)
+        val bounded = ListOptions(labelSelector = "app=x", maxBodyBytes = 2_000)
+        assertEquals(2_000, KubeRequests.list(pods.inNamespace("shop"), bounded).maxBodyBytes)
+        assertEquals(2_000, KubeRequests.listTable(pods.inNamespace("shop"), bounded, TableOptions()).maxBodyBytes)
+        assertEquals(3_000, KubeRequests.raw(RawGet.of(listOf("openapi", "v3"), maxBodyBytes = 3_000)).maxBodyBytes)
+        assertEquals(4_000, KubeRequests.raw(RawGet.of(pods.obj("a", "shop").subresource("log"), maxBodyBytes = 4_000)).maxBodyBytes)
+        assertNull(KubeRequests.raw(RawGet.of(listOf("version"))).maxBodyBytes)
+        // A delete of a collection reads its answer after the delete happened: never cut short by the list's limit.
+        assertNull(KubeRequests.deleteCollection(pods.inNamespace("shop"), bounded, DeleteOptions()).maxBodyBytes)
+        assertNull(bounded.withoutPaging().maxBodyBytes)
+        for (bad in listOf(0L, -1L, KubeLimits.MAX_BODY_BYTES + 1)) {
+            assertFailsWith<IllegalArgumentException> { RawGet.of(listOf("version"), maxBodyBytes = bad) }
+            assertFailsWith<IllegalArgumentException> { RawGet.of(pods.obj("a", "shop"), maxBodyBytes = bad) }
+        }
     }
 
     @Test

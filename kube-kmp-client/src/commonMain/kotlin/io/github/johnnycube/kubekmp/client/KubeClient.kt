@@ -87,6 +87,10 @@ public class ServerVersion(
  * [IllegalArgumentException], wherever the segment is. Those reach into a pod or node, where a GET can change
  * things; exec and port-forward are on the writer, a GET through a Service's proxy is [KubeClient.serviceProxyGet]. An
  * object of one of these names is read with [KubeClient.get].
+ *
+ * [maxBodyBytes] bounds the answer of this one call below the client's body limit, for a caller that reads less than
+ * the client allows: a larger body fails with `ResponseTooLarge` (`KubeException.Transport`) before it is read whole.
+ * Both factories throw [IllegalArgumentException] for a [maxBodyBytes] that is not from 1 to [KubeLimits.MAX_BODY_BYTES].
  */
 public class RawGet private constructor(
     /** Absolute, validated and encoded path. */
@@ -95,6 +99,11 @@ public class RawGet private constructor(
     public val query: List<Pair<String, String>>,
     /** `Accept` header. */
     public val accept: String,
+    /**
+     * Largest body read, of the answer or of an error; null for the client's `TransportLimits.maxBodyBytes`. Never above
+     * the client's limit: the smaller of the two applies.
+     */
+    public val maxBodyBytes: Long?,
 ) {
     public companion object {
         /** GET of the path made of [segments], for example `of(listOf("openapi", "v3"))`. */
@@ -102,11 +111,28 @@ public class RawGet private constructor(
             segments: List<String>,
             query: List<Pair<String, String>> = emptyList(),
             accept: String = "application/json",
-        ): RawGet = RawGet(ResourcePaths.raw(checkRead(segments)), query, checkAccept(accept))
+            maxBodyBytes: Long? = null,
+        ): RawGet = RawGet(ResourcePaths.raw(checkRead(segments)), query, checkAccept(accept), checkMaxBodyBytes(maxBodyBytes))
 
         /** GET of an object or one of its subresources, for example the `log` of a pod. */
-        public fun of(ref: ObjectRef, query: List<Pair<String, String>> = emptyList(), accept: String = "*/*"): RawGet =
-            RawGet(ResourcePaths.item(ref).also { checkRead(it.split('/')) }, query, checkAccept(accept))
+        public fun of(
+            ref: ObjectRef,
+            query: List<Pair<String, String>> = emptyList(),
+            accept: String = "*/*",
+            maxBodyBytes: Long? = null,
+        ): RawGet = RawGet(
+            ResourcePaths.item(ref).also { checkRead(it.split('/')) },
+            query,
+            checkAccept(accept),
+            checkMaxBodyBytes(maxBodyBytes),
+        )
+
+        private fun checkMaxBodyBytes(maxBodyBytes: Long?): Long? {
+            require(maxBodyBytes == null || maxBodyBytes in 1..KubeLimits.MAX_BODY_BYTES) {
+                "maxBodyBytes must be from 1 to ${KubeLimits.MAX_BODY_BYTES}"
+            }
+            return maxBodyBytes
+        }
 
         /** The segments of a path that are never read with a GET of this client. */
         private fun checkRead(segments: List<String>): List<String> {
@@ -220,7 +246,8 @@ public enum class ReviewResource(
  * - Backpressure: watch and log flows suspend reading from the network while the collector is busy; a slow
  *   collector delays, it never drops events or lines. Lines longer than the watch line limit fail a watch.
  * - Limits: bodies larger than the body limit fail with `ResponseTooLarge`; JSON depth and element limits are
- *   applied before objects are built.
+ *   applied before objects are built. [list], [listTable], [getRaw] and [serviceProxyGet] take a smaller limit per call
+ *   ([ListOptions.maxBodyBytes], [RawGet.maxBodyBytes], [ServiceProxyGet.maxBodyBytes]).
  * - Lists use [KubeLimits.DEFAULT_PAGE_LIMIT] per page unless the options say otherwise.
  * - Reads only: every call is a `GET`, except [review], a `POST` the server stores nothing of. Only
  *   [serviceProxyGet] reaches past the API server, to a workload behind a Service, and only with a GET. The writes (create,
@@ -256,12 +283,13 @@ public interface KubeClient : AutoCloseable {
      */
     public suspend fun get(target: ObjectRef, options: GetOptions = GetOptions()): KubeObject
 
-    /** One page of a collection. Use [listAll] for all pages. */
+    /** One page of a collection. Use [listAll] for all pages. [ListOptions.maxBodyBytes] bounds the page. */
     public suspend fun list(target: CollectionRef, options: ListOptions = ListOptions()): KubeList
 
     /**
      * One page as the server-side Table that `kubectl get` prints. Servers that do not render Tables answer
      * with a plain list, which becomes a synthesized table with [KubeTable.serverRendered] false.
+     * [ListOptions.maxBodyBytes] bounds the page.
      */
     public suspend fun listTable(
         target: CollectionRef,
@@ -349,7 +377,7 @@ public interface KubeClient : AutoCloseable {
      */
     public suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject
 
-    /** A raw GET. Errors are thrown like for every other call. */
+    /** A raw GET, bounded by [RawGet.maxBodyBytes] when set. Errors are thrown like for every other call. */
     public suspend fun getRaw(request: RawGet): RawResponse
 
     /**

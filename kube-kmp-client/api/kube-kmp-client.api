@@ -480,16 +480,17 @@ public abstract interface class io/github/johnnycube/kubekmp/client/LoopbackList
 public final class io/github/johnnycube/kubekmp/client/RawGet {
 	public static final field Companion Lio/github/johnnycube/kubekmp/client/RawGet$Companion;
 	public final fun getAccept ()Ljava/lang/String;
+	public final fun getMaxBodyBytes ()Ljava/lang/Long;
 	public final fun getPath ()Ljava/lang/String;
 	public final fun getQuery ()Ljava/util/List;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/johnnycube/kubekmp/client/RawGet$Companion {
-	public final fun of (Lio/github/johnnycube/kubekmp/core/ObjectRef;Ljava/util/List;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/RawGet;
-	public final fun of (Ljava/util/List;Ljava/util/List;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/RawGet;
-	public static synthetic fun of$default (Lio/github/johnnycube/kubekmp/client/RawGet$Companion;Lio/github/johnnycube/kubekmp/core/ObjectRef;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RawGet;
-	public static synthetic fun of$default (Lio/github/johnnycube/kubekmp/client/RawGet$Companion;Ljava/util/List;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RawGet;
+	public final fun of (Lio/github/johnnycube/kubekmp/core/ObjectRef;Ljava/util/List;Ljava/lang/String;Ljava/lang/Long;)Lio/github/johnnycube/kubekmp/client/RawGet;
+	public final fun of (Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/Long;)Lio/github/johnnycube/kubekmp/client/RawGet;
+	public static synthetic fun of$default (Lio/github/johnnycube/kubekmp/client/RawGet$Companion;Lio/github/johnnycube/kubekmp/core/ObjectRef;Ljava/util/List;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RawGet;
+	public static synthetic fun of$default (Lio/github/johnnycube/kubekmp/client/RawGet$Companion;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RawGet;
 }
 
 public final class io/github/johnnycube/kubekmp/client/RawResponse {

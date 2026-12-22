@@ -156,10 +156,10 @@ READ   LoopbackListener.close ()V
 READ   LoopbackListener.getAddress ()Lio/github/johnnycube/kubekmp/client/LoopbackAddress;
 READ   LoopbackListener.getLocalPort ()I
 INERT  class RawGet
-INERT  RawGet$Companion.of (Lio/github/johnnycube/kubekmp/core/ObjectRef;Ljava/util/List;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/RawGet;
-INERT  RawGet$Companion.of (Ljava/util/List;Ljava/util/List;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/RawGet;
-INERT  RawGet$Companion.of$default (Lio/github/johnnycube/kubekmp/client/RawGet$Companion;Lio/github/johnnycube/kubekmp/core/ObjectRef;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RawGet;
-INERT  RawGet$Companion.of$default (Lio/github/johnnycube/kubekmp/client/RawGet$Companion;Ljava/util/List;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RawGet;
+INERT  RawGet$Companion.of (Lio/github/johnnycube/kubekmp/core/ObjectRef;Ljava/util/List;Ljava/lang/String;Ljava/lang/Long;)Lio/github/johnnycube/kubekmp/client/RawGet;
+INERT  RawGet$Companion.of (Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/Long;)Lio/github/johnnycube/kubekmp/client/RawGet;
+INERT  RawGet$Companion.of$default (Lio/github/johnnycube/kubekmp/client/RawGet$Companion;Lio/github/johnnycube/kubekmp/core/ObjectRef;Ljava/util/List;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RawGet;
+INERT  RawGet$Companion.of$default (Lio/github/johnnycube/kubekmp/client/RawGet$Companion;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RawGet;
 INERT  class RawResponse
 INERT  class RequestSpec
 INERT  class ReviewResource

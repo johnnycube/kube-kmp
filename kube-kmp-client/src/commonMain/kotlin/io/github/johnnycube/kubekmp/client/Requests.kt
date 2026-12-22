@@ -110,13 +110,18 @@ public object KubeRequests {
         timeout = request.timeout,
     )
 
-    /** GET of one page. */
+    /** GET of one page, its body bounded by [ListOptions.maxBodyBytes]. */
     public fun list(target: CollectionRef, options: ListOptions): RequestSpec =
-        RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery())
+        RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery(), maxBodyBytes = options.maxBodyBytes)
 
-    /** GET of one page as a Table. */
-    public fun listTable(target: CollectionRef, options: ListOptions, table: TableOptions): RequestSpec =
-        RequestSpec(HttpMethod.GET, ResourcePaths.collection(target), options.toQuery() + table.toQuery(), accept = KubeMediaTypes.TABLE)
+    /** GET of one page as a Table, its body bounded by [ListOptions.maxBodyBytes]. */
+    public fun listTable(target: CollectionRef, options: ListOptions, table: TableOptions): RequestSpec = RequestSpec(
+        HttpMethod.GET,
+        ResourcePaths.collection(target),
+        options.toQuery() + table.toQuery(),
+        accept = KubeMediaTypes.TABLE,
+        maxBodyBytes = options.maxBodyBytes,
+    )
 
     /** A watch. */
     public fun watch(target: CollectionRef, options: WatchOptions): RequestSpec =
@@ -262,8 +267,9 @@ public object KubeRequests {
     /** GET `/version`. */
     public fun serverVersion(): RequestSpec = RequestSpec(HttpMethod.GET, "/version")
 
-    /** A raw GET. */
-    public fun raw(request: RawGet): RequestSpec = RequestSpec(HttpMethod.GET, request.path, request.query, accept = request.accept)
+    /** A raw GET, its body bounded by [RawGet.maxBodyBytes]. */
+    public fun raw(request: RawGet): RequestSpec =
+        RequestSpec(HttpMethod.GET, request.path, request.query, accept = request.accept, maxBodyBytes = request.maxBodyBytes)
 
     private val PODS = GroupVersionResource("", "v1", "pods")
     private const val LOG_SUBRESOURCE = "log"

@@ -459,6 +459,10 @@ public object FakeWriteErrors {
  *   - [deleteCollection] deletes every match in this way and lists what it deleted.
  * - [list] honours scope, `limit`, `continue` and equality label selectors (`a=b,c!=d`).
  * - [listTable] returns a table set with [setTable], else a synthesized table of the stored objects.
+ * - Body limits: a page of [list] or [listTable] larger than `ListOptions.maxBodyBytes`, a [getRaw] answer larger than
+ *   `RawGet.maxBodyBytes`, a [serviceProxyGet] answer larger than its `maxBodyBytes`, fail with `ResponseTooLarge` as on
+ *   the client. A page is measured as the compact JSON `List` or `Table` the fake would send, which is close to a
+ *   server's but not the same to the byte. The client's own body limit is not applied.
  * - Watches are flows the test controls: [awaitWatch] / [awaitTableWatch] return the next opened watch,
  *   whose [FakeWatch.send] delivers events. A watch is open, and a [WatchOpenListener] in the watch's context is
  *   called, as soon as it is collected, unless [failNext] fails it. The informer heeds it a moment later
@@ -485,8 +489,8 @@ public object FakeWriteErrors {
  *   tried again as the client does (three attempts in all, without waiting), asking a write's check again with the
  *   failures in `OutgoingWrite.earlierFailures`.
  * - [review] answers what [setReview] scripts, else 404 as a server without that API.
- * - [serviceProxyGet] answers what [setServiceProxy] scripts for the request's path, whatever its query; a body
- *   larger than the request's `maxBodyBytes` fails with `ResponseTooLarge` as on the client. A path without script
+ * - [getRaw] answers what [setRaw] scripts for the request's path, else 404.
+ * - [serviceProxyGet] answers what [setServiceProxy] scripts for the request's path, whatever its query. A path without script
  *   is a 404: the API server's `services "<name>" not found` when nothing is scripted for that Service, else the
  *   workload's own, without `Status`. The API server's other answers (no endpoints, unreachable) are scripted with
  *   [failNext].
@@ -810,11 +814,13 @@ public class FakeKubeClient(
         }
 
     override suspend fun list(target: CollectionRef, options: ListOptions): KubeList =
-        call(Verb.LIST, KubeRequests.list(target, options).pathAndQuery, options, currentCoroutineContext()) { page(target, options) }
+        call(Verb.LIST, KubeRequests.list(target, options).pathAndQuery, options, currentCoroutineContext()) {
+            page(target, options).also { checkBodySize(listBody(it), options.maxBodyBytes) }
+        }
 
     override suspend fun listTable(target: CollectionRef, options: ListOptions, table: TableOptions): KubeTable =
         call(Verb.LIST_TABLE, KubeRequests.listTable(target, options, table).pathAndQuery, options, currentCoroutineContext()) {
-            tables[target] ?: page(target, options).let { list ->
+            val answer = tables[target] ?: page(target, options).let { list ->
                 KubeTable(
                     columns = KubeTable.SYNTHESIZED_COLUMNS,
                     rows = list.items.map { KubeTable.synthesizeRow(it) },
@@ -823,6 +829,7 @@ public class FakeKubeClient(
                     serverRendered = false,
                 )
             }
+            answer.also { checkBodySize(tableBody(it), options.maxBodyBytes) }
         }
 
     override fun watch(target: CollectionRef, options: WatchOptions): Flow<WatchEvent<KubeObject>> =
@@ -1209,20 +1216,67 @@ public class FakeKubeClient(
 
     override suspend fun getRaw(request: RawGet): RawResponse =
         call(Verb.GET_RAW, KubeRequests.raw(request).pathAndQuery, request, currentCoroutineContext()) {
-            raw[request.path] ?: throw apiError(404, "NotFound", "not found")
+            val answer = raw[request.path] ?: throw apiError(404, "NotFound", "not found")
+            answer.also { checkBodySize(it.body.size.toLong(), request.maxBodyBytes) }
         }
 
     override suspend fun serviceProxyGet(request: ServiceProxyGet): RawResponse =
         call(Verb.SERVICE_PROXY_GET, KubeRequests.serviceProxy(request).pathAndQuery, request, currentCoroutineContext()) {
             val answer = proxied[request.path] ?: throw serviceProxyNotFound(request)
-            if (answer.body.size > request.maxBodyBytes) {
-                throw KubeException.Transport(
-                    TransportFailure.ResponseTooLarge(SizeLimit.BODY, request.maxBodyBytes),
-                    "The response exceeds ${request.maxBodyBytes} bytes",
-                )
-            }
-            answer
+            answer.also { checkBodySize(it.body.size.toLong(), request.maxBodyBytes) }
         }
+
+    /** The client's `ResponseTooLarge` for a body of [size] bytes above [limit]; no limit when null. */
+    private fun checkBodySize(size: Long, limit: Long?) {
+        if (limit != null && size > limit) {
+            throw KubeException.Transport(TransportFailure.ResponseTooLarge(SizeLimit.BODY, limit), "The response exceeds $limit bytes")
+        }
+    }
+
+    /** The size in bytes of [list] as the JSON `List` a server sends. */
+    private fun listBody(list: KubeList): Long = buildJsonObject {
+        put("kind", "List")
+        put("apiVersion", "v1")
+        put("metadata", pageMetadata(list.resourceVersion, list.continueToken))
+        put("items", JsonArray(list.items.map { it.raw }))
+    }.toString().encodeToByteArray().size.toLong()
+
+    /** The size in bytes of [table] as the JSON `Table` a server sends. */
+    private fun tableBody(table: KubeTable): Long = buildJsonObject {
+        put("kind", "Table")
+        put("apiVersion", "meta.k8s.io/v1")
+        put("metadata", pageMetadata(table.resourceVersion, table.continueToken))
+        put(
+            "columnDefinitions",
+            JsonArray(
+                table.columns.map { column ->
+                    buildJsonObject {
+                        put("name", column.name)
+                        put("type", column.type)
+                        put("format", column.format.orEmpty())
+                        put("description", column.description.orEmpty())
+                        put("priority", column.priority)
+                    }
+                },
+            ),
+        )
+        put(
+            "rows",
+            JsonArray(
+                table.rows.map { row ->
+                    buildJsonObject {
+                        put("cells", JsonArray(row.cells))
+                        row.obj?.let { put("object", it.raw) }
+                    }
+                },
+            ),
+        )
+    }.toString().encodeToByteArray().size.toLong()
+
+    private fun pageMetadata(resourceVersion: String?, continueToken: String?): JsonObject = buildJsonObject {
+        resourceVersion?.let { put("resourceVersion", it) }
+        continueToken?.let { put("continue", it) }
+    }
 
     /** The API server's 404 for a Service nothing is scripted for, else the workload's. */
     private fun serviceProxyNotFound(request: ServiceProxyGet): KubeException.Api {

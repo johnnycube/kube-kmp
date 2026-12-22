@@ -251,6 +251,26 @@ class KtorKubeClientTest {
     }
 
     @Test
+    fun aListATableOrARawGetTakesASmallerLimitOfItsOwn() = runTest {
+        val page = podList("1", null, *Array(40) { "pod-$it" })
+        val api = MockApi(this).json(page).json(page).json(page).json(page).json(page)
+        val client = api.client()
+        val small = ListOptions(maxBodyBytes = 1_000)
+        val list = assertFailsWith<KubeException.Transport> { client.list(pods.inNamespace("shop"), small) }
+        assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.BODY, 1_000), list.failure)
+        val table = assertFailsWith<KubeException.Transport> { client.listTable(pods.inNamespace("shop"), small) }
+        assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.BODY, 1_000), table.failure)
+        val raw = assertFailsWith<KubeException.Transport> { client.getRaw(RawGet.of(listOf("api", "v1", "pods"), maxBodyBytes = 1_000)) }
+        assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.BODY, 1_000), raw.failure)
+        assertEquals(3, api.seen.size, "a body that is too large is not tried again")
+        // Enough room reads the page; the client's own limit stays the ceiling.
+        assertEquals(40, client.list(pods.inNamespace("shop"), ListOptions(maxBodyBytes = page.length.toLong())).items.size)
+        val tight = api.client(MockApi.fastConfig(TransportConfig(limits = TransportLimits(maxBodyBytes = 500))))
+        val capped = assertFailsWith<KubeException.Transport> { tight.list(pods.inNamespace("shop"), ListOptions(maxBodyBytes = 100_000)) }
+        assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.BODY, 500), capped.failure)
+    }
+
+    @Test
     fun theEventListenerSeesRedactedHeadersAndNoQuery() = runTest {
         val events = ArrayList<HttpEvent>()
         val api = MockApi(this).json(podList("1", null, "a"))

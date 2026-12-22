@@ -78,9 +78,20 @@ public class ListOptions(
     public val resourceVersionMatch: ResourceVersionMatch? = null,
     /** Server-side timeout of the call. */
     public val timeoutSeconds: Int? = null,
+    /**
+     * Largest body read of one page, of `list` and `listTable`, or of an error; null for the client's
+     * `TransportLimits.maxBodyBytes`. Never above the client's limit: the smaller of the two applies. A larger page fails
+     * with `ResponseTooLarge` (`KubeException.Transport`) before it is read whole; a smaller [limit] is the way to read
+     * the collection anyway. Carried to the next page by [nextPage]. Not used by a delete of a collection: its answer
+     * comes after the delete, and failing on it would hide that the objects are gone.
+     */
+    public val maxBodyBytes: Long? = null,
 ) {
     init {
         require(limit == null || limit > 0) { "limit must be positive" }
+        require(maxBodyBytes == null || maxBodyBytes in 1..KubeLimits.MAX_BODY_BYTES) {
+            "maxBodyBytes must be from 1 to ${KubeLimits.MAX_BODY_BYTES}"
+        }
         require(resourceVersionMatch == null || resourceVersion != null) { "resourceVersionMatch needs a resourceVersion" }
         require(!(continueToken != null && resourceVersionMatch != null)) { "a continued list keeps the version of its first page" }
     }
@@ -95,9 +106,13 @@ public class ListOptions(
             resourceVersion = null,
             resourceVersionMatch = null,
             timeoutSeconds = timeoutSeconds,
+            maxBodyBytes = maxBodyBytes,
         )
 
-    /** The same options without page size and continue token: what a delete collection sends. Shared plumbing. */
+    /**
+     * The same options without page size, continue token and [maxBodyBytes]: what a delete collection sends. Shared
+     * plumbing.
+     */
     @InternalKubeKmpApi
     public fun withoutPaging(): ListOptions =
         ListOptions(
@@ -129,7 +144,8 @@ public class ListOptions(
         other.continueToken == continueToken &&
         other.resourceVersion == resourceVersion &&
         other.resourceVersionMatch == resourceVersionMatch &&
-        other.timeoutSeconds == timeoutSeconds
+        other.timeoutSeconds == timeoutSeconds &&
+        other.maxBodyBytes == maxBodyBytes
 
     override fun hashCode(): Int {
         var result = labelSelector.hashCode()
@@ -139,12 +155,13 @@ public class ListOptions(
         result = 31 * result + resourceVersion.hashCode()
         result = 31 * result + resourceVersionMatch.hashCode()
         result = 31 * result + timeoutSeconds.hashCode()
+        result = 31 * result + maxBodyBytes.hashCode()
         return result
     }
 
     override fun toString(): String = "ListOptions(labelSelector=$labelSelector, fieldSelector=$fieldSelector, limit=$limit, " +
         "continueToken=$continueToken, resourceVersion=$resourceVersion, resourceVersionMatch=$resourceVersionMatch, " +
-        "timeoutSeconds=$timeoutSeconds)"
+        "timeoutSeconds=$timeoutSeconds, maxBodyBytes=$maxBodyBytes)"
 }
 
 /**

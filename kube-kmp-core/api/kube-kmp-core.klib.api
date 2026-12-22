@@ -482,7 +482,7 @@ final class io.github.johnnycube.kubekmp.client/DeleteOptions { // io.github.joh
 }
 
 final class io.github.johnnycube.kubekmp.client/ListOptions { // io.github.johnnycube.kubekmp.client/ListOptions|null[0]
-    constructor <init>(kotlin/String? = ..., kotlin/String? = ..., kotlin/Int? = ..., kotlin/String? = ..., kotlin/String? = ..., io.github.johnnycube.kubekmp.client/ResourceVersionMatch? = ..., kotlin/Int? = ...) // io.github.johnnycube.kubekmp.client/ListOptions.<init>|<init>(kotlin.String?;kotlin.String?;kotlin.Int?;kotlin.String?;kotlin.String?;io.github.johnnycube.kubekmp.client.ResourceVersionMatch?;kotlin.Int?){}[0]
+    constructor <init>(kotlin/String? = ..., kotlin/String? = ..., kotlin/Int? = ..., kotlin/String? = ..., kotlin/String? = ..., io.github.johnnycube.kubekmp.client/ResourceVersionMatch? = ..., kotlin/Int? = ..., kotlin/Long? = ...) // io.github.johnnycube.kubekmp.client/ListOptions.<init>|<init>(kotlin.String?;kotlin.String?;kotlin.Int?;kotlin.String?;kotlin.String?;io.github.johnnycube.kubekmp.client.ResourceVersionMatch?;kotlin.Int?;kotlin.Long?){}[0]
 
     final val continueToken // io.github.johnnycube.kubekmp.client/ListOptions.continueToken|{}continueToken[0]
         final fun <get-continueToken>(): kotlin/String? // io.github.johnnycube.kubekmp.client/ListOptions.continueToken.<get-continueToken>|<get-continueToken>(){}[0]
@@ -492,6 +492,8 @@ final class io.github.johnnycube.kubekmp.client/ListOptions { // io.github.johnn
         final fun <get-labelSelector>(): kotlin/String? // io.github.johnnycube.kubekmp.client/ListOptions.labelSelector.<get-labelSelector>|<get-labelSelector>(){}[0]
     final val limit // io.github.johnnycube.kubekmp.client/ListOptions.limit|{}limit[0]
         final fun <get-limit>(): kotlin/Int? // io.github.johnnycube.kubekmp.client/ListOptions.limit.<get-limit>|<get-limit>(){}[0]
+    final val maxBodyBytes // io.github.johnnycube.kubekmp.client/ListOptions.maxBodyBytes|{}maxBodyBytes[0]
+        final fun <get-maxBodyBytes>(): kotlin/Long? // io.github.johnnycube.kubekmp.client/ListOptions.maxBodyBytes.<get-maxBodyBytes>|<get-maxBodyBytes>(){}[0]
     final val resourceVersion // io.github.johnnycube.kubekmp.client/ListOptions.resourceVersion|{}resourceVersion[0]
         final fun <get-resourceVersion>(): kotlin/String? // io.github.johnnycube.kubekmp.client/ListOptions.resourceVersion.<get-resourceVersion>|<get-resourceVersion>(){}[0]
     final val resourceVersionMatch // io.github.johnnycube.kubekmp.client/ListOptions.resourceVersionMatch|{}resourceVersionMatch[0]

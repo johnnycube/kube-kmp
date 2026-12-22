@@ -827,6 +827,8 @@ final class io.github.johnnycube.kubekmp.client/LogOptions { // io.github.johnny
 final class io.github.johnnycube.kubekmp.client/RawGet { // io.github.johnnycube.kubekmp.client/RawGet|null[0]
     final val accept // io.github.johnnycube.kubekmp.client/RawGet.accept|{}accept[0]
         final fun <get-accept>(): kotlin/String // io.github.johnnycube.kubekmp.client/RawGet.accept.<get-accept>|<get-accept>(){}[0]
+    final val maxBodyBytes // io.github.johnnycube.kubekmp.client/RawGet.maxBodyBytes|{}maxBodyBytes[0]
+        final fun <get-maxBodyBytes>(): kotlin/Long? // io.github.johnnycube.kubekmp.client/RawGet.maxBodyBytes.<get-maxBodyBytes>|<get-maxBodyBytes>(){}[0]
     final val path // io.github.johnnycube.kubekmp.client/RawGet.path|{}path[0]
         final fun <get-path>(): kotlin/String // io.github.johnnycube.kubekmp.client/RawGet.path.<get-path>|<get-path>(){}[0]
     final val query // io.github.johnnycube.kubekmp.client/RawGet.query|{}query[0]
@@ -835,8 +837,8 @@ final class io.github.johnnycube.kubekmp.client/RawGet { // io.github.johnnycube
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/RawGet.toString|toString(){}[0]
 
     final object Companion { // io.github.johnnycube.kubekmp.client/RawGet.Companion|null[0]
-        final fun of(io.github.johnnycube.kubekmp.core/ObjectRef, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> = ..., kotlin/String = ...): io.github.johnnycube.kubekmp.client/RawGet // io.github.johnnycube.kubekmp.client/RawGet.Companion.of|of(io.github.johnnycube.kubekmp.core.ObjectRef;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>;kotlin.String){}[0]
-        final fun of(kotlin.collections/List<kotlin/String>, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> = ..., kotlin/String = ...): io.github.johnnycube.kubekmp.client/RawGet // io.github.johnnycube.kubekmp.client/RawGet.Companion.of|of(kotlin.collections.List<kotlin.String>;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>;kotlin.String){}[0]
+        final fun of(io.github.johnnycube.kubekmp.core/ObjectRef, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> = ..., kotlin/String = ..., kotlin/Long? = ...): io.github.johnnycube.kubekmp.client/RawGet // io.github.johnnycube.kubekmp.client/RawGet.Companion.of|of(io.github.johnnycube.kubekmp.core.ObjectRef;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>;kotlin.String;kotlin.Long?){}[0]
+        final fun of(kotlin.collections/List<kotlin/String>, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> = ..., kotlin/String = ..., kotlin/Long? = ...): io.github.johnnycube.kubekmp.client/RawGet // io.github.johnnycube.kubekmp.client/RawGet.Companion.of|of(kotlin.collections.List<kotlin.String>;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>;kotlin.String;kotlin.Long?){}[0]
     }
 }
 

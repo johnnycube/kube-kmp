@@ -234,11 +234,15 @@ public class KtorKubeClient(
     override suspend fun get(target: ObjectRef, options: GetOptions): KubeObject =
         exchange(KubeRequests.get(target, options)) { KubeResponses.obj(bodyText(it), limits.json) }
 
-    override suspend fun list(target: CollectionRef, options: ListOptions): KubeList =
-        exchange(KubeRequests.list(target, options)) { KubeResponses.list(bodyText(it), limits.json) }
+    override suspend fun list(target: CollectionRef, options: ListOptions): KubeList {
+        val spec = KubeRequests.list(target, options)
+        return exchange(spec) { KubeResponses.list(bodyText(it, spec), limits.json) }
+    }
 
-    override suspend fun listTable(target: CollectionRef, options: ListOptions, table: TableOptions): KubeTable =
-        exchange(KubeRequests.listTable(target, options, table)) { KubeResponses.table(bodyText(it), limits.json) }
+    override suspend fun listTable(target: CollectionRef, options: ListOptions, table: TableOptions): KubeTable {
+        val spec = KubeRequests.listTable(target, options, table)
+        return exchange(spec) { KubeResponses.table(bodyText(it, spec), limits.json) }
+    }
 
     override fun watch(target: CollectionRef, options: WatchOptions): Flow<WatchEvent<KubeObject>> = flow {
         val spec = KubeRequests.watch(target, options)
@@ -280,8 +284,10 @@ public class KtorKubeClient(
     override suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject =
         exchange(KubeRequests.review(resource, body)) { KubeResponses.obj(bodyText(it), limits.json) }
 
-    override suspend fun getRaw(request: RawGet): RawResponse =
-        exchange(KubeRequests.raw(request)) { RawResponse(it.status.value, it.headers[HttpHeaders.ContentType], bodyBytes(it)) }
+    override suspend fun getRaw(request: RawGet): RawResponse {
+        val spec = KubeRequests.raw(request)
+        return exchange(spec) { RawResponse(it.status.value, it.headers[HttpHeaders.ContentType], bodyBytes(it, spec)) }
+    }
 
     override suspend fun serviceProxyGet(request: ServiceProxyGet): RawResponse {
         val spec = KubeRequests.serviceProxy(request)
@@ -912,7 +918,7 @@ public class KtorKubeClient(
     /** The body limit of [spec]: its own, at most the client's. */
     private fun bodyLimit(spec: RequestSpec?): Long = minOf(spec?.maxBodyBytes ?: limits.maxBodyBytes, limits.maxBodyBytes)
 
-    private suspend fun bodyText(response: HttpResponse): String = bodyBytes(response).decodeToString()
+    private suspend fun bodyText(response: HttpResponse, spec: RequestSpec? = null): String = bodyBytes(response, spec).decodeToString()
 
     /** The error body for the `Status` it may hold; dropped, never fatal, when it is larger than the body limit. */
     private suspend fun errorBody(response: HttpResponse, spec: RequestSpec? = null): String? =
