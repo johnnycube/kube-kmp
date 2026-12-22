@@ -33,4 +33,4 @@ makes the publications, as it does for talos-kmp, the sibling library. Our own c
   [0003](0003-tools-without-plugins.md): it is pinned in the version catalog, its sums are in `gradle/verification-metadata.xml`,
   and only a build with the property resolves it.
 - The coordinates are `io.github.johnnycube:kube-kmp-<module>` (Gradle) and `kube-kmp-<module>-jvm` (Maven), as for talos-kmp.
-- The workflow that uploads a release, with its gates, is still to be written; until then nothing is published.
+- The workflow that uploads a release, with its gates, is decided in [0010](0010-maven-central-after-the-tag-by-workflow.md).
