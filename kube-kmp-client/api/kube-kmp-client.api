@@ -557,6 +557,7 @@ public final class io/github/johnnycube/kubekmp/client/ServiceProxyFailure : jav
 public final class io/github/johnnycube/kubekmp/client/ServiceProxyGet {
 	public static final field Companion Lio/github/johnnycube/kubekmp/client/ServiceProxyGet$Companion;
 	public static final field DEFAULT_MAX_BODY_BYTES J
+	public static final field MAX_TIMEOUT_SECONDS J
 	public final fun getAccept ()Ljava/lang/String;
 	public final fun getMaxBodyBytes ()J
 	public final fun getNamespace ()Ljava/lang/String;

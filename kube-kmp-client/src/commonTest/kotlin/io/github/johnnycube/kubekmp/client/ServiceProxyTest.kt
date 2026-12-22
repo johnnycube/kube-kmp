@@ -100,6 +100,7 @@ class ServiceProxyTest {
         assertFailsWith<IllegalArgumentException> { ServiceProxyGet.of("m", "s", timeout = Duration.INFINITE) }
         assertFailsWith<IllegalArgumentException> { ServiceProxyGet.of("m", "s", timeout = 5.minutes + 1.seconds) }
         assertEquals(5.minutes, ServiceProxyGet.of("m", "s", timeout = ServiceProxyGet.MAX_TIMEOUT).timeout)
+        assertEquals(ServiceProxyGet.MAX_TIMEOUT, ServiceProxyGet.MAX_TIMEOUT_SECONDS.seconds)
     }
 
     @Test

@@ -8,7 +8,7 @@ import io.github.johnnycube.kubekmp.core.ResourcePaths
 import kotlin.jvm.JvmName
 import kotlin.jvm.JvmStatic
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A GET through the API server's proxy of a Service, for [KubeClient.serviceProxyGet]:
@@ -49,11 +49,14 @@ public class ServiceProxyGet private constructor(
     public val query: List<Pair<String, String>>,
     /** `Accept` header. */
     public val accept: String,
-    /** Largest body read, of an answer or of an error; at most the client's `TransportLimits.maxBodyBytes`. */
+    /**
+     * Largest body read, of an answer or of an error, set per call in [of]: [DEFAULT_MAX_BODY_BYTES] unless the caller
+     * names another, at most [KubeLimits.MAX_BODY_BYTES] and the client's `TransportLimits.maxBodyBytes`.
+     */
     public val maxBodyBytes: Long,
     /**
-     * Longest time for the whole request and for silence on it, at most [MAX_TIMEOUT]; null for the client's request
-     * and read timeouts.
+     * Longest time for the whole request and for silence on it, at most [MAX_TIMEOUT] ([MAX_TIMEOUT_SECONDS]); null for
+     * the client's request and read timeouts.
      */
     public val timeout: Duration?,
 ) {
@@ -65,14 +68,22 @@ public class ServiceProxyGet private constructor(
     override fun toString(): String = "ServiceProxyGet($path)"
 
     public companion object {
-        /** Default of [maxBodyBytes]: 4 MiB, plenty for a Prometheus answer within the library's point caps. */
+        /**
+         * Default of [maxBodyBytes]: 4 MiB. A Prometheus `query_range` answer takes about 30 bytes of JSON per point, so
+         * this holds about 140,000 points: ten series at Prometheus's own limit of 11,000 points each, or ninety
+         * series over a day at a 1-minute step. The answer is the workload's and untrusted, so the default stays far
+         * below the client's 32 MiB. A caller that asks for more passes its own [maxBodyBytes] to [of], per call.
+         */
         public const val DEFAULT_MAX_BODY_BYTES: Long = 4L * 1024 * 1024
 
+        /** Largest [timeout] in seconds: 300, 5 minutes. The same as [MAX_TIMEOUT], as a constant that Java reads. */
+        public const val MAX_TIMEOUT_SECONDS: Long = 300
+
         /**
-         * Largest [timeout]: 5 minutes. The API server sets no time limit on a proxied request, so a call that waits
-         * longer than this is better cut by the caller and asked again.
+         * Largest [timeout]: 5 minutes ([MAX_TIMEOUT_SECONDS]). The API server sets no time limit on a proxied request,
+         * so a call that waits longer than this is better cut by the caller and asked again.
          */
-        public val MAX_TIMEOUT: Duration = 5.minutes
+        public val MAX_TIMEOUT: Duration = MAX_TIMEOUT_SECONDS.seconds
 
         /**
          * A GET of [path] (for example `/api/v1/query`) on [service] in [namespace], through [port] (a name such as
