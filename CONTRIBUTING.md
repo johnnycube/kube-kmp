@@ -76,6 +76,14 @@ version `V`, download `kotlin-native-prebuilt-V-macos-aarch64.tar.gz` from
 the `.asc` signature next to it, and add its `sha256sum` as an `<artifact>` of the `kotlin-native-prebuilt`
 component.
 
+The publication needs sums of its own: those of the plugin that makes it and of what that brings, and of the POMs that
+`publication/consumer` reads and no other build does. Rehearse it as "The publication" shows, with
+`--write-verification-metadata sha256` on each of the three commands, with an empty Gradle home if you can. Of the third run
+take over what it adds to the copy in `build/publication/consumer/gradle/`, except the trust in our own group. Take nothing
+over that no build needs: while it writes sums, Gradle also fetches what Kotlin's plugin has for publishing tasks we do not
+use, such as Bouncy Castle 1.84. Run the rehearsal once more without writing sums: what then fails the verification is
+needed, the rest goes.
+
 No signing key is trusted, only sums. Not covered are `-sources.jar` and `-javadoc.jar` files, which an IDE downloads and no
 classpath has, and what the Kotlin/Native compiler downloads by itself on macOS (LLVM and the sysroot). The Gradle wrapper has
 sums of its own: `distributionSha256Sum` for the distribution, and CI checks `gradle-wrapper.jar`.
@@ -111,6 +119,49 @@ node images move together: take the images a kind release names in its notes, by
 Android consumes the JVM artifacts. `checkAndroidApi` checks the classes of every module against the signature of Android API
 level 30 (`gummy-bears-api-30`), and does not look into dependencies. A call that only the JDK has, such as
 `ServerSocketChannel.open(ProtocolFamily)` (Android 34), fails it: use what Android 30 has.
+
+### The publication
+
+Nothing is published yet: kube-kmp goes to Maven Central with 1.0 (`docs/ROADMAP.md`), and the release workflow that uploads
+is not written yet. What it will upload can be made and checked today. The Gradle plugin `com.vanniktech.maven.publish` makes
+the publications ([decision 0009](docs/decisions/0009-maven-central-by-plugin.md)). Its setup is in `build.gradle.kts` and
+`publication/publication.gradle.kts`, and only a build with `-Pkubekmp.publication` has it; an ordinary build has no task
+that publishes and does not even resolve the plugin, so an app that includes kube-kmp needs no sums for it.
+
+Every module is published under the group `io.github.johnnycube`, all at one version, as two artifacts: `kube-kmp-client`,
+Gradle metadata that leads to the JVM artifact and the name a Gradle build uses, and `kube-kmp-client-jvm`, the JVM artifact,
+the name a Maven build uses. Each has its sources, a documentation jar that points to the README of the tag, a POM with the
+licence, the developer and the repository, and a signature; the JVM artifact has its CycloneDX SBOM beside it. Every jar
+has `LICENSE` and `NOTICE` in `META-INF`, with the tag of the version in `NOTICE`. With the property the modules have no iOS
+target ([decision 0005](docs/decisions/0005-jvm-artifacts-only.md)).
+
+Every artifact has the others as constraints in its Gradle metadata: a build that asks for one of them at a higher version gets
+all of them at that version, so a writer from one release never meets a client from another. There is no BOM: Gradle needs
+none with the constraints, and for Maven, which ignores the constraints of a dependency, one version property does the same as
+importing one.
+
+The rehearsal makes the publication into `build/publication/` and uploads nothing. CI runs it on every commit, signed with a key
+it makes for the run. The same by hand:
+
+```
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-generate-key 'kube-kmp rehearsal <rehearsal@example.org>' rsa3072 sign 1d
+export ORG_GRADLE_PROJECT_signingInMemoryKey="$(gpg --armor --export-secret-keys rehearsal@example.org)"
+./gradlew -Pkubekmp.publication checkPublication rehearsalConsumer
+./gradlew -Pkubekmp.publication -Pkubekmp.next publishAllPublicationsToRehearsalRepository
+./gradlew -p build/publication/consumer check
+```
+
+`checkPublication` checks the list of the artifacts, their checksums, that each has a signature, the POMs (what Central
+requires, the licence, `kube-kmp-writes` only in the runtime scope), the constraints in the Gradle metadata, the SBOM beside
+each JVM artifact, the licence and notice in the jars, and that nothing names iOS. Before that, `checkPublicationFindsFaults`
+plants faults in a copy and fails unless the check finds each. Whether the signatures are good, CI checks with
+`gpg --verify`. The second command makes the same files as the next minor version. Then `publication/consumer`, a build of its
+own, takes the artifacts by their coordinates, with Gradle's metadata and with the POMs alone, compiles `OlderKotlinUse.kt` of
+`consumer-check` and its own `Main.kt`, runs `Main.kt` (a list that reaches the TLS handshake of a local socket, a kubeconfig,
+YAML and the fake client with a refused write), and asks for each artifact at that higher version, which has to raise all of
+them. A single missing constraint does not fail that last check, because the others still raise the module by another way;
+`checkPublication`, which wants every constraint in each library variant, finds it.
 
 ## Modules
 
@@ -231,5 +282,8 @@ auth-ktor depends on auth, transport and Ktor core (not on client: it takes `Kub
 - The OIDC guarantees in the KDoc of `OidcSessionManager` are the reason this library
   exists. Any change there needs a test that proves the guarantee still holds.
 - Tests first. Fakes, not mocks. Common code is tested in `commonTest`.
+- iOS is compiled and not published in 1.0 ([decision 0005](docs/decisions/0005-jvm-artifacts-only.md)). The root build adds
+  the iOS targets to every module, and leaves them out with `-Pkubekmp.publication`, which only a publication sets. A
+  dependency of an iOS source set goes into `matching { it.name == "iosMain" }`, as in `kube-kmp-transport`.
 - Supported clusters: the last four Kubernetes minor versions. The conformance suite
   against kind (`compatibility.yml`) decides, not the documentation.

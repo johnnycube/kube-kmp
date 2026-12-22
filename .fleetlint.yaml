@@ -23,6 +23,11 @@ overrides:
     accept:
       - name: check-unused-dependencies-task
         expr: 'grep("gradle/shipped-dependencies.gradle.kts", "dependsOn\\(.*checkUnusedDependencies").size() > 0'
+  # The SBOM of each JVM artifact goes beside it to Maven Central, from writeSbom (publication/publication.gradle.kts).
+  release/sbom/maven:
+    accept:
+      - name: sbom-beside-each-artifact
+        expr: 'grep("publication/publication.gradle.kts", "classifier = \"cyclonedx\"").size() > 0'
 exceptions:
   - rule: changelog/present
     reason: "one notes file per version in docs/releases/, the changelog of this project"
@@ -40,3 +45,5 @@ exceptions:
     reason: "tried on 2026-12-20 on kube-kmp-writes: pitest 1.31 does not know what Kotlin generates, so most survivors are in such code; what it found in real code, three checks of empty parts and a digit range, has tests now"
   - rule: repo/codeowners
     reason: "one maintainer, who sees every pull request anyway"
+  - rule: release/provenance/maven
+    reason: "not decided yet: the release workflow is not written; an attestation would need it to write id-token and attestations. The files are signed with the release key"

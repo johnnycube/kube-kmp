@@ -16,5 +16,6 @@ publication leaves them out, and nothing about iOS is promised in 1.x. Nothing a
 
 - iOS can come later beside the JVM artifacts without a change for anybody, once its tests run and the Darwin engine is tested.
 - The promise of 1.x covers the JVM artifacts, which Android uses.
-- The publication step (not built yet) has to leave the iOS targets out and check that nothing it publishes names iOS.
+- The publication leaves the iOS targets out, and `checkPublication` checks that nothing it publishes names iOS
+  ([0009](0009-maven-central-by-plugin.md)).
 - Same as for talos-kmp, the sibling library: its decision 0004.

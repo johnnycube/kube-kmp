@@ -13,8 +13,6 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_17)
         }
     }
-    iosArm64()
-    iosSimulatorArm64()
 
     sourceSets {
         commonMain.dependencies {
@@ -38,10 +36,13 @@ kotlin {
             implementation(libs.okhttp.mockwebserver)
             implementation(libs.okhttp.tls)
         }
-        iosMain.dependencies {
-            implementation(project(":kube-kmp-crypto"))
-            api(libs.ktor.client.core)
-            implementation(libs.ktor.client.darwin)
+        // Only where the root build adds the iOS targets: a publication has none.
+        matching { it.name == "iosMain" }.configureEach {
+            dependencies {
+                implementation(project(":kube-kmp-crypto"))
+                api(libs.ktor.client.core)
+                implementation(libs.ktor.client.darwin)
+            }
         }
     }
 }

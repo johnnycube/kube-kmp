@@ -15,7 +15,8 @@ SBOM all come as plugins of different authors.
   (`gradle/shipped-dependencies.gradle.kts`).
 - Tools that need no Gradle (secret scan, workflow lint, vulnerability scan) are named in `mise.toml`, with their checksums in
   `mise.lock`.
-- The plugins that remain are Kotlin and Kover, both by JetBrains.
+- The plugins that remain are Kotlin and Kover, both by JetBrains. `com.vanniktech.maven.publish` makes the publication, in a
+  build with `-Pkubekmp.publication` only ([0009](0009-maven-central-by-plugin.md)).
 
 ## What follows
 

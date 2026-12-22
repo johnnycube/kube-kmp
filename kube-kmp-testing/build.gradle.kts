@@ -13,8 +13,6 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_17)
         }
     }
-    iosArm64()
-    iosSimulatorArm64()
 
     sourceSets {
         // The fake opts in to KubeWriteApi only where it implements the writer; its tests write freely.

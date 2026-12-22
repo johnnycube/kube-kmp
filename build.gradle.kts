@@ -14,6 +14,9 @@ buildscript {
         classpath(libs.animal.sniffer)
         // Kover makes its HTML report with it. The version Kover asks for has known faults.
         constraints { classpath(libs.freemarker) }
+        // The Gradle plugin that makes the publication (docs/decisions/0009-maven-central-by-plugin.md), for a publication
+        // alone: an app that includes this build checks the plugins of the build against its own sums, and has none for it.
+        if (providers.gradleProperty("kubekmp.publication").isPresent) classpath(libs.maven.publish.plugin)
     }
 }
 
@@ -31,6 +34,11 @@ allprojects {
 // What the published modules bring along: the SBOMs, the licences, and no dependency that nothing uses.
 apply(from = "gradle/shipped-dependencies.gradle.kts")
 
+// Set for a publication alone: it has the JVM artifacts only (docs/decisions/0005-jvm-artifacts-only.md), see
+// publication/publication.gradle.kts. Only then is the plugin that publishes on the classpath, see buildscript above.
+val publication = providers.gradleProperty("kubekmp.publication").isPresent
+if (publication) apply(from = "publication/publication.gradle.kts")
+
 // Modules that use plumbing marked with InternalKubeKmpApi. Consumers outside this build must opt in
 // explicitly, which is the point of the marker.
 val sharesInternals = setOf(
@@ -45,6 +53,11 @@ val sharesInternals = setOf(
 subprojects {
     plugins.withId("org.jetbrains.kotlin.multiplatform") {
         extensions.configure<KotlinMultiplatformExtension> {
+            // Compiled in every build and left out of a publication, which would name every target the module has.
+            if (!publication) {
+                iosArm64()
+                iosSimulatorArm64()
+            }
             // What a consumer needs: its compiler reads class files up to one version above its own. So the code and the
             // standard library it asks for stay at 2.3 while the build's compiler moves on; consumer-check compiles with
             // Kotlin 2.3.0. A consumer still resolves the standard library 2.4.10, which kotlinx.serialization and

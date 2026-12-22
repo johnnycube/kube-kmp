@@ -71,6 +71,14 @@ The public classes are no data classes any more, so that 1.x can add properties 
   could take a quarter of the machine's memory.
 - `detektCheck` looks for faults. `build` also holds the line coverage of each module, and checks the licences of what the
   library brings and that the code uses it. `writeSbom` lists it for each module, as CycloneDX.
+- The publication for Maven Central is built, and nothing is published yet ([decision
+  0009](../decisions/0009-maven-central-by-plugin.md)). With `-Pkubekmp.publication` the Gradle plugin
+  `com.vanniktech.maven.publish` makes each module as `io.github.johnnycube:kube-kmp-<module>` and, for Maven,
+  `kube-kmp-<module>-jvm`: JVM only, all at one version through constraints, with sources, a documentation jar, a full POM,
+  `LICENSE` and `NOTICE` in every jar and a CycloneDX SBOM beside each JVM artifact. `checkPublication` checks what it made,
+  and `publication/consumer`, a build of its own, compiles and runs against it. CI makes it on every commit, signed with a key
+  made for the run, and uploads nothing. An ordinary build is unchanged; the iOS targets are now added by the root build.
+- `NOTICE` names the repository, and in the jars the tag of the version.
 - `mise.toml` names the JDK and the tools of a developer and of CI. `.pre-commit-config.yaml` has the checks of a commit.
 
 ## Documentation

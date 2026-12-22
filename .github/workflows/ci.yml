@@ -98,6 +98,25 @@ jobs:
       - name: Build
         run: ./gradlew build detektCheck --continue --stacktrace
 
+      # What goes to Maven Central, made into build/publication/ and signed with a key made in this step for it. Uploads
+      # nothing and needs no secret. checkPublication checks the files; publication/consumer, a build of its own, takes them
+      # by their coordinates, with Gradle's metadata and with the POMs alone, and asks for each at the next version, which
+      # has to raise the others.
+      - name: Rehearse the publication
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --passphrase '' --quick-generate-key 'kube-kmp rehearsal <rehearsal@example.org>' rsa3072 sign 1d
+          ORG_GRADLE_PROJECT_signingInMemoryKey="$(gpg --batch --armor --export-secret-keys rehearsal@example.org)"
+          export ORG_GRADLE_PROJECT_signingInMemoryKey
+          ./gradlew -Pkubekmp.publication checkPublication rehearsalConsumer --stacktrace
+          ./gradlew -Pkubekmp.publication -Pkubekmp.next publishAllPublicationsToRehearsalRepository --stacktrace
+          ./gradlew -p build/publication/consumer check --stacktrace
+          # checkPublication sees that every signature is there; this, that each is good. The key is the only one here.
+          find build/publication/repository -name '*.asc' -print0 | while IFS= read -r -d '' signature; do
+            gpg --batch --verify "$signature" "${signature%.asc}" 2>/dev/null || { echo "::error::$signature is no good signature"; exit 1; }
+          done
+
       - name: Upload reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

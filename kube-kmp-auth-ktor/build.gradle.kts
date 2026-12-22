@@ -13,8 +13,6 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_17)
         }
     }
-    iosArm64()
-    iosSimulatorArm64()
 
     sourceSets {
         // The OIDC I/O: discovery, token endpoint, revocation, the CredentialSource adapter, the login flow and
