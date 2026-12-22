@@ -111,7 +111,8 @@ time in `gradle/osv-scanner.toml`, with a reason and a date.
 Actions are pinned by commit, with the version in a comment, the same pins in every workflow. To update one by hand, look up the
 commit of the new release tag (`gh api repos/OWNER/REPO/git/ref/tags/TAG`; when that answers with a `tag` object and not a
 `commit`, look that one up too: `gh api repos/OWNER/REPO/git/tags/SHA`). A job gets `contents: read`
-and no secret; only CodeQL may write its results. `actionlint` and `zizmor` check them, in the hook and in CI. kind and its
+and no secret; only CodeQL may write its results, and `release.yml` has the secrets of its environment and drafts a release,
+see "Releasing". `actionlint` and `zizmor` check them, in the hook and in CI. kind and its
 node images move together: take the images a kind release names in its notes, by digest.
 
 ### Android
@@ -122,8 +123,8 @@ level 30 (`gummy-bears-api-30`), and does not look into dependencies. A call tha
 
 ### The publication
 
-Nothing is published yet: kube-kmp goes to Maven Central with 1.0 (`docs/ROADMAP.md`), and the release workflow that uploads
-is not written yet. What it will upload can be made and checked today. The Gradle plugin `com.vanniktech.maven.publish` makes
+Nothing is published yet: kube-kmp goes to Maven Central with 1.0 (`docs/ROADMAP.md`), from the release workflow, see
+"Releasing". What it will upload can be made and checked today. The Gradle plugin `com.vanniktech.maven.publish` makes
 the publications ([decision 0009](docs/decisions/0009-maven-central-by-plugin.md)). Its setup is in `build.gradle.kts` and
 `publication/publication.gradle.kts`, and only a build with `-Pkubekmp.publication` has it; an ordinary build has no task
 that publishes and does not even resolve the plugin, so an app that includes kube-kmp needs no sums for it. The property, and
@@ -217,7 +218,13 @@ auth-ktor depends on auth, transport and Ktor core (not on client: it takes `Kub
   `ChannelCodec` and `ResourcePaths`.
 - Never swallow `CancellationException`. `KubeException` refuses one as cause.
 - Shared plumbing (JSON helpers, query builders, media types, request and response codecs) is marked
-  `@InternalKubeKmpApi`. The root build opts the library modules in; consumers must not.
+  `@InternalKubeKmpApi`. The root build opts the library modules in; consumers must not. In `kube-kmp-client` and
+  `kube-kmp-writes`, whose dumps keep it, a new one goes into `compatibility/api-baseline/internal.txt` in the same change.
+- The public API is frozen for 1.x: the README, "What 1.x will keep", has the rules. `checkApiBaseline`, part of `check`,
+  holds the dumps to `compatibility/api-baseline/`, the dumps of each x.y.0 release, and to 1.0.0's before that release: a
+  change that compiled code would notice fails it, even after `updateKotlinAbi`. Until 1.0.0 is tagged an intended change
+  of the API deletes `compatibility/api-baseline/1.0.0/` and takes it again, `python3 compatibility/api_baseline.py take
+  1.0.0`; the header of that script says what it holds.
 - Writes are methods of `KubeWriter` in `kube-kmp-writes`, reached only through `client.writer(check)`. `KubeClient`
   is read-only: nothing else in the client's public API writes, InternalKubeKmpApi included (`api/public-api.txt`,
   `ClientWritesApiTest`, `ReadEntriesTest`). A read is a GET without `Upgrade` that reaches no exec, attach,
@@ -288,3 +295,97 @@ auth-ktor depends on auth, transport and Ktor core (not on client: it takes `Kub
   dependency of an iOS source set goes into `matching { it.name == "iosMain" }`, as in `kube-kmp-transport`.
 - Supported clusters: the last four Kubernetes minor versions. The conformance suite
   against kind (`compatibility.yml`) decides, not the documentation.
+
+## Releasing
+
+The maintainer makes every release by hand. A release is a signed tag, its notes and a GitHub release with them; from 1.0.0
+on the JVM artifacts also go to Maven Central. The tag starts the workflow `release.yml`, which uploads them and drafts the
+GitHub release, and the maintainer publishes both.
+
+### The tag
+
+1. Set the version in `build.gradle.kts`, and rename `docs/releases/unreleased.md` to `docs/releases/v<version>.md`; the
+   workflow refuses a tag without its notes.
+2. Run `compatibility.yml` on the commit, and record the run in `docs/COMPATIBILITY.md`. Finish the notes, and what
+   `SECURITY.md`, the roadmap and the README say of the version: in the README that is "Status" and the coordinates a reader
+   copies (`grep -n 'io.github.johnnycube:kube-kmp-' README.md`).
+3. For an x.y.0 after 1.0.0 take the baseline, as the last change: `python3 compatibility/api_baseline.py take 1.1.0`.
+   1.0.0's is taken already, see "Rules". Run `./gradlew build detektCheck` and commit. Push, and wait until CI and the
+   workflow "Compatibility" are green on that commit. CI rehearses the publication: what does not pass there can no longer
+   be changed under the tag. "Compatibility" starts by itself only when the push changes the library, its build or the test
+   setup; otherwise start it by hand.
+4. Make the signed tag, look at its signature, and push it. The push starts the upload, see below.
+
+   ```
+   git tag -s v1.0.0 -m "kube-kmp 1.0.0"
+   git tag -v v1.0.0
+   git push origin v1.0.0
+   ```
+
+A tag never moves. A mistake is corrected by the next version.
+
+What the tag says of Maven Central must be true before the upload and after it, as the upload changes nothing in the tag.
+
+### The upload to Maven Central
+
+The Gradle plugin `com.vanniktech.maven.publish` makes the publications and uploads them to the
+[Central Portal](https://central.sonatype.com), as "The publication" says. Central's rules are
+[here](https://central.sonatype.org/publish/requirements/).
+
+`.github/workflows/release.yml` runs when a tag `v*` is pushed. Its first job runs in the GitHub environment `release` and
+waits until the maintainer approves it. Then it
+
+1. checks the tag: a release tag, the one the run started from, signed with a key of `.github/allowed_signers`, on a commit
+   of `main`, with the version of the build and its notes in `docs/releases/`. The baseline of each earlier release has to
+   be what its tag has, and `api_baseline.py check --release` has to pass;
+2. runs `./gradlew build detektCheck`, as CI does;
+3. rehearses the publication, as "The publication" shows, with a key made for the run;
+4. uploads it with `./gradlew -Pkubekmp.publication publishToMavenCentral`, the only step that sees the release key and the
+   token. Nothing is published yet: the deployment waits, validated, in the portal.
+
+A second job, after the first has passed, drafts the GitHub release of the tag with its notes. It writes releases and sees
+no secret. A draft is seen by the maintainer alone.
+
+The gates are the ruleset "release tags", which lets only the maintainer create, move or delete a tag `v*`, and the approval
+of the environment. `.github/allowed_signers` comes from the tag itself, so its check finds a mistake, not an attacker.
+
+**Once, before the first upload:**
+
+1. Sign in to the portal with the GitHub account that owns the namespace `io.github.johnnycube`; without it nothing can be
+   uploaded.
+2. Make a GnuPG key for the releases: RSA, and the primary key itself signs, because Central ignores a subkey
+   (`gpg --quick-generate-key "NAME <ADDRESS>" rsa4096 sign 2y`). Name and address are public from then on.
+3. Keep a backup of the secret key, its passphrase and the revocation certificate away from the machine, and try to restore
+   it. A lost key can be replaced by a new one; one that somebody else has must be revoked.
+4. Send the public key to a key server Central reads: `gpg --keyserver keyserver.ubuntu.com --send-keys FINGERPRINT`.
+   Before the key expires, extend it and send it again, and replace the secret `SIGNING_KEY` below.
+5. Make a user token in the portal: View Account, Generate User Token. Its user name and password are not those you sign in
+   with. Generate a new one when it expires or may be known.
+6. In the repository on GitHub, Settings, Rules, a ruleset "release tags" for tags `v*`: only the admin may create, update or
+   delete them. Settings, Environments: the environment `release`, with yourself as required reviewer and the tag rule `v*`
+   as its only deployment ref. Add four environment secrets, and none to the repository:
+
+   | Secret | Value |
+   | --- | --- |
+   | `MAVEN_CENTRAL_USERNAME` | the user name of the token |
+   | `MAVEN_CENTRAL_PASSWORD` | the password of the token |
+   | `SIGNING_KEY` | the secret key, as `gpg --armor --export-secret-keys FINGERPRINT` writes it, all of it |
+   | `SIGNING_KEY_PASSWORD` | its passphrase |
+
+**At each upload:**
+
+1. Push the tag. In the run of "Release" approve the job (Review deployments) and wait until it is green.
+2. Open Deployments in the portal. When the deployment is validated, look at the list of the artifacts once more and publish
+   it, or drop it.
+3. When Central serves the version, build a project outside this repository against it: Gradle builds name
+   `io.github.johnnycube:kube-kmp-client`, Maven builds `kube-kmp-client-jvm`. Then publish the draft of the GitHub release,
+   and say on `main`, in the README and the roadmap, which version is there.
+
+When the upload job fails before the upload, nothing is in the portal and there is no draft. If the cause was not in the
+tag, such as a network failure, run it again: in Actions, "Release", Run workflow, with "Use workflow from" the tag `v1.0.0`
+and the same tag as input. The environment takes no branch, and the job refuses an input that is not the tag it runs from.
+If the cause is in the tag, the next version corrects it. A deployment that was uploaded twice: drop one. A run again finds
+the draft of the first and leaves it.
+
+**What cannot be undone:** a version on Central can never be changed, replaced or deleted. Until "Publish" is pressed an upload
+can be dropped.

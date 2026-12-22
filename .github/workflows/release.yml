@@ -1,0 +1,162 @@
+name: Release
+
+# Uploads the JVM artifacts of a release tag to Maven Central, as a deployment that waits in the Central Portal, and then
+# drafts the GitHub release with the notes of the tag. Nothing is published until the maintainer presses Publish in the
+# portal, which cannot be undone, and publishes the draft; see "The upload to Maven Central" in CONTRIBUTING.md. Again by
+# hand, for a tag that is already pushed: Run workflow, "Use workflow from" the tag, and the same tag as input; the
+# environment `release` takes no other ref.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to upload, such as v1.0.1
+        required: true
+        type: string
+
+# The upload only reads the repository. The secrets are those of the environment `release`, which a reviewer has to approve.
+# The draft of the GitHub release, a job of its own after the upload, writes releases and sees no secret.
+permissions:
+  contents: read
+
+# One upload at a time. A second run waits while the first runs; GitHub keeps only one waiting run, so a third cancels the
+# second while it waits. Nothing cancels a run that has started.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+# Actions are pinned by commit, with the same pins as ci.yml. Nothing is read from or written to a cache: a release builds
+# from the tag and from what gradle/verification-metadata.xml and mise.lock allow, and nothing else.
+
+jobs:
+  maven-central:
+    name: Upload to Maven Central
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: release
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      # The whole history and the tags, for the check of the earlier baselines.
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The gates are the ruleset that lets only the maintainer make tags v*, and the approval of the environment. This
+      # checks that the tag is what a release has to be: a release tag, the one the run was started from, signed by a key of
+      # .github/allowed_signers (which comes from the tag itself), on a commit of main, at the commit checked out, with the
+      # version of the build, and with its notes. The baseline of each earlier release is what its tag has, and that of this
+      # one is there.
+      - name: Check the tag
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$TAG" =~ ^v[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]] || fail "$TAG is no release tag"
+          [ "$REF" = "refs/tags/$TAG" ] || fail "the run was started from $REF, not from the tag $TAG"
+          # The checkout may hold a tag without its signature in its place: fetch the tag itself.
+          git fetch --quiet --no-tags --force origin "+refs/tags/$TAG:refs/tags/$TAG"
+          [ "$(git cat-file -t "refs/tags/$TAG")" = tag ] || fail "$TAG is no signed tag"
+          # A signed tag that was pushed under another name keeps its own name inside.
+          [ "$(git for-each-ref --format='%(tag)' "refs/tags/$TAG")" = "$TAG" ] || fail "$TAG names another tag inside"
+          [ "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$(git rev-parse HEAD)" ] || fail "$TAG is not the commit checked out"
+          git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor HEAD origin/main || fail "$TAG is on no commit of main"
+          git -c gpg.ssh.allowedSignersFile=.github/allowed_signers tag -v "$TAG" || fail "$TAG is not signed by a key of .github/allowed_signers"
+          version="$(sed -n 's/^    version = "\(.*\)"$/\1/p' build.gradle.kts)"
+          [ "v$version" = "$TAG" ] || fail "the build has the version $version, not that of $TAG"
+          [ -s "docs/releases/v$version.md" ] || fail "docs/releases/v$version.md, the notes of $TAG, is missing"
+          for folder in compatibility/api-baseline/[0-9]*/; do
+            release="$(basename "$folder")"
+            [ "$release" = "$version" ] && continue
+            [ "$(git rev-parse "refs/tags/v$release:compatibility/api-baseline/$release")" = \
+              "$(git rev-parse "HEAD:compatibility/api-baseline/$release")" ] || fail "$folder is not what the tag v$release has"
+          done
+          python3 -B compatibility/api_baseline.py check --release
+
+      # The JDK of mise.toml, checked against its sum in mise.lock.
+      - name: Set up the JDK
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.0
+          sha256: b917962e5d89fb23b9b7ae313bcae836b8270f52a8627b2c62451bb36db0615c
+          install_args: java
+          cache: false
+
+      # Also validates gradle/wrapper/gradle-wrapper.jar against the checksums Gradle publishes.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
+
+      # What CI runs on every commit.
+      - name: Build
+        run: ./gradlew build detektCheck --stacktrace
+
+      # The same steps as in ci.yml, with a key made for the run: the release key signs nothing but what is uploaded, and no
+      # build before the upload sees it or the token.
+      - name: Rehearse the publication
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --passphrase '' --quick-generate-key 'kube-kmp rehearsal <rehearsal@example.org>' rsa3072 sign 1d
+          ORG_GRADLE_PROJECT_signingInMemoryKey="$(gpg --batch --armor --export-secret-keys rehearsal@example.org)"
+          export ORG_GRADLE_PROJECT_signingInMemoryKey
+          ./gradlew -Pkubekmp.publication checkPublication rehearsalConsumer --stacktrace
+          ./gradlew -Pkubekmp.publication -Pkubekmp.next publishAllPublicationsToRehearsalRepository --stacktrace
+          ./gradlew -p build/publication/consumer check --stacktrace
+          # checkPublication sees that every signature is there; this, that each is good. The key is the only one here.
+          find build/publication/repository -name '*.asc' -print0 | while IFS= read -r -d '' signature; do
+            gpg --batch --verify "$signature" "${signature%.asc}" 2>/dev/null || { echo "::error::$signature is no good signature"; exit 1; }
+          done
+
+      # A deployment in the Central Portal, validated and waiting for Publish (automaticRelease = false,
+      # publication/publication.gradle.kts). A build of its own, after every check: the plugin uploads when a build ends and
+      # every task of it has passed.
+      - name: Upload to Maven Central
+        env:
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: ./gradlew -Pkubekmp.publication publishToMavenCentral --stacktrace
+
+  # A draft, so that the release shows on GitHub only when the maintainer publishes it, after Publish in the portal: until
+  # then the notes would point to a version that Central does not serve. A run again by hand finds the draft there and
+  # leaves it.
+  github-release:
+    name: Draft the GitHub release
+    needs: maven-central
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+
+      # The upload job checked the tag, the commit and the notes; this job runs only after it passed.
+      - name: Draft the release with the notes of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::notice::The release $TAG is there already; it stays as it is"
+            exit 0
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "kube-kmp $version" \
+            --notes-file "docs/releases/v$version.md"

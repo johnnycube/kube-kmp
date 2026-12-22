@@ -45,5 +45,7 @@ exceptions:
     reason: "tried on 2026-12-20 on kube-kmp-writes: pitest 1.31 does not know what Kotlin generates, so most survivors are in such code; what it found in real code, three checks of empty parts and a digit range, has tests now"
   - rule: repo/codeowners
     reason: "one maintainer, who sees every pull request anyway"
+  - rule: release/checksums
+    reason: "the release goes to Maven Central, where every file has its checksums beside it (checkPublication checks them); there are no files on GitHub"
   - rule: release/provenance/maven
-    reason: "not decided yet: the release workflow is not written; an attestation would need it to write id-token and attestations. The files are signed with the release key"
+    reason: "not decided yet: an attestation needs the release job to write id-token and attestations, which it does not; the files are signed with the release key"

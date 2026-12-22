@@ -85,7 +85,15 @@ The public classes are no data classes any more, so that 1.x can add properties 
   so a key next to it is still found; `config/gitleaks-planted.sh` plants one in each of these files to check that. The
   goldens of the kubeconfig import show the label of a PEM block, such as `PEM EC PRIVATE KEY`, and no longer its first line.
 - A hook checks that each section of `CONTRIBUTING.md` that a file names is there.
-- `.github/allowed_signers` names the key that signs the release tags, for the release workflow to come.
+- `.github/allowed_signers` names the key that signs the release tags, which `release.yml` checks.
+- `checkApiBaseline`, part of `check`, holds the ABI dumps to `compatibility/api-baseline/`: the baseline of 1.0.0 is taken,
+  without the plumbing marked `@InternalKubeKmpApi` (`internal.txt`), and a change that compiled code would notice fails the
+  build even after `updateKotlinAbi`. The rules are in the README, "What 1.x will keep". `testCompatibilityScripts` runs the
+  self-test of `compatibility/api_baseline.py`. Both need `python3`.
+- `release.yml` uploads a signed release tag to Maven Central, after the approval of the environment `release` and checks of
+  the tag, its version, its notes and the baselines, and drafts the GitHub release with the notes. The deployment waits in the
+  Central Portal until the maintainer presses Publish. `CONTRIBUTING.md`, "Releasing", says how.
+- `compatibility.yml` tests only the commit a run starts from; it no longer takes a `ref`. CodeQL can be started by hand.
 - `mise.toml` names the JDK and the tools of a developer and of CI. `.pre-commit-config.yaml` has the checks of a commit.
 
 ## Documentation
