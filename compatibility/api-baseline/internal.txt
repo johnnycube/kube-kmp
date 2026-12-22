@@ -1,0 +1,34 @@
+# The plumbing that kube-kmp's modules share and that is marked @InternalKubeKmpApi: outside the promise of 1.x (rule 6 of
+# the README). Only the dumps of kube-kmp-client and kube-kmp-writes have it (the root build.gradle.kts, `dumpsPlumbing`);
+# those of the other modules leave it out already. `api_baseline.py take` leaves what is listed here out of the baseline,
+# and `check` holds the list to the annotations in the sources of those two modules, by name: a declaration marked there
+# and missing here, or listed here and not marked there, fails it. The form is that of experimental.txt: a class of the JVM
+# dump, with what is nested in it; or a member by its JVM descriptor, and again by what stands after // in the klib dump.
+#
+# A new declaration marked @InternalKubeKmpApi in either module goes here in the same change. In a patch release it must
+# be listed, or the release no longer ships its baseline.
+#
+# A public class keeps what it implements: FakeKubeClient implements KubeWriterProvider, and the baseline holds that
+# supertype and its members in FakeKubeClient, though not KubeWriterProvider itself.
+
+io/github/johnnycube/kubekmp/client/KubeRequests
+io/github/johnnycube/kubekmp/client/KubeResponses
+io/github/johnnycube/kubekmp/client/KubeWriterProvider
+io/github/johnnycube/kubekmp/client/LocalSocket
+io/github/johnnycube/kubekmp/client/LogLineFramer
+io/github/johnnycube/kubekmp/client/LoopbackListener
+io/github/johnnycube/kubekmp/client/RequestSpec
+io/github/johnnycube/kubekmp/client/StreamKind
+io/github/johnnycube/kubekmp/client/WatchLineFramer
+
+io/github/johnnycube/kubekmp/client/GetOptions.toQuery ()Ljava/util/List;
+io.github.johnnycube.kubekmp.client/GetOptions.toQuery|toQuery(){}[0]
+io/github/johnnycube/kubekmp/client/LogOptions.toQuery ()Ljava/util/List;
+io.github.johnnycube.kubekmp.client/LogOptions.toQuery|toQuery(){}[0]
+io/github/johnnycube/kubekmp/client/TableOptions.toQuery ()Ljava/util/List;
+io.github.johnnycube.kubekmp.client/TableOptions.toQuery|toQuery(){}[0]
+io/github/johnnycube/kubekmp/client/WatchOptions.toQuery ()Ljava/util/List;
+io.github.johnnycube.kubekmp.client/WatchOptions.toQuery|toQuery(){}[0]
+
+io/github/johnnycube/kubekmp/client/LocalPortForwardKt.forwardLocalPort (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/client/LoopbackListener;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/LocalPortForwardOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+io.github.johnnycube.kubekmp.client/forwardLocalPort|forwardLocalPort@io.github.johnnycube.kubekmp.writes.KubeWriter(io.github.johnnycube.kubekmp.client.LoopbackListener;io.github.johnnycube.kubekmp.core.ObjectRef;io.github.johnnycube.kubekmp.client.LocalPortForwardOptions;kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.client.LocalPortForward,0:0>){0§<kotlin.Any?>}[0]

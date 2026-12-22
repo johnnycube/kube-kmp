@@ -1,0 +1,88 @@
+public final class io/github/johnnycube/kubekmp/yaml/KubeYaml {
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/yaml/KubeYaml;
+	public final fun decode (Ljava/lang/String;Lio/github/johnnycube/kubekmp/yaml/YamlLimits;Lio/github/johnnycube/kubekmp/yaml/YamlSchema;)Lkotlinx/serialization/json/JsonElement;
+	public static synthetic fun decode$default (Lio/github/johnnycube/kubekmp/yaml/KubeYaml;Ljava/lang/String;Lio/github/johnnycube/kubekmp/yaml/YamlLimits;Lio/github/johnnycube/kubekmp/yaml/YamlSchema;ILjava/lang/Object;)Lkotlinx/serialization/json/JsonElement;
+	public final fun decodeAll (Ljava/lang/String;Lio/github/johnnycube/kubekmp/yaml/YamlLimits;Lio/github/johnnycube/kubekmp/yaml/YamlSchema;)Ljava/util/List;
+	public static synthetic fun decodeAll$default (Lio/github/johnnycube/kubekmp/yaml/KubeYaml;Ljava/lang/String;Lio/github/johnnycube/kubekmp/yaml/YamlLimits;Lio/github/johnnycube/kubekmp/yaml/YamlSchema;ILjava/lang/Object;)Ljava/util/List;
+	public final fun decodeAllWithPositions (Ljava/lang/String;Lio/github/johnnycube/kubekmp/yaml/YamlLimits;Lio/github/johnnycube/kubekmp/yaml/YamlSchema;)Ljava/util/List;
+	public static synthetic fun decodeAllWithPositions$default (Lio/github/johnnycube/kubekmp/yaml/KubeYaml;Ljava/lang/String;Lio/github/johnnycube/kubekmp/yaml/YamlLimits;Lio/github/johnnycube/kubekmp/yaml/YamlSchema;ILjava/lang/Object;)Ljava/util/List;
+	public final fun encode (Lkotlinx/serialization/json/JsonElement;Lio/github/johnnycube/kubekmp/yaml/YamlEncodeOptions;)Ljava/lang/String;
+	public static synthetic fun encode$default (Lio/github/johnnycube/kubekmp/yaml/KubeYaml;Lkotlinx/serialization/json/JsonElement;Lio/github/johnnycube/kubekmp/yaml/YamlEncodeOptions;ILjava/lang/Object;)Ljava/lang/String;
+	public final fun encodeAll (Ljava/util/List;Lio/github/johnnycube/kubekmp/yaml/YamlEncodeOptions;)Ljava/lang/String;
+	public static synthetic fun encodeAll$default (Lio/github/johnnycube/kubekmp/yaml/KubeYaml;Ljava/util/List;Lio/github/johnnycube/kubekmp/yaml/YamlEncodeOptions;ILjava/lang/Object;)Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/yaml/YamlDecodeException : java/lang/Exception {
+	public fun <init> (Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;IILjava/lang/String;)V
+	public final fun getColumn ()I
+	public final fun getKind ()Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public final fun getLine ()I
+	public final fun getReason ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind : java/lang/Enum {
+	public static final field DuplicateKey Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static final field InvalidValue Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static final field Limit Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static final field Syntax Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static final field Unsupported Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+}
+
+public final class io/github/johnnycube/kubekmp/yaml/YamlDocument {
+	public fun <init> (Lkotlinx/serialization/json/JsonElement;Ljava/util/Map;)V
+	public final fun getElement ()Lkotlinx/serialization/json/JsonElement;
+	public final fun getPositions ()Ljava/util/Map;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/yaml/YamlEncodeOptions {
+	public fun <init> ()V
+	public fun <init> (ZI)V
+	public synthetic fun <init> (ZIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxDepth ()I
+	public final fun getSortKeys ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/yaml/YamlLimits {
+	public static final field Companion Lio/github/johnnycube/kubekmp/yaml/YamlLimits$Companion;
+	public fun <init> (IIIIII)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxAliasExpandedNodes ()I
+	public final fun getMaxDepth ()I
+	public final fun getMaxDocuments ()I
+	public final fun getMaxInputChars ()I
+	public final fun getMaxKeyChars ()I
+	public final fun getMaxNodes ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/yaml/YamlLimits$Companion {
+	public final fun getDescriptor ()Lio/github/johnnycube/kubekmp/yaml/YamlLimits;
+	public final fun getKubeconfig ()Lio/github/johnnycube/kubekmp/yaml/YamlLimits;
+	public final fun getManifests ()Lio/github/johnnycube/kubekmp/yaml/YamlLimits;
+}
+
+public final class io/github/johnnycube/kubekmp/yaml/YamlPosition {
+	public fun <init> (II)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getColumn ()I
+	public final fun getLine ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/yaml/YamlSchema : java/lang/Enum {
+	public static final field Core Lio/github/johnnycube/kubekmp/yaml/YamlSchema;
+	public static final field Kubernetes Lio/github/johnnycube/kubekmp/yaml/YamlSchema;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/yaml/YamlSchema;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/yaml/YamlSchema;
+}
+

@@ -1,0 +1,441 @@
+public final class io/github/johnnycube/kubekmp/auth/oidc/AuthorizationRequest {
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/auth/oidc/AuthorizationRequest;
+	public final fun buildUrl (Ljava/lang/String;Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/auth/oidc/PkceChallenge;Ljava/util/Map;)Ljava/lang/String;
+	public static synthetic fun buildUrl$default (Lio/github/johnnycube/kubekmp/auth/oidc/AuthorizationRequest;Ljava/lang/String;Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/auth/oidc/PkceChallenge;Ljava/util/Map;ILjava/lang/Object;)Ljava/lang/String;
+	public final fun getRESERVED_PARAMETERS ()Ljava/util/Set;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/CallbackProblem : java/lang/Enum {
+	public static final field ALREADY_USED Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public static final field EXPIRED Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public static final field ISSUER_MISMATCH Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public static final field ISSUER_MISSING Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public static final field MALFORMED Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public static final field MISSING_CODE Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public static final field REDIRECT_MISMATCH Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public static final field STATE_MISMATCH Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/CallbackResult {
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/CallbackResult$ProviderError : io/github/johnnycube/kubekmp/auth/oidc/CallbackResult {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getError ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Rejected : io/github/johnnycube/kubekmp/auth/oidc/CallbackResult {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProblem ()Lio/github/johnnycube/kubekmp/auth/oidc/CallbackProblem;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/CallbackResult$Success : io/github/johnnycube/kubekmp/auth/oidc/CallbackResult {
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCode ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public final fun getCodeVerifier ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public final fun getRedirectUri ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/ConsentReason : java/lang/Enum {
+	public static final field CA_CHANGED Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;
+	public static final field NEW_SERVER Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/EpochClock {
+	public abstract fun nowEpochSeconds ()J
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/IdTokenClaims {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenClaims$Companion;
+	public static final field DEFAULT_SKEW_SECONDS J
+	public final fun getAudience ()Ljava/util/List;
+	public final fun getAuthorizedParty ()Ljava/lang/String;
+	public final fun getEmail ()Ljava/lang/String;
+	public final fun getExpiresAt ()Ljava/lang/Long;
+	public final fun getIssuedAt ()Ljava/lang/Long;
+	public final fun getIssuer ()Ljava/lang/String;
+	public final fun getNonce ()Ljava/lang/String;
+	public final fun getPreferredUsername ()Ljava/lang/String;
+	public final fun getSubject ()Ljava/lang/String;
+	public final fun sameIdentityAs (Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenClaims;)Z
+	public fun toString ()Ljava/lang/String;
+	public final fun validate (Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;JJ)Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static synthetic fun validate$default (Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenClaims;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/core/Secret;JJILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/IdTokenClaims$Companion {
+	public final fun decode (Lio/github/johnnycube/kubekmp/core/Secret;)Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenClaims;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem : java/lang/Enum {
+	public static final field AUDIENCE_MISMATCH Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static final field AUTHORIZED_PARTY_MISMATCH Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static final field EXPIRED Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static final field IDENTITY_CHANGED Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static final field ISSUED_IN_FUTURE Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static final field ISSUER_MISMATCH Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static final field MALFORMED Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static final field MISSING_EXPIRY Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static final field MISSING_SUBJECT Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static final field NONCE_MISMATCH Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/LoginReason : java/lang/Enum {
+	public static final field ID_TOKEN_REJECTED Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
+	public static final field MISSING_ID_TOKEN Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
+	public static final field NEEDS_REAUTHENTICATION Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
+	public static final field NO_REFRESH_TOKEN Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
+	public static final field NO_SESSION Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
+	public static final field REFRESH_REJECTED Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/LogoutResult : java/lang/Enum {
+	public static final field NOTHING_TO_REVOKE Lio/github/johnnycube/kubekmp/auth/oidc/LogoutResult;
+	public static final field REVOCATION_FAILED Lio/github/johnnycube/kubekmp/auth/oidc/LogoutResult;
+	public static final field REVOCATION_NOT_SUPPORTED Lio/github/johnnycube/kubekmp/auth/oidc/LogoutResult;
+	public static final field REVOKED Lio/github/johnnycube/kubekmp/auth/oidc/LogoutResult;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/LogoutResult;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/oidc/LogoutResult;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/OidcIdentity {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCanonicalIssuer ()Ljava/lang/String;
+	public final fun getClientId ()Ljava/lang/String;
+	public final fun getImportedSessionId ()Ljava/lang/String;
+	public final fun getIssuer ()Ljava/lang/String;
+	public final fun getKey ()Ljava/lang/String;
+	public final fun getScopes ()Ljava/util/Set;
+	public fun hashCode ()I
+	public final fun imported (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;
+	public final fun isImported ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/OidcSessionManager {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/oidc/OidcSessionManager$Companion;
+	public static final field MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS J
+	public static final field REFRESH_COOLDOWN_SECONDS J
+	public final fun bearerToken (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getIdentity ()Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;
+	public final fun logout (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun onUnauthorized (Lio/github/johnnycube/kubekmp/core/Secret;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun storeLogin (Lio/github/johnnycube/kubekmp/auth/oidc/TokenSet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/OidcSessionManager$Companion {
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/OidcSessionRegistry {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/oidc/OidcSessionRegistry$Companion;
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/TokenStore;Lio/github/johnnycube/kubekmp/auth/oidc/TokenEndpoint;Lio/github/johnnycube/kubekmp/auth/oidc/EpochClock;Lkotlinx/coroutines/CoroutineScope;Lio/github/johnnycube/kubekmp/auth/oidc/TokenRevocation;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/TokenStore;Lio/github/johnnycube/kubekmp/auth/oidc/TokenEndpoint;Lio/github/johnnycube/kubekmp/auth/oidc/EpochClock;Lkotlinx/coroutines/CoroutineScope;Lio/github/johnnycube/kubekmp/auth/oidc/TokenRevocation;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun session (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;)Lio/github/johnnycube/kubekmp/auth/oidc/OidcSessionManager;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/OidcSessionRegistry$Companion {
+	public final fun getDEFAULT_REFRESH_TIMEOUT-UwyO8pc ()J
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/PendingAuthorization {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/oidc/PendingAuthorization$Companion;
+	public static final field MAX_TTL_SECONDS J
+	public final fun authorizationUrl (Ljava/lang/String;Ljava/util/Map;)Ljava/lang/String;
+	public static synthetic fun authorizationUrl$default (Lio/github/johnnycube/kubekmp/auth/oidc/PendingAuthorization;Ljava/lang/String;Ljava/util/Map;ILjava/lang/Object;)Ljava/lang/String;
+	public final fun getCreatedAtEpochSeconds ()J
+	public final fun getIdentity ()Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;
+	public final fun getNonce ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public final fun getPkce ()Lio/github/johnnycube/kubekmp/auth/oidc/PkceChallenge;
+	public final fun getRedirectUri ()Ljava/lang/String;
+	public final fun getState ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public final fun getTtlSeconds ()J
+	public fun toString ()Ljava/lang/String;
+	public final fun validateCallback (Ljava/lang/String;JZ)Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult;
+	public static synthetic fun validateCallback$default (Lio/github/johnnycube/kubekmp/auth/oidc/PendingAuthorization;Ljava/lang/String;JZILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/CallbackResult;
+	public final fun validateIdToken (Lio/github/johnnycube/kubekmp/core/Secret;J)Lio/github/johnnycube/kubekmp/auth/oidc/IdTokenProblem;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/PendingAuthorization$Companion {
+	public final fun create (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Ljava/lang/String;Lio/github/johnnycube/kubekmp/crypto/SecureRandomBytes;Lio/github/johnnycube/kubekmp/crypto/Sha256;JJ)Lio/github/johnnycube/kubekmp/auth/oidc/PendingAuthorization;
+	public static synthetic fun create$default (Lio/github/johnnycube/kubekmp/auth/oidc/PendingAuthorization$Companion;Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Ljava/lang/String;Lio/github/johnnycube/kubekmp/crypto/SecureRandomBytes;Lio/github/johnnycube/kubekmp/crypto/Sha256;JJILjava/lang/Object;)Lio/github/johnnycube/kubekmp/auth/oidc/PendingAuthorization;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/Pkce {
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/auth/oidc/Pkce;
+	public final fun create (Lio/github/johnnycube/kubekmp/crypto/SecureRandomBytes;Lio/github/johnnycube/kubekmp/crypto/Sha256;)Lio/github/johnnycube/kubekmp/auth/oidc/PkceChallenge;
+	public final fun fromVerifier (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/crypto/Sha256;)Lio/github/johnnycube/kubekmp/auth/oidc/PkceChallenge;
+	public final fun randomToken (Lio/github/johnnycube/kubekmp/crypto/SecureRandomBytes;I)Lio/github/johnnycube/kubekmp/core/Secret;
+	public static synthetic fun randomToken$default (Lio/github/johnnycube/kubekmp/auth/oidc/Pkce;Lio/github/johnnycube/kubekmp/crypto/SecureRandomBytes;IILjava/lang/Object;)Lio/github/johnnycube/kubekmp/core/Secret;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/PkceChallenge {
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChallenge ()Ljava/lang/String;
+	public final fun getMethod ()Ljava/lang/String;
+	public final fun getVerifier ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/ProviderMetadata {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadata$Companion;
+	public final fun getAuthorizationEndpoint ()Ljava/lang/String;
+	public final fun getIssuer ()Ljava/lang/String;
+	public final fun getIssuerParameterSupported ()Z
+	public final fun getRevocationEndpoint ()Ljava/lang/String;
+	public final fun getTokenEndpoint ()Ljava/lang/String;
+	public final fun getTokenEndpointAuthMethodsSupported ()Ljava/util/List;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/ProviderMetadata$Companion {
+	public final fun discoveryUrl (Ljava/lang/String;)Ljava/lang/String;
+	public final fun fromJson (Lkotlinx/serialization/json/JsonObject;Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;)Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadata;
+	public final fun issuerMatches (Ljava/lang/String;Ljava/lang/String;)Z
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataException : java/lang/IllegalArgumentException {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem;)V
+	public final fun getProblem ()Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem : java/lang/Enum {
+	public static final field INSECURE_ENDPOINT Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem;
+	public static final field ISSUER_MISMATCH Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem;
+	public static final field MISSING_AUTHORIZATION_ENDPOINT Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem;
+	public static final field MISSING_TOKEN_ENDPOINT Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem;
+	public static final field S256_NOT_SUPPORTED Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/oidc/ProviderMetadataProblem;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/RefreshResult {
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/RefreshResult$InvalidGrant : io/github/johnnycube/kubekmp/auth/oidc/RefreshResult {
+	public fun <init> (Ljava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDescription ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/RefreshResult$Success : io/github/johnnycube/kubekmp/auth/oidc/RefreshResult {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getTokens ()Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/RefreshResult$TransientFailure : io/github/johnnycube/kubekmp/auth/oidc/RefreshResult {
+	public fun <init> (Ljava/lang/Throwable;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCause ()Ljava/lang/Throwable;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/RefusalReason : java/lang/Enum {
+	public static final field CA_NOT_VERIFIED Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;
+	public static final field NOT_HTTPS Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/RevocationResult {
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/RevocationResult$Failed : io/github/johnnycube/kubekmp/auth/oidc/RevocationResult {
+	public fun <init> (Ljava/lang/Throwable;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCause ()Ljava/lang/Throwable;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/RevocationResult$NotSupported : io/github/johnnycube/kubekmp/auth/oidc/RevocationResult {
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/auth/oidc/RevocationResult$NotSupported;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/RevocationResult$Revoked : io/github/johnnycube/kubekmp/auth/oidc/RevocationResult {
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/auth/oidc/RevocationResult$Revoked;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/ServerAllowList {
+	public fun <init> (Ljava/lang/String;Ljava/util/Collection;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/Collection;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun allow (Lio/github/johnnycube/kubekmp/core/ServerOrigin;)Lio/github/johnnycube/kubekmp/auth/oidc/ServerAllowList;
+	public final fun check (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/core/ServerOrigin;)Lio/github/johnnycube/kubekmp/auth/oidc/ServerBinding;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIdentityKey ()Ljava/lang/String;
+	public final fun getServers ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun remove (Lio/github/johnnycube/kubekmp/core/ServerOrigin;)Lio/github/johnnycube/kubekmp/auth/oidc/ServerAllowList;
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/ServerBinding {
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Allowed : io/github/johnnycube/kubekmp/auth/oidc/ServerBinding {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/ServerAllowList;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getUpdatedList ()Lio/github/johnnycube/kubekmp/auth/oidc/ServerAllowList;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/ServerBinding$ConsentRequired : io/github/johnnycube/kubekmp/auth/oidc/ServerBinding {
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/ServerOrigin;Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;I)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowedServerCount ()I
+	public final fun getReason ()Lio/github/johnnycube/kubekmp/auth/oidc/ConsentReason;
+	public final fun getServer ()Lio/github/johnnycube/kubekmp/core/ServerOrigin;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/ServerBinding$Refused : io/github/johnnycube/kubekmp/auth/oidc/ServerBinding {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Lio/github/johnnycube/kubekmp/auth/oidc/RefusalReason;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/SessionResult {
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/SessionResult$LoginRequired : io/github/johnnycube/kubekmp/auth/oidc/SessionResult {
+	public fun <init> (Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Lio/github/johnnycube/kubekmp/auth/oidc/LoginReason;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/SessionResult$RejectedByServer : io/github/johnnycube/kubekmp/auth/oidc/SessionResult {
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/auth/oidc/SessionResult$RejectedByServer;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/SessionResult$Unavailable : io/github/johnnycube/kubekmp/auth/oidc/SessionResult {
+	public fun <init> (Ljava/lang/Throwable;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCause ()Ljava/lang/Throwable;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/SessionResult$Valid : io/github/johnnycube/kubekmp/auth/oidc/SessionResult {
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBearerToken ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/TokenEndpoint {
+	public abstract fun refresh (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/core/Secret;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/TokenEndpointTimeoutException : java/lang/Exception {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getTimeout-UwyO8pc ()J
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/TokenExpiry {
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/auth/oidc/TokenExpiry;
+	public static final field MAX_LIFETIME_SECONDS J
+	public static final field MAX_REFRESH_SKEW_SECONDS J
+	public static final field MIN_LIFETIME_SECONDS J
+	public final fun expiresAt (Ljava/lang/Long;Ljava/lang/Long;J)J
+	public final fun refreshSkew (Lio/github/johnnycube/kubekmp/auth/oidc/TokenSet;)J
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/TokenResponse {
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/Long;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAccessToken ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public final fun getExpiresInSeconds ()Ljava/lang/Long;
+	public final fun getIdToken ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public final fun getRefreshToken ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/TokenRevocation {
+	public abstract fun revoke (Lio/github/johnnycube/kubekmp/auth/oidc/OidcIdentity;Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/auth/oidc/TokenTypeHint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/TokenSet {
+	public static final field Companion Lio/github/johnnycube/kubekmp/auth/oidc/TokenSet$Companion;
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;JJLio/github/johnnycube/kubekmp/core/Secret;Z)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/core/Secret;Lio/github/johnnycube/kubekmp/core/Secret;JJLio/github/johnnycube/kubekmp/core/Secret;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAccessToken ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public final fun getExpiresAtEpochSeconds ()J
+	public final fun getIdToken ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public final fun getNeedsReauthentication ()Z
+	public final fun getObtainedAtEpochSeconds ()J
+	public final fun getRefreshToken ()Lio/github/johnnycube/kubekmp/core/Secret;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/TokenSet$Companion {
+	public final fun fromResponse (Lio/github/johnnycube/kubekmp/auth/oidc/TokenResponse;J)Lio/github/johnnycube/kubekmp/auth/oidc/TokenSet;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/auth/oidc/TokenStore {
+	public abstract fun clear (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun load (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun save (Ljava/lang/String;Lio/github/johnnycube/kubekmp/auth/oidc/TokenSet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/auth/oidc/TokenTypeHint : java/lang/Enum {
+	public static final field ACCESS_TOKEN Lio/github/johnnycube/kubekmp/auth/oidc/TokenTypeHint;
+	public static final field REFRESH_TOKEN Lio/github/johnnycube/kubekmp/auth/oidc/TokenTypeHint;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/auth/oidc/TokenTypeHint;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/auth/oidc/TokenTypeHint;
+}
+

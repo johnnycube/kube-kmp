@@ -127,6 +127,42 @@ Not there yet: attach, a local port-forward listener on iOS, cloud provider logi
 What 1.0 needs is in [docs/ROADMAP.md](docs/ROADMAP.md). Which Kubernetes versions each release was tested against,
 and where to see the latest run of the test matrix, is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
+## What 1.x will keep
+
+The rules the API follows from 1.0.0 on. For compiled code, the ABI dumps of every x.y.0 release stay in
+`compatibility/api-baseline/`, and the build fails when today's API lacks something of them (`checkApiBaseline`); until 1.0.0 is
+tagged, the dumps are held to the baseline 1.0.0 will have. Source compatibility, such as the names and the order of
+parameters, is held by review.
+
+1. No public class is a data class. A new property comes last in the constructor and has a default; the old constructor
+   stays for compiled code, hidden and with the defaults it had. Do not rely on the text of `toString`. The default of a
+   setting (`KubeClientConfig`, `TransportConfig`, the limits) may change, with a note.
+2. `KubeClient`, `KubeWriter`, `ExecSession`, `PortForwardConnection` and `LocalPortForward` are implemented by this library
+   only, and may get members in a minor release. Call them; do not implement them, `by` included. The compiler asks for an
+   opt-in (`KubeClientImplementation`, `KubeHandleImplementation`), and who gives it accepts that a minor release may break
+   that class. Java, `java.lang.reflect.Proxy` and the mocking libraries are not stopped, and no promise holds for them. For
+   tests there is `FakeKubeClient`.
+3. An enum may get a constant in a minor release, and a sealed type other than `KubeException` another kind, because
+   Kubernetes adds reasons and kinds. Write an `else`.
+4. The five direct kinds of `KubeException` (`Api`, `Unauthenticated`, `Transport`, `Decode`, `NotSent`) are fixed. A new
+   failure comes inside one of them, such as a new kind of `TransportFailure`. A `when` over the five needs no `else`.
+5. A function never gets a further parameter, not even one with a default. It gets an overload.
+6. Declarations marked `@InternalKubeKmpApi` are outside the promise: the plumbing the modules share, which needs an opt-in
+   and may change in any release. So are experimental declarations; there are none.
+7. The promise covers the JVM artifacts, which Android uses. The iOS targets are compiled in the build and are not
+   published in 1.0 ([decision 0005](docs/decisions/0005-jvm-artifacts-only.md)).
+8. The JVM artifacts need Java 17 and, on Android, API level 30 (Android 11), which `checkAndroidApi` holds them to. The
+   build compiles against the class library of Java 17. Either level rises only in a minor release, with a note, never in a
+   patch. The Kubernetes versions are the four newest minors, by the
+   [support policy](docs/COMPATIBILITY.md#3-support-policy): a Kubernetes version is dropped only in a minor release too.
+9. Use all kube-kmp artifacts at one version. An interface in one of them is implemented in another, so a mix may lack a
+   method that a caller compiled against. Gradle sees to it: each artifact has constraints on the others, so the highest
+   version asked for is the version of all. Maven does not read the constraints of a dependency: a Maven build names every
+   kube-kmp artifact it uses, with one version property.
+
+A consumer compiles with Kotlin 2.3.0 or newer, and resolves the standard library 2.4.10, which kotlinx.serialization and
+snakeyaml-engine-kmp ask for.
+
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test the library, how to send a change and which rules it follows.

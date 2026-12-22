@@ -492,3 +492,38 @@ val checkNoDataClasses = tasks.register<CheckNoDataClasses>("checkNoDataClasses"
 tasks.named("check") {
     dependsOn(checkNoDataClasses)
 }
+
+// checkKotlinAbi ties the dumps in api/ to the code, but passes after any change once updateKotlinAbi has run. This holds
+// them to the baselines of the releases in compatibility/api-baseline/, see the header of compatibility/api_baseline.py.
+// Both tasks need python3, the standard library only.
+val checkApiBaseline = tasks.register<Exec>("checkApiBaseline") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Checks that the public API still has what the baselines of the releases have."
+    inputs.files("compatibility/api_baseline.py", "build.gradle.kts").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("compatibility/api-baseline").withPathSensitivity(PathSensitivity.RELATIVE)
+    // The dumps, and the sources for their opt-in markers and the plumbing.
+    inputs.files(fileTree(rootDir) { include("kube-kmp-*/api/*.api", "kube-kmp-*/src/*Main/**/*.kt") })
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    val report = layout.buildDirectory.file("reports/compatibility/api-baseline.txt")
+    outputs.file(report)
+    workingDir = rootDir
+    commandLine("python3", "-B", "compatibility/api_baseline.py", "check")
+    doLast { report.get().asFile.writeText("ok\n") }
+    // After a dump update in the same build.
+    mustRunAfter(published.map { "${it.path}:updateKotlinAbi" })
+}
+
+val testCompatibilityScripts = tasks.register<Exec>("testCompatibilityScripts") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Runs the self-test of compatibility/api_baseline.py."
+    inputs.files(fileTree("compatibility") { include("*.py") }).withPathSensitivity(PathSensitivity.RELATIVE)
+    val report = layout.buildDirectory.file("reports/compatibility/scripts.txt")
+    outputs.file(report)
+    workingDir = rootDir.resolve("compatibility")
+    commandLine("python3", "-B", "-m", "unittest", "discover", "-s", ".")
+    doLast { report.get().asFile.writeText("ok\n") }
+}
+
+tasks.named("check") {
+    dependsOn(checkApiBaseline, testCompatibilityScripts)
+}

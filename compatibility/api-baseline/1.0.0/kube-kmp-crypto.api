@@ -1,0 +1,27 @@
+public final class io/github/johnnycube/kubekmp/crypto/CertificateFormatException : java/lang/IllegalArgumentException {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun getReason ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/crypto/PlatformCrypto {
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/crypto/PlatformCrypto;
+	public final fun getSecureRandom ()Lio/github/johnnycube/kubekmp/crypto/SecureRandomBytes;
+	public final fun getSha256 ()Lio/github/johnnycube/kubekmp/crypto/Sha256;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/crypto/SecureRandomBytes {
+	public abstract fun next (I)[B
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/crypto/Sha256 {
+	public abstract fun digest ([B)[B
+}
+
+public final class io/github/johnnycube/kubekmp/crypto/Spki {
+	public static final field INSTANCE Lio/github/johnnycube/kubekmp/crypto/Spki;
+	public final fun certificatesFromPem (Ljava/lang/String;)Ljava/util/List;
+	public final fun fromCertificate ([B)[B
+	public final fun pinSha256 ([BLio/github/johnnycube/kubekmp/crypto/Sha256;)Ljava/lang/String;
+	public final fun pinSha256Hex ([BLio/github/johnnycube/kubekmp/crypto/Sha256;)Ljava/lang/String;
+}
+

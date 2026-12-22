@@ -1,0 +1,36 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.johnnycube:kube-kmp-crypto>
+abstract fun interface io.github.johnnycube.kubekmp.crypto/SecureRandomBytes { // io.github.johnnycube.kubekmp.crypto/SecureRandomBytes|null[0]
+    abstract fun next(kotlin/Int): kotlin/ByteArray // io.github.johnnycube.kubekmp.crypto/SecureRandomBytes.next|next(kotlin.Int){}[0]
+}
+
+abstract fun interface io.github.johnnycube.kubekmp.crypto/Sha256 { // io.github.johnnycube.kubekmp.crypto/Sha256|null[0]
+    abstract fun digest(kotlin/ByteArray): kotlin/ByteArray // io.github.johnnycube.kubekmp.crypto/Sha256.digest|digest(kotlin.ByteArray){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.crypto/CertificateFormatException : kotlin/IllegalArgumentException { // io.github.johnnycube.kubekmp.crypto/CertificateFormatException|null[0]
+    constructor <init>(kotlin/String) // io.github.johnnycube.kubekmp.crypto/CertificateFormatException.<init>|<init>(kotlin.String){}[0]
+
+    final val reason // io.github.johnnycube.kubekmp.crypto/CertificateFormatException.reason|{}reason[0]
+        final fun <get-reason>(): kotlin/String // io.github.johnnycube.kubekmp.crypto/CertificateFormatException.reason.<get-reason>|<get-reason>(){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.crypto/PlatformCrypto { // io.github.johnnycube.kubekmp.crypto/PlatformCrypto|null[0]
+    final val secureRandom // io.github.johnnycube.kubekmp.crypto/PlatformCrypto.secureRandom|{}secureRandom[0]
+        final fun <get-secureRandom>(): io.github.johnnycube.kubekmp.crypto/SecureRandomBytes // io.github.johnnycube.kubekmp.crypto/PlatformCrypto.secureRandom.<get-secureRandom>|<get-secureRandom>(){}[0]
+    final val sha256 // io.github.johnnycube.kubekmp.crypto/PlatformCrypto.sha256|{}sha256[0]
+        final fun <get-sha256>(): io.github.johnnycube.kubekmp.crypto/Sha256 // io.github.johnnycube.kubekmp.crypto/PlatformCrypto.sha256.<get-sha256>|<get-sha256>(){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.crypto/Spki { // io.github.johnnycube.kubekmp.crypto/Spki|null[0]
+    final fun certificatesFromPem(kotlin/String): kotlin.collections/List<kotlin/ByteArray> // io.github.johnnycube.kubekmp.crypto/Spki.certificatesFromPem|certificatesFromPem(kotlin.String){}[0]
+    final fun fromCertificate(kotlin/ByteArray): kotlin/ByteArray // io.github.johnnycube.kubekmp.crypto/Spki.fromCertificate|fromCertificate(kotlin.ByteArray){}[0]
+    final fun pinSha256(kotlin/ByteArray, io.github.johnnycube.kubekmp.crypto/Sha256): kotlin/String // io.github.johnnycube.kubekmp.crypto/Spki.pinSha256|pinSha256(kotlin.ByteArray;io.github.johnnycube.kubekmp.crypto.Sha256){}[0]
+    final fun pinSha256Hex(kotlin/ByteArray, io.github.johnnycube.kubekmp.crypto/Sha256): kotlin/String // io.github.johnnycube.kubekmp.crypto/Spki.pinSha256Hex|pinSha256Hex(kotlin.ByteArray;io.github.johnnycube.kubekmp.crypto.Sha256){}[0]
+}

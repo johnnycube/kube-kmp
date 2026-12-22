@@ -1,0 +1,421 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.johnnycube:kube-kmp-transport>
+open annotation class io.github.johnnycube.kubekmp.transport/InsecureTlsApi : kotlin/Annotation { // io.github.johnnycube.kubekmp.transport/InsecureTlsApi|null[0]
+    constructor <init>() // io.github.johnnycube.kubekmp.transport/InsecureTlsApi.<init>|<init>(){}[0]
+}
+
+final enum class io.github.johnnycube.kubekmp.transport/HttpMethod : kotlin/Enum<io.github.johnnycube.kubekmp.transport/HttpMethod> { // io.github.johnnycube.kubekmp.transport/HttpMethod|null[0]
+    enum entry DELETE // io.github.johnnycube.kubekmp.transport/HttpMethod.DELETE|null[0]
+    enum entry GET // io.github.johnnycube.kubekmp.transport/HttpMethod.GET|null[0]
+    enum entry HEAD // io.github.johnnycube.kubekmp.transport/HttpMethod.HEAD|null[0]
+    enum entry PATCH // io.github.johnnycube.kubekmp.transport/HttpMethod.PATCH|null[0]
+    enum entry POST // io.github.johnnycube.kubekmp.transport/HttpMethod.POST|null[0]
+    enum entry PUT // io.github.johnnycube.kubekmp.transport/HttpMethod.PUT|null[0]
+
+    final val entries // io.github.johnnycube.kubekmp.transport/HttpMethod.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.transport/HttpMethod> // io.github.johnnycube.kubekmp.transport/HttpMethod.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val idempotent // io.github.johnnycube.kubekmp.transport/HttpMethod.idempotent|{}idempotent[0]
+        final fun <get-idempotent>(): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/HttpMethod.idempotent.<get-idempotent>|<get-idempotent>(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.transport/HttpMethod // io.github.johnnycube.kubekmp.transport/HttpMethod.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.transport/HttpMethod> // io.github.johnnycube.kubekmp.transport/HttpMethod.values|values#static(){}[0]
+}
+
+abstract fun interface <#A: out kotlin/AutoCloseable> io.github.johnnycube.kubekmp.transport/EngineFactory { // io.github.johnnycube.kubekmp.transport/EngineFactory|null[0]
+    abstract fun create(io.github.johnnycube.kubekmp.transport/EngineSpec): #A // io.github.johnnycube.kubekmp.transport/EngineFactory.create|create(io.github.johnnycube.kubekmp.transport.EngineSpec){}[0]
+}
+
+abstract interface io.github.johnnycube.kubekmp.transport/ClientIdentity { // io.github.johnnycube.kubekmp.transport/ClientIdentity|null[0]
+    abstract val id // io.github.johnnycube.kubekmp.transport/ClientIdentity.id|{}id[0]
+        abstract fun <get-id>(): kotlin/String // io.github.johnnycube.kubekmp.transport/ClientIdentity.id.<get-id>|<get-id>(){}[0]
+}
+
+abstract interface io.github.johnnycube.kubekmp.transport/CredentialSource { // io.github.johnnycube.kubekmp.transport/CredentialSource|null[0]
+    abstract suspend fun credentials(): io.github.johnnycube.kubekmp.transport/Credentials // io.github.johnnycube.kubekmp.transport/CredentialSource.credentials|credentials(){}[0]
+    abstract suspend fun onUnauthorized(io.github.johnnycube.kubekmp.transport/Credentials): io.github.johnnycube.kubekmp.transport/Credentials // io.github.johnnycube.kubekmp.transport/CredentialSource.onUnauthorized|onUnauthorized(io.github.johnnycube.kubekmp.transport.Credentials){}[0]
+}
+
+abstract interface io.github.johnnycube.kubekmp.transport/DarwinClientIdentity : io.github.johnnycube.kubekmp.transport/ClientIdentity { // io.github.johnnycube.kubekmp.transport/DarwinClientIdentity|null[0]
+    abstract val identity // io.github.johnnycube.kubekmp.transport/DarwinClientIdentity.identity|{}identity[0]
+        abstract fun <get-identity>(): kotlinx.cinterop/CPointer<cnames.structs/__SecIdentity> // io.github.johnnycube.kubekmp.transport/DarwinClientIdentity.identity.<get-identity>|<get-identity>(){}[0]
+    open val intermediates // io.github.johnnycube.kubekmp.transport/DarwinClientIdentity.intermediates|{}intermediates[0]
+        open fun <get-intermediates>(): kotlin.collections/List<kotlinx.cinterop/CPointer<cnames.structs/__SecCertificate>> // io.github.johnnycube.kubekmp.transport/DarwinClientIdentity.intermediates.<get-intermediates>|<get-intermediates>(){}[0]
+}
+
+sealed interface <#A: out kotlin/Any?> io.github.johnnycube.kubekmp.transport/AttemptOutcome { // io.github.johnnycube.kubekmp.transport/AttemptOutcome|null[0]
+    final class <#A1: out kotlin/Any?> Done : io.github.johnnycube.kubekmp.transport/AttemptOutcome<#A1> { // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Done|null[0]
+        constructor <init>(#A1) // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Done.<init>|<init>(1:0){}[0]
+
+        final val value // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Done.value|{}value[0]
+            final fun <get-value>(): #A1 // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Done.value.<get-value>|<get-value>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Done.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Done.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Done.toString|toString(){}[0]
+    }
+
+    final class Unauthorized : io.github.johnnycube.kubekmp.transport/AttemptOutcome<kotlin/Nothing> { // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Unauthorized|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/KubeException.Api) // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Unauthorized.<init>|<init>(io.github.johnnycube.kubekmp.core.KubeException.Api){}[0]
+
+        final val error // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Unauthorized.error|{}error[0]
+            final fun <get-error>(): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Unauthorized.error.<get-error>|<get-error>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Unauthorized.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Unauthorized.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/AttemptOutcome.Unauthorized.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.johnnycube.kubekmp.transport/Credentials { // io.github.johnnycube.kubekmp.transport/Credentials|null[0]
+    final class Bearer : io.github.johnnycube.kubekmp.transport/Credentials { // io.github.johnnycube.kubekmp.transport/Credentials.Bearer|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/Secret) // io.github.johnnycube.kubekmp.transport/Credentials.Bearer.<init>|<init>(io.github.johnnycube.kubekmp.core.Secret){}[0]
+
+        final val token // io.github.johnnycube.kubekmp.transport/Credentials.Bearer.token|{}token[0]
+            final fun <get-token>(): io.github.johnnycube.kubekmp.core/Secret // io.github.johnnycube.kubekmp.transport/Credentials.Bearer.token.<get-token>|<get-token>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/Credentials.Bearer.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/Credentials.Bearer.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/Credentials.Bearer.toString|toString(){}[0]
+    }
+
+    final class LoginRequired : io.github.johnnycube.kubekmp.transport/Credentials { // io.github.johnnycube.kubekmp.transport/Credentials.LoginRequired|null[0]
+        constructor <init>(kotlin/String) // io.github.johnnycube.kubekmp.transport/Credentials.LoginRequired.<init>|<init>(kotlin.String){}[0]
+
+        final val reason // io.github.johnnycube.kubekmp.transport/Credentials.LoginRequired.reason|{}reason[0]
+            final fun <get-reason>(): kotlin/String // io.github.johnnycube.kubekmp.transport/Credentials.LoginRequired.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/Credentials.LoginRequired.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/Credentials.LoginRequired.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/Credentials.LoginRequired.toString|toString(){}[0]
+    }
+
+    final class Unavailable : io.github.johnnycube.kubekmp.transport/Credentials { // io.github.johnnycube.kubekmp.transport/Credentials.Unavailable|null[0]
+        constructor <init>(kotlin/String, kotlin/Throwable? = ...) // io.github.johnnycube.kubekmp.transport/Credentials.Unavailable.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+
+        final val cause // io.github.johnnycube.kubekmp.transport/Credentials.Unavailable.cause|{}cause[0]
+            final fun <get-cause>(): kotlin/Throwable? // io.github.johnnycube.kubekmp.transport/Credentials.Unavailable.cause.<get-cause>|<get-cause>(){}[0]
+        final val reason // io.github.johnnycube.kubekmp.transport/Credentials.Unavailable.reason|{}reason[0]
+            final fun <get-reason>(): kotlin/String // io.github.johnnycube.kubekmp.transport/Credentials.Unavailable.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/Credentials.Unavailable.toString|toString(){}[0]
+    }
+
+    final object None : io.github.johnnycube.kubekmp.transport/Credentials { // io.github.johnnycube.kubekmp.transport/Credentials.None|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/Credentials.None.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/Credentials.None.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/Credentials.None.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.johnnycube.kubekmp.transport/RetryDecision { // io.github.johnnycube.kubekmp.transport/RetryDecision|null[0]
+    final class Retry : io.github.johnnycube.kubekmp.transport/RetryDecision { // io.github.johnnycube.kubekmp.transport/RetryDecision.Retry|null[0]
+        constructor <init>(kotlin.time/Duration) // io.github.johnnycube.kubekmp.transport/RetryDecision.Retry.<init>|<init>(kotlin.time.Duration){}[0]
+
+        final val delay // io.github.johnnycube.kubekmp.transport/RetryDecision.Retry.delay|{}delay[0]
+            final fun <get-delay>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/RetryDecision.Retry.delay.<get-delay>|<get-delay>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/RetryDecision.Retry.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/RetryDecision.Retry.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/RetryDecision.Retry.toString|toString(){}[0]
+    }
+
+    final object GiveUp : io.github.johnnycube.kubekmp.transport/RetryDecision { // io.github.johnnycube.kubekmp.transport/RetryDecision.GiveUp|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/RetryDecision.GiveUp.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/RetryDecision.GiveUp.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/RetryDecision.GiveUp.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.johnnycube.kubekmp.transport/TlsTrust { // io.github.johnnycube.kubekmp.transport/TlsTrust|null[0]
+    final class CustomCa : io.github.johnnycube.kubekmp.transport/TlsTrust { // io.github.johnnycube.kubekmp.transport/TlsTrust.CustomCa|null[0]
+        constructor <init>(kotlin/String) // io.github.johnnycube.kubekmp.transport/TlsTrust.CustomCa.<init>|<init>(kotlin.String){}[0]
+
+        final val certificateCount // io.github.johnnycube.kubekmp.transport/TlsTrust.CustomCa.certificateCount|{}certificateCount[0]
+            final fun <get-certificateCount>(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TlsTrust.CustomCa.certificateCount.<get-certificateCount>|<get-certificateCount>(){}[0]
+        final val pemBundle // io.github.johnnycube.kubekmp.transport/TlsTrust.CustomCa.pemBundle|{}pemBundle[0]
+            final fun <get-pemBundle>(): kotlin/String // io.github.johnnycube.kubekmp.transport/TlsTrust.CustomCa.pemBundle.<get-pemBundle>|<get-pemBundle>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/TlsTrust.CustomCa.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TlsTrust.CustomCa.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/TlsTrust.CustomCa.toString|toString(){}[0]
+    }
+
+    final class InsecureAcknowledged : io.github.johnnycube.kubekmp.transport/TlsTrust { // io.github.johnnycube.kubekmp.transport/TlsTrust.InsecureAcknowledged|null[0]
+        constructor <init>() // io.github.johnnycube.kubekmp.transport/TlsTrust.InsecureAcknowledged.<init>|<init>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/TlsTrust.InsecureAcknowledged.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TlsTrust.InsecureAcknowledged.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/TlsTrust.InsecureAcknowledged.toString|toString(){}[0]
+    }
+
+    final class Pinned : io.github.johnnycube.kubekmp.transport/TlsTrust { // io.github.johnnycube.kubekmp.transport/TlsTrust.Pinned|null[0]
+        constructor <init>(kotlin.collections/Set<io.github.johnnycube.kubekmp.core/Sha256Fingerprint>, io.github.johnnycube.kubekmp.transport/TlsTrust = ...) // io.github.johnnycube.kubekmp.transport/TlsTrust.Pinned.<init>|<init>(kotlin.collections.Set<io.github.johnnycube.kubekmp.core.Sha256Fingerprint>;io.github.johnnycube.kubekmp.transport.TlsTrust){}[0]
+
+        final val base // io.github.johnnycube.kubekmp.transport/TlsTrust.Pinned.base|{}base[0]
+            final fun <get-base>(): io.github.johnnycube.kubekmp.transport/TlsTrust // io.github.johnnycube.kubekmp.transport/TlsTrust.Pinned.base.<get-base>|<get-base>(){}[0]
+        final val caSpkiSha256 // io.github.johnnycube.kubekmp.transport/TlsTrust.Pinned.caSpkiSha256|{}caSpkiSha256[0]
+            final fun <get-caSpkiSha256>(): kotlin.collections/Set<io.github.johnnycube.kubekmp.core/Sha256Fingerprint> // io.github.johnnycube.kubekmp.transport/TlsTrust.Pinned.caSpkiSha256.<get-caSpkiSha256>|<get-caSpkiSha256>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/TlsTrust.Pinned.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TlsTrust.Pinned.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/TlsTrust.Pinned.toString|toString(){}[0]
+    }
+
+    final object SystemRoots : io.github.johnnycube.kubekmp.transport/TlsTrust { // io.github.johnnycube.kubekmp.transport/TlsTrust.SystemRoots|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/TlsTrust.SystemRoots.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TlsTrust.SystemRoots.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/TlsTrust.SystemRoots.toString|toString(){}[0]
+    }
+}
+
+final class <#A: kotlin/AutoCloseable> io.github.johnnycube.kubekmp.transport/EnginePool { // io.github.johnnycube.kubekmp.transport/EnginePool|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.transport/EngineFactory<#A>) // io.github.johnnycube.kubekmp.transport/EnginePool.<init>|<init>(io.github.johnnycube.kubekmp.transport.EngineFactory<1:0>){}[0]
+
+    final suspend fun close() // io.github.johnnycube.kubekmp.transport/EnginePool.close|close(){}[0]
+    final suspend fun engineFor(io.github.johnnycube.kubekmp.transport/EngineSpec): #A // io.github.johnnycube.kubekmp.transport/EnginePool.engineFor|engineFor(io.github.johnnycube.kubekmp.transport.EngineSpec){}[0]
+    final suspend fun evict(io.github.johnnycube.kubekmp.transport/EngineSpec) // io.github.johnnycube.kubekmp.transport/EnginePool.evict|evict(io.github.johnnycube.kubekmp.transport.EngineSpec){}[0]
+    final suspend fun size(): kotlin/Int // io.github.johnnycube.kubekmp.transport/EnginePool.size|size(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/Backoff { // io.github.johnnycube.kubekmp.transport/Backoff|null[0]
+    constructor <init>(kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin/Double = ..., kotlin/Double = ...) // io.github.johnnycube.kubekmp.transport/Backoff.<init>|<init>(kotlin.time.Duration;kotlin.time.Duration;kotlin.Double;kotlin.Double){}[0]
+
+    final val initial // io.github.johnnycube.kubekmp.transport/Backoff.initial|{}initial[0]
+        final fun <get-initial>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Backoff.initial.<get-initial>|<get-initial>(){}[0]
+    final val jitter // io.github.johnnycube.kubekmp.transport/Backoff.jitter|{}jitter[0]
+        final fun <get-jitter>(): kotlin/Double // io.github.johnnycube.kubekmp.transport/Backoff.jitter.<get-jitter>|<get-jitter>(){}[0]
+    final val max // io.github.johnnycube.kubekmp.transport/Backoff.max|{}max[0]
+        final fun <get-max>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Backoff.max.<get-max>|<get-max>(){}[0]
+    final val multiplier // io.github.johnnycube.kubekmp.transport/Backoff.multiplier|{}multiplier[0]
+        final fun <get-multiplier>(): kotlin/Double // io.github.johnnycube.kubekmp.transport/Backoff.multiplier.<get-multiplier>|<get-multiplier>(){}[0]
+
+    final fun delay(kotlin/Int, kotlin.random/Random): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Backoff.delay|delay(kotlin.Int;kotlin.random.Random){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/Backoff.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/Backoff.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/Backoff.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/ClusterConnection { // io.github.johnnycube.kubekmp.transport/ClusterConnection|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.transport/ServerEndpoint, io.github.johnnycube.kubekmp.transport/TlsConfig, io.github.johnnycube.kubekmp.transport/CredentialSource) // io.github.johnnycube.kubekmp.transport/ClusterConnection.<init>|<init>(io.github.johnnycube.kubekmp.transport.ServerEndpoint;io.github.johnnycube.kubekmp.transport.TlsConfig;io.github.johnnycube.kubekmp.transport.CredentialSource){}[0]
+
+    final val credentials // io.github.johnnycube.kubekmp.transport/ClusterConnection.credentials|{}credentials[0]
+        final fun <get-credentials>(): io.github.johnnycube.kubekmp.transport/CredentialSource // io.github.johnnycube.kubekmp.transport/ClusterConnection.credentials.<get-credentials>|<get-credentials>(){}[0]
+    final val endpoint // io.github.johnnycube.kubekmp.transport/ClusterConnection.endpoint|{}endpoint[0]
+        final fun <get-endpoint>(): io.github.johnnycube.kubekmp.transport/ServerEndpoint // io.github.johnnycube.kubekmp.transport/ClusterConnection.endpoint.<get-endpoint>|<get-endpoint>(){}[0]
+    final val tls // io.github.johnnycube.kubekmp.transport/ClusterConnection.tls|{}tls[0]
+        final fun <get-tls>(): io.github.johnnycube.kubekmp.transport/TlsConfig // io.github.johnnycube.kubekmp.transport/ClusterConnection.tls.<get-tls>|<get-tls>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/ClusterConnection.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/CredentialExecutor { // io.github.johnnycube.kubekmp.transport/CredentialExecutor|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.transport/ServerEndpoint, io.github.johnnycube.kubekmp.transport/CredentialSource) // io.github.johnnycube.kubekmp.transport/CredentialExecutor.<init>|<init>(io.github.johnnycube.kubekmp.transport.ServerEndpoint;io.github.johnnycube.kubekmp.transport.CredentialSource){}[0]
+
+    final suspend fun <#A1: kotlin/Any?> execute(kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.transport/Credentials, io.github.johnnycube.kubekmp.transport/AttemptOutcome<#A1>>): #A1 // io.github.johnnycube.kubekmp.transport/CredentialExecutor.execute|execute(kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.transport.Credentials,io.github.johnnycube.kubekmp.transport.AttemptOutcome<0:0>>){0§<kotlin.Any?>}[0]
+    final suspend fun <#A1: kotlin/Any?> executeOnce(kotlin.coroutines/SuspendFunction1<io.github.johnnycube.kubekmp.transport/Credentials, io.github.johnnycube.kubekmp.transport/AttemptOutcome<#A1>>): #A1 // io.github.johnnycube.kubekmp.transport/CredentialExecutor.executeOnce|executeOnce(kotlin.coroutines.SuspendFunction1<io.github.johnnycube.kubekmp.transport.Credentials,io.github.johnnycube.kubekmp.transport.AttemptOutcome<0:0>>){0§<kotlin.Any?>}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/DarwinEngineFactory : io.github.johnnycube.kubekmp.transport/EngineFactory<io.ktor.client.engine/HttpClientEngine> { // io.github.johnnycube.kubekmp.transport/DarwinEngineFactory|null[0]
+    constructor <init>() // io.github.johnnycube.kubekmp.transport/DarwinEngineFactory.<init>|<init>(){}[0]
+
+    final fun create(io.github.johnnycube.kubekmp.transport/EngineSpec): io.ktor.client.engine/HttpClientEngine // io.github.johnnycube.kubekmp.transport/DarwinEngineFactory.create|create(io.github.johnnycube.kubekmp.transport.EngineSpec){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/EngineKey { // io.github.johnnycube.kubekmp.transport/EngineKey|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.transport/TlsTrust, kotlin/String?, kotlin/String?, io.github.johnnycube.kubekmp.transport/Timeouts, io.github.johnnycube.kubekmp.transport/TransportLimits) // io.github.johnnycube.kubekmp.transport/EngineKey.<init>|<init>(io.github.johnnycube.kubekmp.transport.TlsTrust;kotlin.String?;kotlin.String?;io.github.johnnycube.kubekmp.transport.Timeouts;io.github.johnnycube.kubekmp.transport.TransportLimits){}[0]
+
+    final val clientIdentityId // io.github.johnnycube.kubekmp.transport/EngineKey.clientIdentityId|{}clientIdentityId[0]
+        final fun <get-clientIdentityId>(): kotlin/String? // io.github.johnnycube.kubekmp.transport/EngineKey.clientIdentityId.<get-clientIdentityId>|<get-clientIdentityId>(){}[0]
+    final val limits // io.github.johnnycube.kubekmp.transport/EngineKey.limits|{}limits[0]
+        final fun <get-limits>(): io.github.johnnycube.kubekmp.transport/TransportLimits // io.github.johnnycube.kubekmp.transport/EngineKey.limits.<get-limits>|<get-limits>(){}[0]
+    final val serverName // io.github.johnnycube.kubekmp.transport/EngineKey.serverName|{}serverName[0]
+        final fun <get-serverName>(): kotlin/String? // io.github.johnnycube.kubekmp.transport/EngineKey.serverName.<get-serverName>|<get-serverName>(){}[0]
+    final val timeouts // io.github.johnnycube.kubekmp.transport/EngineKey.timeouts|{}timeouts[0]
+        final fun <get-timeouts>(): io.github.johnnycube.kubekmp.transport/Timeouts // io.github.johnnycube.kubekmp.transport/EngineKey.timeouts.<get-timeouts>|<get-timeouts>(){}[0]
+    final val trust // io.github.johnnycube.kubekmp.transport/EngineKey.trust|{}trust[0]
+        final fun <get-trust>(): io.github.johnnycube.kubekmp.transport/TlsTrust // io.github.johnnycube.kubekmp.transport/EngineKey.trust.<get-trust>|<get-trust>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/EngineKey.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/EngineKey.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/EngineKey.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/EngineSpec { // io.github.johnnycube.kubekmp.transport/EngineSpec|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.transport/TlsConfig, io.github.johnnycube.kubekmp.transport/Timeouts, io.github.johnnycube.kubekmp.transport/TransportLimits) // io.github.johnnycube.kubekmp.transport/EngineSpec.<init>|<init>(io.github.johnnycube.kubekmp.transport.TlsConfig;io.github.johnnycube.kubekmp.transport.Timeouts;io.github.johnnycube.kubekmp.transport.TransportLimits){}[0]
+
+    final val key // io.github.johnnycube.kubekmp.transport/EngineSpec.key|{}key[0]
+        final fun <get-key>(): io.github.johnnycube.kubekmp.transport/EngineKey // io.github.johnnycube.kubekmp.transport/EngineSpec.key.<get-key>|<get-key>(){}[0]
+    final val limits // io.github.johnnycube.kubekmp.transport/EngineSpec.limits|{}limits[0]
+        final fun <get-limits>(): io.github.johnnycube.kubekmp.transport/TransportLimits // io.github.johnnycube.kubekmp.transport/EngineSpec.limits.<get-limits>|<get-limits>(){}[0]
+    final val timeouts // io.github.johnnycube.kubekmp.transport/EngineSpec.timeouts|{}timeouts[0]
+        final fun <get-timeouts>(): io.github.johnnycube.kubekmp.transport/Timeouts // io.github.johnnycube.kubekmp.transport/EngineSpec.timeouts.<get-timeouts>|<get-timeouts>(){}[0]
+    final val tls // io.github.johnnycube.kubekmp.transport/EngineSpec.tls|{}tls[0]
+        final fun <get-tls>(): io.github.johnnycube.kubekmp.transport/TlsConfig // io.github.johnnycube.kubekmp.transport/EngineSpec.tls.<get-tls>|<get-tls>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/EngineSpec.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/EngineSpec.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/EngineSpec.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/InvalidServerUrlException : kotlin/IllegalArgumentException { // io.github.johnnycube.kubekmp.transport/InvalidServerUrlException|null[0]
+    constructor <init>(kotlin/String, io.github.johnnycube.kubekmp.core/UrlProblem? = ..., kotlin/Throwable? = ...) // io.github.johnnycube.kubekmp.transport/InvalidServerUrlException.<init>|<init>(kotlin.String;io.github.johnnycube.kubekmp.core.UrlProblem?;kotlin.Throwable?){}[0]
+
+    final val reason // io.github.johnnycube.kubekmp.transport/InvalidServerUrlException.reason|{}reason[0]
+        final fun <get-reason>(): kotlin/String // io.github.johnnycube.kubekmp.transport/InvalidServerUrlException.reason.<get-reason>|<get-reason>(){}[0]
+    final val urlProblem // io.github.johnnycube.kubekmp.transport/InvalidServerUrlException.urlProblem|{}urlProblem[0]
+        final fun <get-urlProblem>(): io.github.johnnycube.kubekmp.core/UrlProblem? // io.github.johnnycube.kubekmp.transport/InvalidServerUrlException.urlProblem.<get-urlProblem>|<get-urlProblem>(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/RetryPolicy { // io.github.johnnycube.kubekmp.transport/RetryPolicy|null[0]
+    constructor <init>(kotlin/Int = ..., io.github.johnnycube.kubekmp.transport/Backoff = ..., kotlin.time/Duration = ...) // io.github.johnnycube.kubekmp.transport/RetryPolicy.<init>|<init>(kotlin.Int;io.github.johnnycube.kubekmp.transport.Backoff;kotlin.time.Duration){}[0]
+
+    final val backoff // io.github.johnnycube.kubekmp.transport/RetryPolicy.backoff|{}backoff[0]
+        final fun <get-backoff>(): io.github.johnnycube.kubekmp.transport/Backoff // io.github.johnnycube.kubekmp.transport/RetryPolicy.backoff.<get-backoff>|<get-backoff>(){}[0]
+    final val maxAttempts // io.github.johnnycube.kubekmp.transport/RetryPolicy.maxAttempts|{}maxAttempts[0]
+        final fun <get-maxAttempts>(): kotlin/Int // io.github.johnnycube.kubekmp.transport/RetryPolicy.maxAttempts.<get-maxAttempts>|<get-maxAttempts>(){}[0]
+    final val maxRetryAfter // io.github.johnnycube.kubekmp.transport/RetryPolicy.maxRetryAfter|{}maxRetryAfter[0]
+        final fun <get-maxRetryAfter>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/RetryPolicy.maxRetryAfter.<get-maxRetryAfter>|<get-maxRetryAfter>(){}[0]
+
+    final fun decide(kotlin/Int, io.github.johnnycube.kubekmp.transport/HttpMethod, io.github.johnnycube.kubekmp.core/KubeException, kotlin.random/Random): io.github.johnnycube.kubekmp.transport/RetryDecision // io.github.johnnycube.kubekmp.transport/RetryPolicy.decide|decide(kotlin.Int;io.github.johnnycube.kubekmp.transport.HttpMethod;io.github.johnnycube.kubekmp.core.KubeException;kotlin.random.Random){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/RetryPolicy.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/RetryPolicy.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/RetryPolicy.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/ServerEndpoint { // io.github.johnnycube.kubekmp.transport/ServerEndpoint|null[0]
+    final val basePath // io.github.johnnycube.kubekmp.transport/ServerEndpoint.basePath|{}basePath[0]
+        final fun <get-basePath>(): kotlin/String // io.github.johnnycube.kubekmp.transport/ServerEndpoint.basePath.<get-basePath>|<get-basePath>(){}[0]
+    final val host // io.github.johnnycube.kubekmp.transport/ServerEndpoint.host|{}host[0]
+        final fun <get-host>(): kotlin/String // io.github.johnnycube.kubekmp.transport/ServerEndpoint.host.<get-host>|<get-host>(){}[0]
+    final val isHttps // io.github.johnnycube.kubekmp.transport/ServerEndpoint.isHttps|{}isHttps[0]
+        final fun <get-isHttps>(): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/ServerEndpoint.isHttps.<get-isHttps>|<get-isHttps>(){}[0]
+    final val isIpAddress // io.github.johnnycube.kubekmp.transport/ServerEndpoint.isIpAddress|{}isIpAddress[0]
+        final fun <get-isIpAddress>(): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/ServerEndpoint.isIpAddress.<get-isIpAddress>|<get-isIpAddress>(){}[0]
+    final val origin // io.github.johnnycube.kubekmp.transport/ServerEndpoint.origin|{}origin[0]
+        final fun <get-origin>(): io.github.johnnycube.kubekmp.core/ServerOrigin // io.github.johnnycube.kubekmp.transport/ServerEndpoint.origin.<get-origin>|<get-origin>(){}[0]
+    final val originUrl // io.github.johnnycube.kubekmp.transport/ServerEndpoint.originUrl|{}originUrl[0]
+        final fun <get-originUrl>(): kotlin/String // io.github.johnnycube.kubekmp.transport/ServerEndpoint.originUrl.<get-originUrl>|<get-originUrl>(){}[0]
+    final val port // io.github.johnnycube.kubekmp.transport/ServerEndpoint.port|{}port[0]
+        final fun <get-port>(): kotlin/Int // io.github.johnnycube.kubekmp.transport/ServerEndpoint.port.<get-port>|<get-port>(){}[0]
+    final val scheme // io.github.johnnycube.kubekmp.transport/ServerEndpoint.scheme|{}scheme[0]
+        final fun <get-scheme>(): kotlin/String // io.github.johnnycube.kubekmp.transport/ServerEndpoint.scheme.<get-scheme>|<get-scheme>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/ServerEndpoint.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/ServerEndpoint.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/ServerEndpoint.toString|toString(){}[0]
+    final fun url(kotlin/String): kotlin/String // io.github.johnnycube.kubekmp.transport/ServerEndpoint.url|url(kotlin.String){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.transport/ServerEndpoint.Companion|null[0]
+        final fun fromWebUrl(io.github.johnnycube.kubekmp.core/WebUrl, kotlin/Boolean = ...): io.github.johnnycube.kubekmp.transport/ServerEndpoint // io.github.johnnycube.kubekmp.transport/ServerEndpoint.Companion.fromWebUrl|fromWebUrl(io.github.johnnycube.kubekmp.core.WebUrl;kotlin.Boolean){}[0]
+        final fun of(io.github.johnnycube.kubekmp.core/ServerOrigin, kotlin/String = ..., kotlin/Boolean = ...): io.github.johnnycube.kubekmp.transport/ServerEndpoint // io.github.johnnycube.kubekmp.transport/ServerEndpoint.Companion.of|of(io.github.johnnycube.kubekmp.core.ServerOrigin;kotlin.String;kotlin.Boolean){}[0]
+        final fun of(kotlin/String, kotlin/String, kotlin/Int, kotlin/String = ..., kotlin/Boolean = ...): io.github.johnnycube.kubekmp.transport/ServerEndpoint // io.github.johnnycube.kubekmp.transport/ServerEndpoint.Companion.of|of(kotlin.String;kotlin.String;kotlin.Int;kotlin.String;kotlin.Boolean){}[0]
+        final fun parse(kotlin/String, kotlin/Boolean = ...): io.github.johnnycube.kubekmp.transport/ServerEndpoint // io.github.johnnycube.kubekmp.transport/ServerEndpoint.Companion.parse|parse(kotlin.String;kotlin.Boolean){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.transport/StaticTokenCredentialSource : io.github.johnnycube.kubekmp.transport/CredentialSource { // io.github.johnnycube.kubekmp.transport/StaticTokenCredentialSource|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.core/Secret) // io.github.johnnycube.kubekmp.transport/StaticTokenCredentialSource.<init>|<init>(io.github.johnnycube.kubekmp.core.Secret){}[0]
+
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/StaticTokenCredentialSource.toString|toString(){}[0]
+    final suspend fun credentials(): io.github.johnnycube.kubekmp.transport/Credentials // io.github.johnnycube.kubekmp.transport/StaticTokenCredentialSource.credentials|credentials(){}[0]
+    final suspend fun onUnauthorized(io.github.johnnycube.kubekmp.transport/Credentials): io.github.johnnycube.kubekmp.transport/Credentials // io.github.johnnycube.kubekmp.transport/StaticTokenCredentialSource.onUnauthorized|onUnauthorized(io.github.johnnycube.kubekmp.transport.Credentials){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/Timeouts { // io.github.johnnycube.kubekmp.transport/Timeouts|null[0]
+    constructor <init>(kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ...) // io.github.johnnycube.kubekmp.transport/Timeouts.<init>|<init>(kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration){}[0]
+
+    final val connect // io.github.johnnycube.kubekmp.transport/Timeouts.connect|{}connect[0]
+        final fun <get-connect>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.connect.<get-connect>|<get-connect>(){}[0]
+    final val read // io.github.johnnycube.kubekmp.transport/Timeouts.read|{}read[0]
+        final fun <get-read>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.read.<get-read>|<get-read>(){}[0]
+    final val request // io.github.johnnycube.kubekmp.transport/Timeouts.request|{}request[0]
+        final fun <get-request>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.request.<get-request>|<get-request>(){}[0]
+    final val watchIdle // io.github.johnnycube.kubekmp.transport/Timeouts.watchIdle|{}watchIdle[0]
+        final fun <get-watchIdle>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.watchIdle.<get-watchIdle>|<get-watchIdle>(){}[0]
+    final val webSocketPing // io.github.johnnycube.kubekmp.transport/Timeouts.webSocketPing|{}webSocketPing[0]
+        final fun <get-webSocketPing>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.transport/Timeouts.webSocketPing.<get-webSocketPing>|<get-webSocketPing>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/Timeouts.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/Timeouts.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/Timeouts.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/TlsConfig { // io.github.johnnycube.kubekmp.transport/TlsConfig|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.transport/TlsTrust = ..., kotlin/String? = ..., io.github.johnnycube.kubekmp.transport/ClientIdentity? = ...) // io.github.johnnycube.kubekmp.transport/TlsConfig.<init>|<init>(io.github.johnnycube.kubekmp.transport.TlsTrust;kotlin.String?;io.github.johnnycube.kubekmp.transport.ClientIdentity?){}[0]
+
+    final val clientIdentity // io.github.johnnycube.kubekmp.transport/TlsConfig.clientIdentity|{}clientIdentity[0]
+        final fun <get-clientIdentity>(): io.github.johnnycube.kubekmp.transport/ClientIdentity? // io.github.johnnycube.kubekmp.transport/TlsConfig.clientIdentity.<get-clientIdentity>|<get-clientIdentity>(){}[0]
+    final val serverName // io.github.johnnycube.kubekmp.transport/TlsConfig.serverName|{}serverName[0]
+        final fun <get-serverName>(): kotlin/String? // io.github.johnnycube.kubekmp.transport/TlsConfig.serverName.<get-serverName>|<get-serverName>(){}[0]
+    final val trust // io.github.johnnycube.kubekmp.transport/TlsConfig.trust|{}trust[0]
+        final fun <get-trust>(): io.github.johnnycube.kubekmp.transport/TlsTrust // io.github.johnnycube.kubekmp.transport/TlsConfig.trust.<get-trust>|<get-trust>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/TlsConfig.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TlsConfig.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/TlsConfig.toString|toString(){}[0]
+}
+
+final class io.github.johnnycube.kubekmp.transport/TransportConfig { // io.github.johnnycube.kubekmp.transport/TransportConfig|null[0]
+    constructor <init>(io.github.johnnycube.kubekmp.transport/Timeouts = ..., io.github.johnnycube.kubekmp.transport/RetryPolicy = ..., io.github.johnnycube.kubekmp.transport/TransportLimits = ..., kotlin/String = ..., kotlin/Boolean = ...) // io.github.johnnycube.kubekmp.transport/TransportConfig.<init>|<init>(io.github.johnnycube.kubekmp.transport.Timeouts;io.github.johnnycube.kubekmp.transport.RetryPolicy;io.github.johnnycube.kubekmp.transport.TransportLimits;kotlin.String;kotlin.Boolean){}[0]
+
+    final val gzip // io.github.johnnycube.kubekmp.transport/TransportConfig.gzip|{}gzip[0]
+        final fun <get-gzip>(): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/TransportConfig.gzip.<get-gzip>|<get-gzip>(){}[0]
+    final val limits // io.github.johnnycube.kubekmp.transport/TransportConfig.limits|{}limits[0]
+        final fun <get-limits>(): io.github.johnnycube.kubekmp.transport/TransportLimits // io.github.johnnycube.kubekmp.transport/TransportConfig.limits.<get-limits>|<get-limits>(){}[0]
+    final val retry // io.github.johnnycube.kubekmp.transport/TransportConfig.retry|{}retry[0]
+        final fun <get-retry>(): io.github.johnnycube.kubekmp.transport/RetryPolicy // io.github.johnnycube.kubekmp.transport/TransportConfig.retry.<get-retry>|<get-retry>(){}[0]
+    final val timeouts // io.github.johnnycube.kubekmp.transport/TransportConfig.timeouts|{}timeouts[0]
+        final fun <get-timeouts>(): io.github.johnnycube.kubekmp.transport/Timeouts // io.github.johnnycube.kubekmp.transport/TransportConfig.timeouts.<get-timeouts>|<get-timeouts>(){}[0]
+    final val userAgent // io.github.johnnycube.kubekmp.transport/TransportConfig.userAgent|{}userAgent[0]
+        final fun <get-userAgent>(): kotlin/String // io.github.johnnycube.kubekmp.transport/TransportConfig.userAgent.<get-userAgent>|<get-userAgent>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/TransportConfig.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportConfig.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/TransportConfig.toString|toString(){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.transport/TransportConfig.Companion|null[0]
+        final const val DEFAULT_USER_AGENT // io.github.johnnycube.kubekmp.transport/TransportConfig.Companion.DEFAULT_USER_AGENT|{}DEFAULT_USER_AGENT[0]
+            final fun <get-DEFAULT_USER_AGENT>(): kotlin/String // io.github.johnnycube.kubekmp.transport/TransportConfig.Companion.DEFAULT_USER_AGENT.<get-DEFAULT_USER_AGENT>|<get-DEFAULT_USER_AGENT>(){}[0]
+    }
+}
+
+final class io.github.johnnycube.kubekmp.transport/TransportLimits { // io.github.johnnycube.kubekmp.transport/TransportLimits|null[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Int = ..., kotlin/Int = ..., io.github.johnnycube.kubekmp.core/JsonLimits = ..., kotlin/Int = ..., kotlin/Int = ...) // io.github.johnnycube.kubekmp.transport/TransportLimits.<init>|<init>(kotlin.Long;kotlin.Int;kotlin.Int;io.github.johnnycube.kubekmp.core.JsonLimits;kotlin.Int;kotlin.Int){}[0]
+
+    final val json // io.github.johnnycube.kubekmp.transport/TransportLimits.json|{}json[0]
+        final fun <get-json>(): io.github.johnnycube.kubekmp.core/JsonLimits // io.github.johnnycube.kubekmp.transport/TransportLimits.json.<get-json>|<get-json>(){}[0]
+    final val maxBodyBytes // io.github.johnnycube.kubekmp.transport/TransportLimits.maxBodyBytes|{}maxBodyBytes[0]
+        final fun <get-maxBodyBytes>(): kotlin/Long // io.github.johnnycube.kubekmp.transport/TransportLimits.maxBodyBytes.<get-maxBodyBytes>|<get-maxBodyBytes>(){}[0]
+    final val maxLogLineBytes // io.github.johnnycube.kubekmp.transport/TransportLimits.maxLogLineBytes|{}maxLogLineBytes[0]
+        final fun <get-maxLogLineBytes>(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.maxLogLineBytes.<get-maxLogLineBytes>|<get-maxLogLineBytes>(){}[0]
+    final val maxStreamBacklogBytes // io.github.johnnycube.kubekmp.transport/TransportLimits.maxStreamBacklogBytes|{}maxStreamBacklogBytes[0]
+        final fun <get-maxStreamBacklogBytes>(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.maxStreamBacklogBytes.<get-maxStreamBacklogBytes>|<get-maxStreamBacklogBytes>(){}[0]
+    final val maxWatchLineBytes // io.github.johnnycube.kubekmp.transport/TransportLimits.maxWatchLineBytes|{}maxWatchLineBytes[0]
+        final fun <get-maxWatchLineBytes>(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.maxWatchLineBytes.<get-maxWatchLineBytes>|<get-maxWatchLineBytes>(){}[0]
+    final val maxWebSocketFrameBytes // io.github.johnnycube.kubekmp.transport/TransportLimits.maxWebSocketFrameBytes|{}maxWebSocketFrameBytes[0]
+        final fun <get-maxWebSocketFrameBytes>(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.maxWebSocketFrameBytes.<get-maxWebSocketFrameBytes>|<get-maxWebSocketFrameBytes>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/TransportLimits.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.transport/TransportLimits.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.transport/TransportLimits.toString|toString(){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.transport/CaPinning { // io.github.johnnycube.kubekmp.transport/CaPinning|null[0]
+    final fun check(io.github.johnnycube.kubekmp.transport/TlsTrust.Pinned, kotlin.collections/List<io.github.johnnycube.kubekmp.core/Sha256Fingerprint>): io.github.johnnycube.kubekmp.core/KubeException.Transport? // io.github.johnnycube.kubekmp.transport/CaPinning.check|check(io.github.johnnycube.kubekmp.transport.TlsTrust.Pinned;kotlin.collections.List<io.github.johnnycube.kubekmp.core.Sha256Fingerprint>){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.transport/NoCredentialSource : io.github.johnnycube.kubekmp.transport/CredentialSource { // io.github.johnnycube.kubekmp.transport/NoCredentialSource|null[0]
+    final suspend fun credentials(): io.github.johnnycube.kubekmp.transport/Credentials // io.github.johnnycube.kubekmp.transport/NoCredentialSource.credentials|credentials(){}[0]
+    final suspend fun onUnauthorized(io.github.johnnycube.kubekmp.transport/Credentials): io.github.johnnycube.kubekmp.transport/Credentials // io.github.johnnycube.kubekmp.transport/NoCredentialSource.onUnauthorized|onUnauthorized(io.github.johnnycube.kubekmp.transport.Credentials){}[0]
+}
+
+final object io.github.johnnycube.kubekmp.transport/SensitiveHeaders { // io.github.johnnycube.kubekmp.transport/SensitiveHeaders|null[0]
+    final fun isSensitive(kotlin/String): kotlin/Boolean // io.github.johnnycube.kubekmp.transport/SensitiveHeaders.isSensitive|isSensitive(kotlin.String){}[0]
+    final fun redact(kotlin/String, kotlin/String): kotlin/String // io.github.johnnycube.kubekmp.transport/SensitiveHeaders.redact|redact(kotlin.String;kotlin.String){}[0]
+}

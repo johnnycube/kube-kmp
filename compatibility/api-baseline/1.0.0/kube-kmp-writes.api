@@ -1,0 +1,92 @@
+public final class io/github/johnnycube/kubekmp/writes/ConnectionTrust {
+	public fun <init> (Lio/github/johnnycube/kubekmp/writes/TrustKind;Ljava/util/List;Ljava/util/Set;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/writes/TrustKind;Ljava/util/List;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCaCertificatesSha256 ()Ljava/util/List;
+	public final fun getKind ()Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public final fun getPinnedCaSpkiSha256 ()Ljava/util/Set;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface annotation class io/github/johnnycube/kubekmp/writes/KubeWriteApi : java/lang/annotation/Annotation {
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/writes/KubeWriter {
+	public abstract fun create (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun create$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun delete (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun delete$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun deleteCollection (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun deleteCollection$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun exec (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/ExecOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun patch (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun patch$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun portForward (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/PortForwardOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun update (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun update$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/writes/KubeWriter$DefaultImpls {
+	public static synthetic fun create$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun delete$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun deleteCollection$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun patch$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/Patch;Lio/github/johnnycube/kubekmp/client/PatchOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun update$default (Lio/github/johnnycube/kubekmp/writes/KubeWriter;Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/UpdateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class io/github/johnnycube/kubekmp/writes/OutgoingWrite {
+	public fun <init> (Lio/github/johnnycube/kubekmp/writes/WriteKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;[BI)V
+	public fun <init> (Lio/github/johnnycube/kubekmp/writes/WriteKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;[BILjava/util/List;)V
+	public final fun body ()[B
+	public final fun getAttempt ()I
+	public final fun getContentType ()Ljava/lang/String;
+	public final fun getEarlierFailures ()Ljava/util/List;
+	public final fun getGroup ()Ljava/lang/String;
+	public final fun getKind ()Lio/github/johnnycube/kubekmp/writes/WriteKind;
+	public final fun getMethod ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getNamespace ()Ljava/lang/String;
+	public final fun getQuery ()Ljava/util/List;
+	public final fun getResource ()Ljava/lang/String;
+	public final fun getServer ()Ljava/lang/String;
+	public final fun getSubresource ()Ljava/lang/String;
+	public final fun getTlsServerName ()Ljava/lang/String;
+	public final fun getTrust ()Lio/github/johnnycube/kubekmp/writes/ConnectionTrust;
+	public final fun getVersion ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/johnnycube/kubekmp/writes/SendCheck {
+	public static final field Companion Lio/github/johnnycube/kubekmp/writes/SendCheck$Companion;
+	public abstract fun allows (Lio/github/johnnycube/kubekmp/writes/OutgoingWrite;)Z
+}
+
+public final class io/github/johnnycube/kubekmp/writes/SendCheck$Companion {
+	public final fun getAlways ()Lio/github/johnnycube/kubekmp/writes/SendCheck;
+}
+
+public final class io/github/johnnycube/kubekmp/writes/TrustKind : java/lang/Enum {
+	public static final field CUSTOM_CA Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static final field INSECURE_SKIP_VERIFY Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static final field PLAIN_HTTP Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static final field SYSTEM_ROOTS Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static final field UNKNOWN Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/writes/TrustKind;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/writes/TrustKind;
+}
+
+public final class io/github/johnnycube/kubekmp/writes/WriteKind : java/lang/Enum {
+	public static final field CREATE Lio/github/johnnycube/kubekmp/writes/WriteKind;
+	public static final field DELETE Lio/github/johnnycube/kubekmp/writes/WriteKind;
+	public static final field DELETE_COLLECTION Lio/github/johnnycube/kubekmp/writes/WriteKind;
+	public static final field EXEC Lio/github/johnnycube/kubekmp/writes/WriteKind;
+	public static final field PATCH Lio/github/johnnycube/kubekmp/writes/WriteKind;
+	public static final field PORT_FORWARD Lio/github/johnnycube/kubekmp/writes/WriteKind;
+	public static final field UPDATE Lio/github/johnnycube/kubekmp/writes/WriteKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/writes/WriteKind;
+	public static fun values ()[Lio/github/johnnycube/kubekmp/writes/WriteKind;
+}
+
