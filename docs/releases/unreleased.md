@@ -20,10 +20,23 @@ The public classes are no data classes any more, so that 1.x can add properties 
   `PORT_NOT_FOUND`, `NO_ENDPOINTS`, `UNREACHABLE`. Needs `get` on `services/proxy`. `RawGet` and `get` still refuse every
   `proxy` segment. `FakeKubeClient` answers it with `setServiceProxy`; `Verb.SERVICE_PROXY_GET` is new.
 - **Breaking for a class that implements `KubeClient` itself**: it has to implement the new abstract member
-  `serviceProxyGet`. **Breaking for an exhaustive `when` over `Verb`** of kube-kmp-testing: `SERVICE_PROXY_GET` is a new
+  `serviceProxyGet`, and opt in, see below. **Breaking for an exhaustive `when` over `Verb`** of kube-kmp-testing: `SERVICE_PROXY_GET` is a new
   entry.
 - The run-time fence of the OkHttp engines lets a request with the new Service proxy mark leave only as a GET through a
   Service's proxy (`SendGates.serviceProxyMark`, `@InternalKubeKmpApi`).
+- **A body limit per call for lists and raw reads**: `ListOptions(maxBodyBytes = ...)` bounds one page of `list` and
+  `listTable` (and `listAll`, page by page), `RawGet.of(..., maxBodyBytes = ...)` a raw GET. Null, the default, keeps the
+  client's limit; the smaller of the two applies, and a larger body fails with `ResponseTooLarge` before it is read
+  whole. A delete of a collection does not use it. `FakeKubeClient` holds it, measuring a page as the JSON it would send
+  ([decision 0008](../decisions/0008-api-before-the-freeze.md)).
+- `ServiceProxyGet.MAX_TIMEOUT_SECONDS` (300), a constant Java can read; `MAX_TIMEOUT` stays for Kotlin. Java saw only
+  `getMAX_TIMEOUT-UwyO8pc()`, a mangled name. The 4 MiB default of `ServiceProxyGet.maxBodyBytes` stays, set per call;
+  its KDoc says why.
+- **`KubeClient` is implemented by kube-kmp only**: `@SubclassOptInRequired(KubeClientImplementation::class)`. A class
+  outside the library that implements it, delegating wrappers included, does not compile without
+  `@OptIn(KubeClientImplementation::class)`; calling a client needs no opt-in. New members can then come in 1.x releases
+  without a major version. `FakeKubeClient` is the test double to use; a wrapper that changes some answers delegates
+  with `by` and opts in.
 
 ## Migration
 
@@ -34,6 +47,8 @@ The public classes are no data classes any more, so that 1.x can add properties 
 | Classes written by Kotlin 2.5 | Written for Kotlin 2.3. A consumer compiles with Kotlin 2.3.0 or newer and resolves the standard library 2.4.10, which kotlinx.serialization 1.13.0 and snakeyaml-engine-kmp 5.0.0 ask for |
 | `ExecOptions` with `tty = true, stderr = true`: the message said how to `copy` | The same failure; the message says to pass `stderr = false` or leave it out |
 | `ExecConfig.hashCode` left out `env` and `apiVersion`, and `toString` left out `apiVersion` | Both take them in |
+| A class that implements `KubeClient`, also with `by` (`object : KubeClient by fake { ... }`) | The same, with `@OptIn(KubeClientImplementation::class)` on it or on the function around it |
+| Code compiled against 0.5.0 that calls the `ListOptions` constructor or `RawGet.of` | Compile again: both have a new last parameter, `maxBodyBytes`; the source stays as it is |
 
 ## Build
 

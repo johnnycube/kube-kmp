@@ -56,4 +56,4 @@ in one place: one validated target, one verb, one mark. `RawGet` and `get` keep 
 
 No pod or node proxy, no other verb, no headers, no streaming: an app that needs more talks to the workload in its own way.
 `KubeClient` is an interface, so the new member is a break for a class that implements it outside the library; before 1.0
-that is allowed.
+that is allowed. [Decision 0008](0008-api-before-the-freeze.md) has since made implementing it an opt-in.

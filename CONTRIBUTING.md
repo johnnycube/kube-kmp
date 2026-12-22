@@ -212,6 +212,9 @@ auth-ktor depends on auth, transport and Ktor core (not on client: it takes `Kub
   `PLAIN_HTTP` and the pins are kube-kmp's only. A new kind goes last (compiled `when`s depend on the ordinals).
 - The engines of `OkHttpEngineFactory` serve only kube-kmp's clients. Darwin, CIO and foreign engines rely on the
   check before the engine and on the source rules alone.
+- `KubeClient` is implemented by kube-kmp only (`KtorKubeClient`, `FakeKubeClient`), behind the opt-in
+  `KubeClientImplementation` ([decision 0008](docs/decisions/0008-api-before-the-freeze.md)). A new member goes into both
+  in the same change, with a test of the fake; it is no break for consumers, who use the fake or delegate with `by`.
 - Paths are built only from validated references (`ResourceRef`, `CollectionRef`, `ObjectRef`, `RawGet`).
   There is no "null namespace means all namespaces".
 - Change detection compares uid and resource version, never object trees. `KubeObject` equality is identity.

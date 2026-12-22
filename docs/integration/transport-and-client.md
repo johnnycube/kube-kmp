@@ -43,6 +43,7 @@ Plumbing marked `@InternalKubeKmpApi` includes the JSON helpers, `KubeRequests` 
 ### Client
 
 ```kotlin
+@SubclassOptInRequired(KubeClientImplementation::class) // implemented by kube-kmp only, see below
 interface KubeClient : AutoCloseable {
     suspend fun discovery(): DiscoveryIndex
     suspend fun serverVersion(): ServerVersion
@@ -57,7 +58,7 @@ interface KubeClient : AutoCloseable {
     ): Flow<TableWatchEvent>
     fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine> // one container of a core v1 pod
     suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject // the one POST: a self-subject review
-    suspend fun getRaw(request: RawGet): RawResponse // never a path with exec, attach, portforward or proxy
+    suspend fun getRaw(request: RawGet): RawResponse // never a path with exec, attach, portforward or proxy; RawGet.of(..., maxBodyBytes)
     suspend fun serviceProxyGet(request: ServiceProxyGet): RawResponse // GET through a Service's proxy, see below
     override fun close()
 }
@@ -83,11 +84,27 @@ suspend fun KubeClient.listAll(target: CollectionRef, options: ListOptions = Lis
 @KubeWriteApi suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
 ```
 
+`KubeClient` gets new members in minor releases, so only kube-kmp implements it: `KtorKubeClient`, and `FakeKubeClient`
+for tests. Implementing it needs `@OptIn(KubeClientImplementation::class)`, an error without; calling it needs nothing.
+A wrapper that changes one answer delegates the rest and keeps compiling when a member comes:
+
+```kotlin
+@OptIn(KubeClientImplementation::class)
+class CountingLists(private val client: KubeClient) : KubeClient by client {
+    var lists = 0
+    override suspend fun list(target: CollectionRef, options: ListOptions): KubeList = client.list(target, options).also { lists++ }
+}
+```
+
 Per-verb options:
 - `ListOptions`:
   - the default `limit` is 500;
   - `resourceVersionMatch`;
-  - `nextPage(continueToken)`.
+  - `nextPage(continueToken)`, which keeps `maxBodyBytes`;
+  - `maxBodyBytes`: a body limit of one page of `list` or `listTable`, below the client's; null for the client's.
+    A larger page fails with `ResponseTooLarge`; a smaller `limit` reads the collection anyway. A delete of a
+    collection does not use it.
+- `RawGet.of(..., maxBodyBytes)`: the same for a raw GET.
 - `WatchOptions`:
   - the `sendInitialEvents` rules are validated;
   - bookmarks are on by default;
@@ -738,7 +755,8 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
   exception as cause (`EngineErrors`): TLS and certificate failures are `Tls`, a pin mismatch is `CaChanged` with
   the presented pins, refused or unresolvable hosts are `Unreachable`, broken streams `ConnectionLost`, Android's
   cleartext refusal `InsecureTransportRefused`.
-- Bodies are read up to `maxBodyBytes`, counted after the engine's transparent gzip decompression.
+- Bodies are read up to `maxBodyBytes`, counted after the engine's transparent gzip decompression: the client's
+  `TransportLimits.maxBodyBytes`, or the smaller limit of the call (`ListOptions`, `RawGet`, `ServiceProxyGet`).
 - Watches: no request or socket timeout; the headers must arrive within `Timeouts.read` (`Timeout(READ)`, so a
   watch sent over a dead connection does not wait for ever), then the idle timer (`Timeouts.watchIdle`); lines through
   `WatchLineFramer`; a plain cold flow, so a busy collector stops reading. Cancelling the collector cancels the
@@ -1425,6 +1443,8 @@ Reading a workload through the proxy of a Service ([decision 0007](../decisions/
 class ServiceProxyGet private constructor(...) { // namespace, service, port, scheme, servicePath, query, accept, maxBodyBytes, timeout, path
     companion object {
         const val DEFAULT_MAX_BODY_BYTES: Long = 4L * 1024 * 1024
+        const val MAX_TIMEOUT_SECONDS: Long = 300                  // for Java; MAX_TIMEOUT is the same as a Duration
+        val MAX_TIMEOUT: Duration                                  // 5 minutes
         fun of(
             namespace: String,
             service: String,
@@ -1433,7 +1453,7 @@ class ServiceProxyGet private constructor(...) { // namespace, service, port, sc
             port: String? = null,                              // a port name or number of the Service
             scheme: String? = null,                            // "http" or "https"
             accept: String = "*/*",
-            maxBodyBytes: Long = DEFAULT_MAX_BODY_BYTES,       // at most the client's body limit
+            maxBodyBytes: Long = DEFAULT_MAX_BODY_BYTES,       // per call; at most the client's body limit
             timeout: Duration? = null,                         // at most MAX_TIMEOUT (5 min); else the client's
         ): ServiceProxyGet
     }
@@ -1454,7 +1474,9 @@ val answer = client.serviceProxyGet(
 - The path is split at `/`; no segment may be empty, `.` or `..`, or contain `%`, `\` or a control character; each is
   encoded, so `?`, `#` and `;` stay in their segment. A trailing `/` is kept; `/` alone becomes `.../proxy/`.
 - The answer is the workload's, untrusted: a 2xx `RawResponse`, or `KubeException.Api` with the workload's code. A body
-  above `maxBodyBytes` fails with `ResponseTooLarge`. A redirect is refused. Only an attempt the engine proves never
+  above `maxBodyBytes` fails with `ResponseTooLarge`. The default of 4 MiB holds about 140,000 points of a Prometheus
+  `query_range` (about 30 bytes of JSON each): ten series at Prometheus's limit of 11,000 points, or ninety over a day
+  at a 1-minute step. A larger query passes its own `maxBodyBytes`, up to the client's limit (32 MiB by default). A redirect is refused. Only an attempt the engine proves never
   left (a failed connect) is tried again. A 401 is final and never renews the credentials, even one that reads as the
   API server's refusal: the workload can send that too. The next ordinary call renews them.
 - With a scheme and no port the target is `scheme:name:` (the API server reads `scheme:name` as Service `scheme`, port
