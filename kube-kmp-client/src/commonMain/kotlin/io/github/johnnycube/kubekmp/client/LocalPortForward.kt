@@ -2,6 +2,7 @@ package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeHandleImplementation
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.stream.PortForwardConnection
@@ -142,7 +143,12 @@ public class LocalPortForwardState(
         "acceptedConnections=$acceptedConnections, failedConnections=$failedConnections, lastFailure=$lastFailure)"
 }
 
-/** A running local port-forward, open while the block of `forwardLocalPort` runs. */
+/**
+ * A running local port-forward, open while the block of `forwardLocalPort` runs.
+ *
+ * Only kube-kmp implements this interface ([KubeHandleImplementation]): new members come in minor releases.
+ */
+@SubclassOptInRequired(KubeHandleImplementation::class)
 public interface LocalPortForward {
     /** The pod. */
     public val pod: ObjectRef
@@ -269,7 +275,7 @@ internal object LocalPortForwards {
         else -> false
     }
 
-    @OptIn(ExperimentalAtomicApi::class)
+    @OptIn(ExperimentalAtomicApi::class, KubeHandleImplementation::class)
     private class Forward(
         private val writer: KubeWriter,
         override val pod: ObjectRef,

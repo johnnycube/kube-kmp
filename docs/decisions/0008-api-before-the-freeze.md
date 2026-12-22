@@ -22,6 +22,12 @@ So a minor release may add a member to `KubeClient`, abstract or not. A consumer
   c`) and opts in. Delegation gets new members from the delegate, so such a wrapper keeps compiling. A wrapper compiled
   against an older release lacks the new member until it is compiled again: calling that member on it fails with
   `AbstractMethodError`. pock8s and the tests of this library use wrappers like that around the fake.
+- So the library's own code keeps calling only the members it called before: an informer, an extension or the writer
+  of 1.x calls a member added in 1.x only when the caller asked for new API. A wrapper compiled against 1.0 then fails
+  only where its user calls the new member, never in code that worked before.
+- pock8s has four such wrappers in its tests (data-kube and data-kube-writes), and its CI builds against kube-kmp's
+  main. They get the opt-in in the pock8s change that lands with or before this one in kube-kmp's main; without it the
+  test sources of both modules stop compiling.
 - A class that implements every member itself breaks with the next member. That is what the marker warns of.
 - Not chosen: default bodies for new members (for example one that throws `UnsupportedOperationException`). The compiler
   would accept an implementation that fails at run time, and a rule that every later member needs a default is a rule a
@@ -30,6 +36,19 @@ So a minor release may add a member to `KubeClient`, abstract or not. A consumer
 - `ConsumerFenceTest` in `consumer-check` compiles a delegating wrapper with and without the opt-in, against the classpath a
   consumer has: without it the compiler refuses (`OPT_IN_TO_INHERITANCE_ERROR`), with it the wrapper compiles. The ABI dumps do
   not record the annotation, so the test is what notices if it goes.
+
+The same holds for the handles the library hands out, which a consumer receives and never needs to implement:
+`KubeWriter` (kube-kmp-writes), which `client.writer(check)` returns, and the handles a call gives to its block,
+`ExecSession` and `PortForwardConnection` (kube-kmp-stream) and `LocalPortForward` (kube-kmp-client). Each may get a
+member in 1.x: a write verb or a subresource for the writer, a resize or an exit code for a session. They carry
+`@SubclassOptInRequired(KubeHandleImplementation::class)`, a marker of kube-kmp-core at level `ERROR` that all three
+modules can reach. `KubeWriteApi` does not do this job for the writer: it is the opt-in for writing at all, so every
+consumer who writes has it and would get no warning when implementing a writer. Tests need no implementation of their
+own: `FakeKubeClient` hands out its writer and the library's own sessions over a fake connection. `ConsumerFenceTest`
+checks, with the writes opt-in given, that implementing any of the four needs the opt-in and that using them does not.
+
+pock8s has one delegating writer in its tests, `HookedWriter` in data-kube-writes (`KubeWriter by delegate`). It gets
+`@OptIn(KubeHandleImplementation::class)` in the same pock8s change as the four client wrappers above.
 
 This replaces the last sentence of decision 0007 ("the new member is a break for a class that implements it outside the
 library; before 1.0 that is allowed"): from now on a new member breaks only a class that opted in and implements every

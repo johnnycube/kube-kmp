@@ -2,6 +2,7 @@ package io.github.johnnycube.kubekmp.stream
 
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeHandleImplementation
 import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.TransportFailure
@@ -193,7 +194,10 @@ public class ExecExit(
  * `TransportLimits.maxStreamBacklogBytes`; past that the session fails with `ResponseTooLarge(STREAM_BACKLOG)` rather
  * than hold more. The engines read the connection as fast as it delivers, so a slow collector cannot slow the command
  * down.
+ *
+ * Only kube-kmp implements this interface ([KubeHandleImplementation]): new members come in minor releases.
  */
+@SubclassOptInRequired(KubeHandleImplementation::class)
 public interface ExecSession {
     /** The subprotocol the server selected. [ChannelProtocol.V4] has no [closeStdin]. */
     public val protocol: ChannelProtocol

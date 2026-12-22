@@ -2,6 +2,7 @@ package io.github.johnnycube.kubekmp.stream
 
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeHandleImplementation
 import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.transport.TransportLimits
@@ -106,7 +107,7 @@ public object ExecSessions {
  * suspends on the consumer: output goes into a buffer bounded by bytes, so the exit status is always read, also when
  * nobody collects [output].
  */
-@OptIn(ExperimentalAtomicApi::class)
+@OptIn(ExperimentalAtomicApi::class, KubeHandleImplementation::class)
 internal class ChannelExecSession(
     private val socket: FrameSocket,
     override val protocol: ChannelProtocol,

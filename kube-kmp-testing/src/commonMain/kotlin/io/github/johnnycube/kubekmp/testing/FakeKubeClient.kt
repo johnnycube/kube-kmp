@@ -36,6 +36,7 @@ import io.github.johnnycube.kubekmp.core.FieldManagerConflictCauses
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeHandleImplementation
 import io.github.johnnycube.kubekmp.core.KubeJson
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
@@ -1132,6 +1133,7 @@ public class FakeKubeClient(
      * carries the marker itself, may build one.
      */
     @KubeWriteApi
+    @OptIn(KubeHandleImplementation::class)
     private inner class Writer(private val check: SendCheck) : KubeWriter {
         override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject =
             this@FakeKubeClient.create(target, obj, options, check, currentCoroutineContext())

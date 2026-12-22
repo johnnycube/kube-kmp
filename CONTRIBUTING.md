@@ -214,7 +214,12 @@ auth-ktor depends on auth, transport and Ktor core (not on client: it takes `Kub
   check before the engine and on the source rules alone.
 - `KubeClient` is implemented by kube-kmp only (`KtorKubeClient`, `FakeKubeClient`), behind the opt-in
   `KubeClientImplementation` ([decision 0008](docs/decisions/0008-api-before-the-freeze.md)). A new member goes into both
-  in the same change, with a test of the fake; it is no break for consumers, who use the fake or delegate with `by`.
+  in the same change, with a test of the fake. For a consumer that opted in and delegates with `by` it is no break of
+  the source, but it is one of the binary: a wrapper compiled against an older release lacks the member, and calling it
+  there fails with `AbstractMethodError`. So the library's own code (informers, extensions, the writer) keeps calling
+  only the members it called before; a new member is called only by new API that a caller asks for. The handles
+  `KubeWriter`, `ExecSession`, `PortForwardConnection` and `LocalPortForward` follow the same rule, behind
+  `KubeHandleImplementation`; for the writer that marker comes on top of `KubeWriteApi`, which every writing consumer has.
 - Paths are built only from validated references (`ResourceRef`, `CollectionRef`, `ObjectRef`, `RawGet`).
   There is no "null namespace means all namespaces".
 - Change detection compares uid and resource version, never object trees. `KubeObject` equality is identity.

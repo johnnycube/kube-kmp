@@ -438,6 +438,9 @@ public final class io/github/johnnycube/kubekmp/core/KubeFenceRefusedException :
 	public fun <init> ()V
 }
 
+public abstract interface annotation class io/github/johnnycube/kubekmp/core/KubeHandleImplementation : java/lang/annotation/Annotation {
+}
+
 public final class io/github/johnnycube/kubekmp/core/KubeLimits {
 	public static final field DEFAULT_PAGE_LIMIT I
 	public static final field INSTANCE Lio/github/johnnycube/kubekmp/core/KubeLimits;

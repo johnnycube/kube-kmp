@@ -10,6 +10,10 @@ open annotation class io.github.johnnycube.kubekmp.core/InternalKubeKmpApi : kot
     constructor <init>() // io.github.johnnycube.kubekmp.core/InternalKubeKmpApi.<init>|<init>(){}[0]
 }
 
+open annotation class io.github.johnnycube.kubekmp.core/KubeHandleImplementation : kotlin/Annotation { // io.github.johnnycube.kubekmp.core/KubeHandleImplementation|null[0]
+    constructor <init>() // io.github.johnnycube.kubekmp.core/KubeHandleImplementation.<init>|<init>(){}[0]
+}
+
 final enum class io.github.johnnycube.kubekmp.client/FieldValidation : kotlin/Enum<io.github.johnnycube.kubekmp.client/FieldValidation> { // io.github.johnnycube.kubekmp.client/FieldValidation|null[0]
     enum entry IGNORE // io.github.johnnycube.kubekmp.client/FieldValidation.IGNORE|null[0]
     enum entry STRICT // io.github.johnnycube.kubekmp.client/FieldValidation.STRICT|null[0]

@@ -4,6 +4,7 @@ import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeFenceRefusedException
+import io.github.johnnycube.kubekmp.core.KubeHandleImplementation
 import io.github.johnnycube.kubekmp.core.KubeJson
 import io.github.johnnycube.kubekmp.core.KubeMediaTypes
 import io.github.johnnycube.kubekmp.core.KubeObject
@@ -313,6 +314,7 @@ public class KtorKubeClient(
      * Marked, not opted in: code of this client that builds one needs an opt-in, and only [newWriter] has it.
      */
     @KubeWriteApi
+    @OptIn(KubeHandleImplementation::class)
     private inner class Writer(private val check: SendCheck) : KubeWriter {
         override suspend fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions): KubeObject {
             val spec = KubeRequests.create(target, obj, options, config.defaultFieldManager)

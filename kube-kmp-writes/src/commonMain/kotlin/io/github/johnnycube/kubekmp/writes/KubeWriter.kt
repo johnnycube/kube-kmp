@@ -13,6 +13,7 @@ import io.github.johnnycube.kubekmp.core.InvalidPathException
 import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeFenceRefusedException
+import io.github.johnnycube.kubekmp.core.KubeHandleImplementation
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.stream.ExecOptions
@@ -71,8 +72,12 @@ import io.github.johnnycube.kubekmp.stream.PortForwardOptions
  * - [KubeFenceRefusedException]: nothing was sent; a bug of kube-kmp.
  * - [KubeClientClosedException] with `maybeSent` false: the client was closed before; nothing was sent.
  * - [KubeClientClosedException] with `maybeSent` true: the client was closed while the write ran; unknown outcome.
+ *
+ * Only kube-kmp implements this interface ([KubeHandleImplementation]): new members, a write verb or a subresource,
+ * come in minor releases. The opt-in to [KubeWriteApi] is for using a writer and does not cover implementing one.
  */
 @KubeWriteApi
+@SubclassOptInRequired(KubeHandleImplementation::class)
 public interface KubeWriter {
     /**
      * Creates [obj] in [target], which must be one namespace or cluster scope, never all namespaces. Returns the

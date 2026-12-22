@@ -36,7 +36,13 @@ The public classes are no data classes any more, so that 1.x can add properties 
   outside the library that implements it, delegating wrappers included, does not compile without
   `@OptIn(KubeClientImplementation::class)`; calling a client needs no opt-in. New members can then come in 1.x releases
   without a major version. `FakeKubeClient` is the test double to use; a wrapper that changes some answers delegates
-  with `by` and opts in.
+  with `by` and opts in. Such a wrapper compiled against an older release lacks a member added later until it is
+  compiled again; the library's own code does not call a new member on a client it was given unless the caller asks for
+  new API.
+- **The handles `KubeWriter`, `ExecSession`, `PortForwardConnection` and `LocalPortForward` are implemented by kube-kmp
+  only** too: `@SubclassOptInRequired(KubeHandleImplementation::class)`, a marker in kube-kmp-core. Using them needs no
+  opt-in of its own (a writer still needs `KubeWriteApi`); `FakeKubeClient` hands out real ones for tests. The opt-in to
+  `KubeWriteApi` does not cover implementing a writer.
 
 ## Migration
 
@@ -48,6 +54,7 @@ The public classes are no data classes any more, so that 1.x can add properties 
 | `ExecOptions` with `tty = true, stderr = true`: the message said how to `copy` | The same failure; the message says to pass `stderr = false` or leave it out |
 | `ExecConfig.hashCode` left out `env` and `apiVersion`, and `toString` left out `apiVersion` | Both take them in |
 | A class that implements `KubeClient`, also with `by` (`object : KubeClient by fake { ... }`) | The same, with `@OptIn(KubeClientImplementation::class)` on it or on the function around it |
+| A class that implements `KubeWriter`, `ExecSession`, `PortForwardConnection` or `LocalPortForward`, also with `by` (`class Hooked(w: KubeWriter) : KubeWriter by w`) | The same, with `@OptIn(KubeHandleImplementation::class)`; or take the handle `FakeKubeClient` gives |
 | Code compiled against 0.5.0 that calls the `ListOptions` constructor or `RawGet.of` | Compile again: both have a new last parameter, `maxBodyBytes`; the source stays as it is |
 
 ## Build

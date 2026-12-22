@@ -2,6 +2,7 @@ package io.github.johnnycube.kubekmp.stream
 
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeHandleImplementation
 import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.TransportFailure
@@ -163,7 +164,7 @@ internal sealed interface PortForwardFrame {
  * suspends on the consumer: data goes into a buffer bounded by bytes, so a failure on the error channel is seen also
  * while nobody reads.
  */
-@OptIn(ExperimentalAtomicApi::class)
+@OptIn(ExperimentalAtomicApi::class, KubeHandleImplementation::class)
 internal class ChannelPortForwardConnection(
     private val socket: FrameSocket,
     private val options: PortForwardOptions,

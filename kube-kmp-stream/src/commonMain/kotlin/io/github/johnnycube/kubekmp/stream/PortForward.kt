@@ -2,6 +2,7 @@ package io.github.johnnycube.kubekmp.stream
 
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeHandleImplementation
 import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.TransportFailure
 
@@ -73,7 +74,10 @@ public class PortForwardOptions(
  * [PortForwardOptions.maxBufferedBytes]; more fails the connection with `ResponseTooLarge(STREAM_BACKLOG)` rather
  * than hold more. The OkHttp engine reads a WebSocket as fast as the network delivers and has no way to pause it, so
  * a reader that stops reading cannot slow the pod down: it loses the connection instead.
+ *
+ * Only kube-kmp implements this interface ([KubeHandleImplementation]): new members come in minor releases.
  */
+@SubclassOptInRequired(KubeHandleImplementation::class)
 public interface PortForwardConnection {
     /** The pod's port. */
     public val port: Int

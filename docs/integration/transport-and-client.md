@@ -96,6 +96,11 @@ class CountingLists(private val client: KubeClient) : KubeClient by client {
 }
 ```
 
+Such a wrapper keeps compiling, but one compiled against an older release lacks a new member until it is compiled again.
+The writer of `writer(check)` and the handles given to a block, `ExecSession`, `PortForwardConnection` and
+`LocalPortForward`, get members in minor releases too: implementing one needs `@OptIn(KubeHandleImplementation::class)`,
+for a writer on top of the opt-in to `KubeWriteApi`. `FakeKubeClient` hands out real ones.
+
 Per-verb options:
 - `ListOptions`:
   - the default `limit` is 500;
