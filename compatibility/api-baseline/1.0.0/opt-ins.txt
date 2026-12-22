@@ -1,0 +1,10 @@
+# Written by `api_baseline.py take`: the public declarations that need an opt-in to KubeWriteApi or InsecureTlsApi.
+# `check` refuses such an opt-in on a declaration of this release that is not listed here.
+InsecureTlsApi io.github.johnnycube.kubekmp.transport/TlsTrust.InsecureAcknowledged.<init>
+KubeWriteApi io.github.johnnycube.kubekmp.client/KubeWriterProvider.writer
+KubeWriteApi io.github.johnnycube.kubekmp.client/execAndCollect
+KubeWriteApi io.github.johnnycube.kubekmp.client/forwardLocalPort
+KubeWriteApi io.github.johnnycube.kubekmp.client/serverSideApply
+KubeWriteApi io.github.johnnycube.kubekmp.client/writer
+KubeWriteApi io.github.johnnycube.kubekmp.testing/FakeKubeClient.writer
+KubeWriteApi io.github.johnnycube.kubekmp.writes/KubeWriter

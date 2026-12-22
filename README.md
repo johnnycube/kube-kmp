@@ -131,8 +131,10 @@ and where to see the latest run of the test matrix, is in [docs/COMPATIBILITY.md
 
 The rules the API follows from 1.0.0 on. For compiled code, the ABI dumps of every x.y.0 release stay in
 `compatibility/api-baseline/`, and the build fails when today's API lacks something of them (`checkApiBaseline`); until 1.0.0 is
-tagged, the dumps are held to the baseline 1.0.0 will have. Source compatibility, such as the names and the order of
-parameters, is held by review.
+tagged, the dumps are held to the baseline 1.0.0 will have. The build also fails when something of a release needs an opt-in
+(`KubeWriteApi`, `InsecureTlsApi`, `InternalKubeKmpApi`) that it did not need then, as far as a reading of the sources line
+by line finds the marks; the header of `compatibility/api_baseline.py` lists the forms it misses. Source compatibility, such
+as the names and the order of parameters, and a mark in one of those forms are held by review.
 
 1. No public class is a data class. A new property comes last in the constructor and has a default; the old constructor
    stays for compiled code, hidden and with the defaults it had. Do not rely on the text of `toString`. The default of a
@@ -148,7 +150,8 @@ parameters, is held by review.
    failure comes inside one of them, such as a new kind of `TransportFailure`. A `when` over the five needs no `else`.
 5. A function never gets a further parameter, not even one with a default. It gets an overload.
 6. Declarations marked `@InternalKubeKmpApi` are outside the promise: the plumbing the modules share, which needs an opt-in
-   and may change in any release. So are experimental declarations; there are none.
+   and may change in any release. So are experimental declarations; there are none. A declaration that a release promised
+   never becomes either.
 7. The promise covers the JVM artifacts, which Android uses. The iOS targets are compiled in the build and are not
    published in 1.0 ([decision 0005](docs/decisions/0005-jvm-artifacts-only.md)).
 8. The JVM artifacts need Java 17 and, on Android, API level 30 (Android 11), which `checkAndroidApi` holds them to. The

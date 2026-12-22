@@ -6,7 +6,8 @@
 # dump, with what is nested in it; or a member by its JVM descriptor, and again by what stands after // in the klib dump.
 #
 # A new declaration marked @InternalKubeKmpApi in either module goes here in the same change. In a patch release it must
-# be listed, or the release no longer ships its baseline.
+# be listed, or the release no longer ships its baseline. Only something new: a declaration that a release promised and
+# that is marked or listed later fails `check`, as if it were deleted.
 #
 # A public class keeps what it implements: FakeKubeClient implements KubeWriterProvider, and the baseline holds that
 # supertype and its members in FakeKubeClient, though not KubeWriterProvider itself.

@@ -220,6 +220,10 @@ auth-ktor depends on auth, transport and Ktor core (not on client: it takes `Kub
 - Shared plumbing (JSON helpers, query builders, media types, request and response codecs) is marked
   `@InternalKubeKmpApi`. The root build opts the library modules in; consumers must not. In `kube-kmp-client` and
   `kube-kmp-writes`, whose dumps keep it, a new one goes into `compatibility/api-baseline/internal.txt` in the same change.
+  Only something new: `checkApiBaseline` refuses the mark, and a listing in `internal.txt` or `experimental.txt`, on a
+  declaration that a release promised, and a new `@KubeWriteApi` or `@InsecureTlsApi` on one
+  (`compatibility/api-baseline/<version>/opt-ins.txt`). Write such a mark as `@KubeWriteApi` at the start of an annotation,
+  not in the bracket form `@[...]`, which the check does not read.
 - The public API is frozen for 1.x: the README, "What 1.x will keep", has the rules. `checkApiBaseline`, part of `check`,
   holds the dumps to `compatibility/api-baseline/`, the dumps of each x.y.0 release, and to 1.0.0's before that release: a
   change that compiled code would notice fails it, even after `updateKotlinAbi`. Until 1.0.0 is tagged an intended change
@@ -304,8 +308,10 @@ GitHub release, and the maintainer publishes both.
 
 ### The tag
 
-1. Set the version in `build.gradle.kts`, and rename `docs/releases/unreleased.md` to `docs/releases/v<version>.md`; the
-   workflow refuses a tag without its notes.
+1. Set the version in `build.gradle.kts`, and rename `docs/releases/unreleased.md` to `docs/releases/v<version>.md`. If a
+   draft of `v<version>.md` is there already, as for 1.0.0, do not rename: take what `unreleased.md` has into the draft, as
+   its comment says, and delete `unreleased.md`. The workflow refuses a tag without its notes, and one whose notes still say
+   "before the tag" or DRAFT.
 2. Run `compatibility.yml` on the commit, and record the run in `docs/COMPATIBILITY.md`. Finish the notes, and what
    `SECURITY.md`, the roadmap and the README say of the version: in the README that is "Status" and the coordinates a reader
    copies (`grep -n 'io.github.johnnycube:kube-kmp-' README.md`).

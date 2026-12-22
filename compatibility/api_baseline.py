@@ -31,7 +31,9 @@ and api-baseline/internal.txt list. checkKotlinAbi ties the dumps in api/ to the
 
 Plumbing marked InternalKubeKmpApi is outside the promise. The dumps of most modules leave it out (the root build.gradle.kts);
 those of INTERNALS_DUMPED have it, because their tests read it there. internal.txt lists it, and check_internal holds the list
-to the annotations in the sources of those modules, by name.
+to the annotations in the sources of those modules, by name. What a release promised stays promised: every baseline is
+compared with today's dumps without what experimental.txt and internal.txt list, so a declaration of a release that is
+marked InternalKubeKmpApi or listed later is as gone as one that is deleted.
 
 What counts as a break, beside a class or a member that is gone, by the rules of the README:
 
@@ -41,12 +43,21 @@ What counts as a break, beside a class or a member that is gone, by the rules of
   3  An enum may get a constant, none may go.
   4  KubeException gets no new direct kind.
   5  A function with a further parameter is another function: the old one must stay, and stay visible.
+  6  A declaration of a release needs no opt-in to KubeWriteApi or InsecureTlsApi that it did not need then. The dumps
+     show no annotation: `take` writes opt-ins.txt beside the dumps, the declarations the sources mark so, and `check`
+     refuses a mark in today's sources that is not in it, on a declaration the dumps of that release have. A mark is
+     found by its name, so a new overload with a new mark beside an old function of that name is refused too. The
+     opt-ins.txt of the build's own x.y.0, like its dumps, is what today's sources mark, line for line: a mark dropped
+     before the tag leaves no stale entry that would let a later release put it back.
 
 A class may get supertypes, lose `final` or `abstract` and move a member up to a supertype; it may not go the other way.
 
 Not seen: what a default or a constant is, the names of parameters, the order of an enum; and of what only the JVM has
 (KubeEngines, the JVM side of forwardLocalPort) also type arguments, nullability and which parameter of a hidden constructor
-has a default. Source compatibility (named arguments, the order of parameters) is left to the review.
+has a default. Source compatibility (named arguments, the order of parameters) is left to the review, and so is an opt-in
+mark that opt_ins_in_sources, which reads the sources a line at a time, cannot see or cannot hold: one in the bracket form
+@[KubeWriteApi], and one on a type alias that a release had, as the dumps have no type aliases (there is no public one).
+It sees a mark with a use-site target (@property:KubeWriteApi) and one right after the ( of a primary constructor.
 """
 
 import argparse
@@ -429,6 +440,97 @@ def check_internal(root: Path, entries: list) -> list:
     return problems
 
 
+# The markers whose opt-in a caller of a promised declaration must not newly need. The other three are held otherwise:
+# KubeClientImplementation and KubeHandleImplementation by LIBRARY_ONLY, InternalKubeKmpApi by the dumps and internal.txt.
+CALLER_MARKERS = ("KubeWriteApi", "InsecureTlsApi")
+OPT_INS = "opt-ins.txt"
+OPT_INS_HEADER = (
+    "# Written by `api_baseline.py take`: the public declarations that need an opt-in to KubeWriteApi or InsecureTlsApi.\n"
+    "# `check` refuses such an opt-in on a declaration of this release that is not listed here.\n"
+)
+# With a use-site target, such as @property:KubeWriteApi, and after the ( of a primary constructor.
+MARKER_USE = re.compile(rf"(?<![\w.:])@(?:\w+:)?(?:[\w.]+\.)?({'|'.join(CALLER_MARKERS)})\b")
+LEADING_ANNOTATIONS = re.compile(r"^(?:\s*@(?:\w+:)?[\w.]+(?:\([^()]*\))?)*\s*")
+TYPEALIAS = re.compile(r"\btypealias (\w+)")
+NOT_PUBLIC = re.compile(r"\b(?:private|internal)\s")
+
+
+def opt_ins_in_sources(root: Path) -> set:
+    """Each public declaration of the main sources of MODULES marked with one of CALLER_MARKERS, as `Marker
+    package/Name`. The name is that of internal_in_sources with the package before it, and `<init>` for a constructor."""
+    found = set()
+    for module in MODULES:
+        for file in sorted((root / module / "src").glob("*Main/**/*.kt")):
+            text = file.read_text()
+            package = re.search(r"^package (\S+)", text, re.M)
+            package = package[1] if package else ""
+            owners, pending = [], []
+            for line in text.splitlines():
+                indent = len(line) - len(line.lstrip(" "))
+                stripped = line.strip()
+                # A class whose annotations stand on its own line, such as `@KubeWriteApi public class X(`, is an owner too.
+                bare = " " * indent + LEADING_ANNOTATIONS.sub("", line)
+                header, companion = CLASS_HEADER.match(bare), COMPANION.match(bare)
+                comment = stripped.startswith(("*", "//", "/*"))
+                use = None if comment else MARKER_USE.search(line)
+                declaration = None
+                if use:
+                    pending += MARKER_USE.findall(line)
+                    rest = LEADING_ANNOTATIONS.sub("", line[use.end():])
+                    rest = LEADING_ANNOTATIONS.sub("", MARKER_USE.sub("", rest))
+                    if rest:
+                        declaration = rest
+                elif pending and not comment and stripped and not ANNOTATION_LINE.match(line):
+                    declaration = line
+                if pending and declaration is not None:
+                    outer = [name for at, name in owners if at < indent]
+                    # A mark after the name of the class on its line is on its constructor or a parameter of it.
+                    named = header and re.search(rf"\b(?:class|interface|object) {header[2]}\b", line)
+                    if use and named and use.start() > named.end():
+                        outer.append(header[2])
+                    fun, prop = FUN.search(declaration), PROPERTY.search(declaration)
+                    alias = TYPEALIAS.search(declaration)
+                    if re.match(r"\s*(?:\w+ )*constructor\b", declaration):
+                        name = ".".join(outer + ["<init>"])
+                    elif alias:
+                        name = ".".join(outer + [alias[1]])
+                    elif CLASS_HEADER.match(declaration) or COMPANION.match(declaration):
+                        inner = CLASS_HEADER.match(declaration)
+                        name = ".".join(outer + [inner[2] if inner else "Companion"])
+                    elif fun or prop:
+                        name = ".".join(outer + [(fun or prop)[1]])
+                    else:
+                        raise BaselineError(f"{file.relative_to(root)}: no declaration after @{pending[0]}: {stripped}")
+                    if not NOT_PUBLIC.search(declaration.split("(")[0]):
+                        found.update(f"{marker} {package}/{name}" for marker in pending)
+                    pending = []
+                if header or companion:
+                    owners = [(at, name) for at, name in owners if at < indent]
+                    owners.append((indent, header[2] if header else "Companion"))
+                elif stripped == "}":
+                    owners = [(at, name) for at, name in owners if at < indent]
+    return found
+
+
+def declared(name: str, jvm: dict, klib: dict) -> bool:
+    """Whether the dumps of a release have the declaration that opt_ins_in_sources calls [name]: the klib dump by its
+    path, and for what only the JVM has the JVM dump, a class by its name, a member by its name or its accessor."""
+    if any(d.path == name for declarations in klib.values() for d in declarations.values()):
+        return True
+    types = {n: t for dump in jvm.values() for n, t in dump.items()}
+    if jvm_name(name) in types:
+        return True
+    package, _, path = name.rpartition("/")
+    owner, _, member = path.rpartition(".")
+    if owner:
+        candidates = [types.get(jvm_name(f"{package}/{owner}"))]
+    else:
+        prefix = package.replace(".", "/") + "/"
+        candidates = [t for n, t in types.items() if n.startswith(prefix) and "/" not in n[len(prefix):] and n.endswith("Kt")]
+    names = {member, member + "$default"} | {f"{verb}{member[:1].upper()}{member[1:]}" for verb in ("get", "set", "is")}
+    return any(m.name in names for t in candidates if t for m in t.members.values())
+
+
 def number(version: str) -> tuple:
     found = VERSION.fullmatch(version)
     if not found:
@@ -492,18 +594,47 @@ class Repository:
                 problems.append(f"{own} has no baseline")
             else:
                 print(f"api_baseline.py: {own} has no baseline yet. Take it last, right before the release is tagged.")
-        new = read_dumps(today)
+        # Without what is unpromised today: a declaration that a release promised stays promised, and one that later
+        # turns internal or experimental is as gone as one that is deleted. (The dumps of INTERNALS_DUMPED still have it.)
+        new = read_dumps(without(today, self.unpromised())[0])
+        opt_ins = opt_ins_in_sources(self.root)
         for version in taken:
             # 0.x: there only until 1.0.0 has its own.
             if number(version)[0] in (major, 0):
                 old = read_dumps(self.baseline(version))
-                found = compare(old[0], new[0]) + compare_common(old[1], new[1])
+                found = compare(old[0], new[0]) + compare_common(old[1], new[1]) + self.new_opt_ins(version, old, opt_ins)
                 problems += [f"{version}: {p}" for p in found]
         return problems
 
+    def new_opt_ins(self, version: str, old: tuple, today: set) -> list:
+        """What code compiled against [version] calls and that now needs an opt-in it did not need then."""
+        then = self.opt_ins(version)
+        if then is None:
+            return [] if number(version)[0] == 0 else [f"{OPT_INS} is missing: the baseline was taken without it"]
+        return [
+            f"{name} now needs the opt-in {marker}, and callers compiled against {version} do not have it"
+            for marker, name in (entry.split(" ", 1) for entry in sorted(today - then)) if declared(name, *old)
+        ]
+
+    def opt_ins(self, version: str):
+        """The entries of the opt-ins.txt of [version], or None without one."""
+        file = self.baselines / version / OPT_INS
+        if not file.is_file():
+            return None
+        return {line for line in file.read_text().splitlines() if line and not line.startswith("#")}
+
     def differences(self, version: str, today: dict) -> list:
-        """What a release ships is its baseline, without what is experimental or internal."""
+        """What a release ships is its baseline, without what is experimental or internal, and its opt-ins.txt."""
         taken, problems = self.baseline(version), []
+        then = self.opt_ins(version)
+        if then is not None:
+            now = opt_ins_in_sources(self.root)
+            changed = [f"-{entry}" for entry in sorted(then - now)] + [f"+{entry}" for entry in sorted(now - then)]
+            if changed:
+                problems.append(
+                    f"{version}: {OPT_INS} is not what the sources mark. If {version} is not released, delete its folder and "
+                    "take it again:\n    " + "\n    ".join(changed[:10])
+                )
         shipped = without(today, self.unpromised())[0]
         for name, text in taken.items():
             before, after = ([line for line in dump.splitlines() if line] for dump in (text, shipped[name]))
@@ -557,9 +688,11 @@ class Repository:
         for old in self.taken():
             if number(old)[0] == 0:
                 shutil.rmtree(self.baselines / old)
+        opt_ins = opt_ins_in_sources(self.root)
         directory.mkdir()
         for name, text in texts.items():
             (directory / name).write_text(text)
+        (directory / OPT_INS).write_text(OPT_INS_HEADER + "".join(f"{entry}\n" for entry in sorted(opt_ins)))
 
 
 def read_dumps(texts: dict) -> tuple:

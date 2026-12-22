@@ -500,7 +500,8 @@ class RepositoryTest(unittest.TestCase):
         self.dump("consumer-check", "anything")
         self.klib("consumer-check", "anything")
         self.passes("check")
-        self.assertEqual({f"{m}{kind}" for m in api.MODULES for kind in api.KINDS}, {p.name for p in (self.baselines / "0.5.0").iterdir()})
+        dumps = {f"{m}{kind}" for m in api.MODULES for kind in api.KINDS}
+        self.assertEqual(dumps | {api.OPT_INS}, {p.name for p in (self.baselines / "0.5.0").iterdir()})
 
     def test_a_module_without_its_dump_fails(self):
         self.passes("take", "0.5.0")
@@ -531,6 +532,8 @@ class RepositoryTest(unittest.TestCase):
         self.experimental(f"{P}client/Disk\n")
         self.fails("1.0.0: kube-kmp-client.api is not what its baseline has", "check")
         self.version("1.1.0")
+        self.fails("1.0.0: kube-kmp-client: " + P + "client/Disk: the class is gone", "check")
+        self.experimental("# none\n")
         self.dump("kube-kmp-client", CLIENT.replace("\tpublic final fun getSize ()J\n", ""))
         self.fails("gone: public final fun getSize ()J", "check")
 
@@ -551,6 +554,113 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual([], api.check_markers(self.root))
         self.assertLess(time.monotonic() - started, 2)
 
+
+    # Opt-ins
+
+    def test_a_promised_declaration_needs_no_new_opt_in(self):
+        source = "package io.github.johnnycube.kubekmp.client\npublic class Disk(id: String) {\n    public val names: List<String>\n}\n"
+        path = "kube-kmp-client/src/commonMain/kotlin/Disk.kt"
+        self.write(path, source.replace("public class", "@KubeWriteApi\npublic class"))
+        self.release("1.0.0")
+        self.assertIn(f"KubeWriteApi {K}client/Disk\n", (self.baselines / f"1.0.0/{api.OPT_INS}").read_text())
+        self.version("1.1.0")
+        self.passes("check")
+        # Dropping an opt-in is allowed, adding one to what 1.0.0 had is not.
+        self.write(path, source)
+        self.passes("check")
+        self.write(path, source.replace("    public val", "    @InsecureTlsApi public val"))
+        self.fails(f"1.0.0: {K}client/Disk.names now needs the opt-in InsecureTlsApi", "check")
+        # A declaration 1.0.0 did not have may need one.
+        self.write(path, source.replace("    public val", "    @InsecureTlsApi\n    public fun later(): Int\n    public val"))
+        self.passes("check")
+        # What only the JVM has, and the constructor.
+        jvm = "package io.github.johnnycube.kubekmp.client\npublic object KubeClients {\n    @KubeWriteApi\n    public fun create(): Int\n}\n"
+        self.write("kube-kmp-client/src/jvmMain/kotlin/Clients.kt", jvm)
+        self.fails(f"{K}client/KubeClients.create now needs the opt-in KubeWriteApi", "check")
+        self.write("kube-kmp-client/src/jvmMain/kotlin/Clients.kt", "")
+        self.write(path, source.replace("Disk(", "Disk @InsecureTlsApi constructor("))
+        self.fails(f"{K}client/Disk.<init> now needs the opt-in InsecureTlsApi", "check")
+
+    def test_the_opt_ins_of_the_sources(self):
+        source = (
+            "package x.y\n"
+            "/** Needs [KubeWriteApi]: @KubeWriteApi in a comment is none. */\n"
+            "public sealed interface Trust {\n"
+            "    public class Insecure @InsecureTlsApi constructor() : Trust\n"
+            "    @KubeWriteApi @InsecureTlsApi\n"
+            "    @Throws(Exception::class)\n"
+            "    public fun both(): Int\n"
+            "    @KubeWriteApi\n"
+            "    private class Hidden\n"
+            "}\n"
+            "@OptIn(KubeWriteApi::class)\n"
+            "public fun opted(): Int = 0\n"
+            "@KubeWriteApi public val KubeClient.top: Int get() = 0\n"
+            "@io.github.johnnycube.kubekmp.transport.InsecureTlsApi\n"
+            "public class Named\n"
+        )
+        self.write("kube-kmp-core/src/commonMain/kotlin/T.kt", source)
+        self.assertEqual(
+            {"InsecureTlsApi x.y/Trust.Insecure.<init>", "KubeWriteApi x.y/Trust.both", "InsecureTlsApi x.y/Trust.both",
+             "KubeWriteApi x.y/top", "InsecureTlsApi x.y/Named", "KubeWriteApi io.github.johnnycube.kubekmp.writes/KubeWriter"},
+            api.opt_ins_in_sources(self.root),
+        )
+
+    def test_the_opt_ins_after_a_parenthesis_with_a_target_and_on_a_type_alias(self):
+        source = (
+            "package x.y\n"
+            "public class Options(@KubeWriteApi public val first: Int, public val second: Int)\n"
+            "public class Settings(\n"
+            "    @property:KubeWriteApi public val third: Int,\n"
+            ")\n"
+            "@InsecureTlsApi public class Marked(public val plain: Int) {\n"
+            "    @InsecureTlsApi public constructor() : this(0)\n"
+            "    @KubeWriteApi\n"
+            "    public val inner: Int = 0\n"
+            "}\n"
+            "@KubeWriteApi\n"
+            "public typealias Alias = Options\n"
+        )
+        self.write("kube-kmp-core/src/commonMain/kotlin/T.kt", source)
+        self.assertEqual(
+            {"KubeWriteApi x.y/Options.first", "KubeWriteApi x.y/Settings.third", "InsecureTlsApi x.y/Marked",
+             "InsecureTlsApi x.y/Marked.<init>", "KubeWriteApi x.y/Marked.inner", "KubeWriteApi x.y/Alias",
+             "KubeWriteApi io.github.johnnycube.kubekmp.writes/KubeWriter"},
+            api.opt_ins_in_sources(self.root),
+        )
+
+    def test_a_parameter_of_a_promised_constructor_needs_no_new_opt_in(self):
+        path = "kube-kmp-client/src/commonMain/kotlin/Disk.kt"
+        source = "package io.github.johnnycube.kubekmp.client\npublic class Disk(public val names: List<String>)\n"
+        self.write(path, source)
+        self.release("1.0.0")
+        self.version("1.1.0")
+        self.write(path, source.replace("(public", "(@KubeWriteApi public"))
+        self.fails(f"1.0.0: {K}client/Disk.names now needs the opt-in KubeWriteApi", "check")
+        self.write(path, source.replace("(public", "(@property:KubeWriteApi public"))
+        self.fails(f"1.0.0: {K}client/Disk.names now needs the opt-in KubeWriteApi", "check")
+        # A new type alias may need one.
+        self.write(path, source + "@KubeWriteApi\npublic typealias Disks = List<Disk>\n")
+        self.passes("check")
+
+    def test_the_opt_ins_of_its_own_baseline_are_the_sources(self):
+        path = "kube-kmp-client/src/commonMain/kotlin/Disk.kt"
+        source = "package io.github.johnnycube.kubekmp.client\n@KubeWriteApi\npublic class Disk(id: String)\n"
+        self.write(path, source)
+        self.passes("take", "1.0.0")
+        self.passes("check")
+        # Dropped before the tag: the baseline would still list it, and a later 1.x could put it back unseen.
+        self.write(path, source.replace("@KubeWriteApi\n", ""))
+        self.fails(f"1.0.0: {api.OPT_INS} is not what the sources mark", "check")
+        self.version("1.0.0")
+        self.fails(f"-KubeWriteApi {K}client/Disk", "check", "--release")
+        self.write(path, source.replace("public class Disk", "public class Disk @InsecureTlsApi constructor"))
+        self.fails(f"+InsecureTlsApi {K}client/Disk.<init>", "check")
+
+    def test_a_1_x_baseline_without_its_opt_ins_fails(self):
+        self.release("1.0.0")
+        (self.baselines / f"1.0.0/{api.OPT_INS}").unlink()
+        self.fails(f"1.0.0: {api.OPT_INS} is missing", "check")
 
     # The freeze before 1.0.0
 
@@ -592,6 +702,20 @@ class RepositoryTest(unittest.TestCase):
         self.passes("check", "--release")
         self.write("kube-kmp-client/src/commonMain/kotlin/Disk.kt", marked.replace("@InternalKubeKmpApi\n", ""))
         self.fails("internal.txt names Disk, which the sources", "check")
+
+    def test_what_a_release_promised_does_not_turn_internal(self):
+        self.release("1.0.0")
+        self.version("1.1.0")
+        marked = "package io.github.johnnycube.kubekmp.client\n@InternalKubeKmpApi\npublic class Disk(id: String)\n"
+        self.write("kube-kmp-client/src/commonMain/kotlin/Disk.kt", marked)
+        self.internal(f"{P}client/Disk\n")
+        self.fails("1.0.0: kube-kmp-client: " + P + "client/Disk: the class is gone", "check")
+        self.fails("1.0.0: kube-kmp-client: " + K + "client/Disk: gone or with other types", "check")
+        # Nor experimental.
+        self.write("kube-kmp-client/src/commonMain/kotlin/Disk.kt", marked.replace("@InternalKubeKmpApi\n", ""))
+        self.internal("# none\n")
+        self.experimental(f"{P}client/Disk.getSize ()J\n")
+        self.fails("1.0.0: kube-kmp-client: " + P + "client/Disk: gone: public final fun getSize ()J", "check")
 
     def test_an_internal_member_is_listed_in_both_dumps(self):
         version = f"{P}client/KubeClient.version (Ljava/lang/String;)Ljava/lang/Object;"
