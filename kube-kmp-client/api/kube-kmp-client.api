@@ -258,6 +258,9 @@ public final class io/github/johnnycube/kubekmp/client/KubeClientConfig {
 	public fun toString ()Ljava/lang/String;
 }
 
+public abstract interface annotation class io/github/johnnycube/kubekmp/client/KubeClientImplementation : java/lang/annotation/Annotation {
+}
+
 public final class io/github/johnnycube/kubekmp/client/KubeClientKt {
 	public static final fun listAll (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun listAll$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;ILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;

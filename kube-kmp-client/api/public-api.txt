@@ -91,6 +91,7 @@ READ   KubeClient$DefaultImpls.logs$default (Lio/github/johnnycube/kubekmp/clien
 READ   KubeClient$DefaultImpls.watch$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 READ   KubeClient$DefaultImpls.watchTable$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/WatchOptions;Lio/github/johnnycube/kubekmp/client/TableOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 INERT  class KubeClientConfig
+INERT  class KubeClientImplementation
 READ   KubeClientKt.listAll (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 READ   KubeClientKt.listAll$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;ILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 INERT  KubeClients.INSTANCE Lio/github/johnnycube/kubekmp/client/KubeClients;

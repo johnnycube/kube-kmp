@@ -6,6 +6,10 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.johnnycube:kube-kmp-client>
+open annotation class io.github.johnnycube.kubekmp.client/KubeClientImplementation : kotlin/Annotation { // io.github.johnnycube.kubekmp.client/KubeClientImplementation|null[0]
+    constructor <init>() // io.github.johnnycube.kubekmp.client/KubeClientImplementation.<init>|<init>(){}[0]
+}
+
 final enum class io.github.johnnycube.kubekmp.client/IncludeObject : kotlin/Enum<io.github.johnnycube.kubekmp.client/IncludeObject> { // io.github.johnnycube.kubekmp.client/IncludeObject|null[0]
     enum entry METADATA // io.github.johnnycube.kubekmp.client/IncludeObject.METADATA|null[0]
     enum entry NONE // io.github.johnnycube.kubekmp.client/IncludeObject.NONE|null[0]

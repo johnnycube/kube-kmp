@@ -56,6 +56,16 @@ class ConsumerFenceTest {
         assertCompiles(APPLY, withWrites, OPT_IN)
     }
 
+    /**
+     * KubeClient gets members in minor releases, so implementing it needs an opt-in; calling it does not ([READ] compiles
+     * without). A wrapper that delegates with `by` keeps compiling when a member comes, and opts in.
+     */
+    @Test
+    fun implementingTheClientNeedsTheOptIn() {
+        assertRefused(WRAPPER, readOnly, "OPT_IN_TO_INHERITANCE_ERROR")
+        assertCompiles("@file:OptIn(io.github.johnnycube.kubekmp.client.KubeClientImplementation::class)\n$WRAPPER", readOnly)
+    }
+
     /** The Kotlin under "Usage" in the README, as one file. What it needs is imported by the package, as an IDE would by name. */
     @Test
     fun theUsageExamplesOfTheReadmeCompile() {
@@ -127,6 +137,20 @@ class ConsumerFenceTest {
             import io.github.johnnycube.kubekmp.core.ObjectRef
 
             suspend fun read(client: KubeClient, ref: ObjectRef): KubeObject = client.get(ref)
+        """.trimIndent()
+
+        val WRAPPER = """
+            package probe
+
+            import io.github.johnnycube.kubekmp.client.KubeClient
+            import io.github.johnnycube.kubekmp.client.KubeList
+            import io.github.johnnycube.kubekmp.client.ListOptions
+            import io.github.johnnycube.kubekmp.core.CollectionRef
+
+            class Counting(private val client: KubeClient) : KubeClient by client {
+                var lists = 0
+                override suspend fun list(target: CollectionRef, options: ListOptions): KubeList = client.list(target, options).also { lists++ }
+            }
         """.trimIndent()
 
         val WRITE = """

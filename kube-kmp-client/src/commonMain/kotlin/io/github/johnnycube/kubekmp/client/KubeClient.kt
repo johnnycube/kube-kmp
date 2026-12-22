@@ -238,7 +238,11 @@ public enum class ReviewResource(
  *   nothing was sent, the cause is a bug in kube-kmp, and nothing tries it again.
  * - Both are [IllegalStateException]s, so a catch of that, as before 0.3.0, still catches them; catch the two types
  *   to tell a bug of the library (fence), nothing sent (closed before) and an unknown outcome (closed during) apart.
+ *
+ * Only kube-kmp implements this interface ([KubeClientImplementation]): new members come in minor releases. Tests use
+ * `FakeKubeClient` of kube-kmp-testing; a wrapper delegates with `by` and opts in.
  */
+@SubclassOptInRequired(KubeClientImplementation::class)
 public interface KubeClient : AutoCloseable {
     /** The discovery index, cached; refreshed when [DiscoveryCache] decides. */
     public suspend fun discovery(): DiscoveryIndex

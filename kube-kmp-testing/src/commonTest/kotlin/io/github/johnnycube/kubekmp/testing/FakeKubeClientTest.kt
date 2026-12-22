@@ -3,6 +3,7 @@ package io.github.johnnycube.kubekmp.testing
 import io.github.johnnycube.kubekmp.client.DeleteOptions
 import io.github.johnnycube.kubekmp.client.DeleteResult
 import io.github.johnnycube.kubekmp.client.KubeClient
+import io.github.johnnycube.kubekmp.client.KubeClientImplementation
 import io.github.johnnycube.kubekmp.client.KubeList
 import io.github.johnnycube.kubekmp.client.ListOptions
 import io.github.johnnycube.kubekmp.client.Patch
@@ -193,6 +194,7 @@ class FakeKubeClientTest {
     }
 
     @Test
+    @OptIn(KubeClientImplementation::class)
     fun listAllRestartsWhenTheContinueTokenExpires() = runTest {
         val client = FakeKubeClient()
         client.put(podsGvr, pod("a"), pod("b"))

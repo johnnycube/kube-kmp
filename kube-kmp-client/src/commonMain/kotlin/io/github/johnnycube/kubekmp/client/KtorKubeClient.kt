@@ -151,6 +151,7 @@ import kotlin.time.TimeSource
  *
  * Nothing is logged. Install an [HttpEventListener] for a redacted request log.
  */
+@OptIn(KubeClientImplementation::class)
 public class KtorKubeClient(
     private val connection: ClusterConnection,
     engine: HttpClientEngine,

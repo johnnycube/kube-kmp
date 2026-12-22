@@ -471,6 +471,7 @@ class KtorWriteCheckTest {
     }
 
     @Test
+    @OptIn(KubeClientImplementation::class)
     fun aClientOfItsOwnWritesOnlyAsAProvider() = runTest {
         val real = MockApi(this).client()
         val plain = object : KubeClient by real {}

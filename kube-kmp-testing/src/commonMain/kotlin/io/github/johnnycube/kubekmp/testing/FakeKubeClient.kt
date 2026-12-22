@@ -7,6 +7,7 @@ import io.github.johnnycube.kubekmp.client.DeleteResult
 import io.github.johnnycube.kubekmp.client.DiscoveryIndex
 import io.github.johnnycube.kubekmp.client.GetOptions
 import io.github.johnnycube.kubekmp.client.KubeClient
+import io.github.johnnycube.kubekmp.client.KubeClientImplementation
 import io.github.johnnycube.kubekmp.client.KubeList
 import io.github.johnnycube.kubekmp.client.KubeRequests
 import io.github.johnnycube.kubekmp.client.KubeWriterProvider
@@ -413,6 +414,10 @@ public object FakeWriteErrors {
 /**
  * A scriptable, in-memory [KubeClient] for tests of code that uses the library. Hand-written, no mocking.
  *
+ * The test double kube-kmp supports: [KubeClient] is not for implementation outside the library
+ * (`KubeClientImplementation`), and the fake gets each new member in the release that adds it. A test that needs to
+ * change one answer wraps it, `object : KubeClient by fake { ... }`, with `@OptIn(KubeClientImplementation::class)`.
+ *
  * What it does:
  * - Objects are kept per resource: seed them with [put]; writes change them. Every write bumps a global
  *   resource version counter, as the API server does. A write that changes nothing is none: it answers with the
@@ -546,6 +551,7 @@ public object FakeWriteErrors {
  * - Warnings come only from [warnings], per verb, never from what a write does (no deprecated versions, no webhooks,
  *   no `fieldValidation=Warn`). A failure scripted with [failNext] carries none.
  */
+@OptIn(KubeClientImplementation::class)
 public class FakeKubeClient(
     /** Returned by [discovery]. */
     public var discoveryIndex: DiscoveryIndex = DiscoveryIndex(emptyList()),
