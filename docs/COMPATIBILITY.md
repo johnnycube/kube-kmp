@@ -238,8 +238,8 @@ step and changes with what that step finds.
 ### 1. A version test matrix
 
 Built, see "The test matrix" above: `compatibility.yml` with kind, one job per minor, `fail-fast` off, triggered
-weekly, by pushes to `main` that touch the library, by hand with a `ref`, and by `workflow_call`. Choices the step
-made, and why:
+weekly, by pushes to `main` that touch the library, by hand, and by `workflow_call`; each run tests the commit it
+starts from. Choices the step made, and why:
 
 - **kind, not k3d:** kind runs the upstream API server on etcd, which is what a column "1.36" should mean; k3s is a
   distribution with its own datastore layer. The k3d cluster `k3d-test` stays the cluster for work by hand.

@@ -8,6 +8,10 @@ name: Compatibility
 # Not on pull requests: a run takes about 10 minutes per minor on four runners (an estimate until the first run).
 # ci.yml runs the build on every pull request; this workflow runs weekly, on pushes to main that change the library,
 # and by hand.
+#
+# Every job tests the commit the run starts from (github.sha) and nothing else: to test a branch or tag, start the run
+# on it (gh workflow run compatibility.yml --ref <branch or tag>). So no code but main's own commit runs in a run on
+# main, where it could write to the cache that the runs on main read, and the jobs only read caches anyway.
 
 on:
   schedule:
@@ -26,24 +30,8 @@ on:
       - 'compatibility/**'
       - .github/workflows/compatibility.yml
   workflow_dispatch:
-    inputs:
-      ref:
-        description: >-
-          Branch, tag or commit to test; empty means the commit the run starts from. Only a commit on a branch or tag
-          of this repository runs; pull request refs are refused.
-        required: false
-        type: string
-        default: ''
   # For a future release workflow: the gate before a tag is a green run for the commit that gets the tag.
   workflow_call:
-    inputs:
-      ref:
-        description: >-
-          Branch, tag or commit to test; empty means the commit the run starts from. Only a commit on a branch or tag
-          of this repository runs; pull request refs are refused.
-        required: false
-        type: string
-        default: ''
 
 # Every job only reads the repository. Nothing here needs a secret.
 permissions:
@@ -51,7 +39,7 @@ permissions:
 
 # Its own prefix: a called workflow sees the caller's github.workflow, and equal groups would wait for each other.
 concurrency:
-  group: compatibility-${{ inputs.ref || github.ref }}
+  group: compatibility-${{ github.ref }}
   cancel-in-progress: false
 
 defaults:
@@ -71,31 +59,10 @@ jobs:
       kubernetes: ${{ steps.read.outputs.kubernetes }}
       minors: ${{ steps.read.outputs.minors }}
     steps:
-      # All branches and tags, for the check below.
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
-          fetch-depth: 0
           persist-credentials: false
-
-      # A ref input can name any commit GitHub serves for this repository, a fork's pull request included. That code
-      # would run here and could write to the cache scope of the branch the run was dispatched on. Only a commit that
-      # a branch or tag of this repository contains runs.
-      - name: Refuse a commit from outside this repository
-        env:
-          REF: ${{ inputs.ref }}
-        run: |
-          case "$REF" in
-            refs/pull/* | pull/*)
-              echo "::error::Pull request refs are refused: $REF"
-              exit 1
-              ;;
-          esac
-          if ! git for-each-ref --contains HEAD refs/remotes/origin refs/tags | grep -q .; then
-            echo "::error::Commit $(git rev-parse HEAD) is on no branch or tag of this repository"
-            exit 1
-          fi
 
       # Every job of the run tests this one commit, also when the branch moves on meanwhile. The file is checked
       # first: at least one minor, every minor a plain "1.37", kind and every node image pinned by SHA-256.

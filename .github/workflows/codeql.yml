@@ -3,13 +3,14 @@ name: CodeQL
 # Static analysis of the workflows and the Python scripts. Not of the Kotlin code: CodeQL reads Kotlin up to 2.4.2x, and this
 # is 2.5 (looked up on 20 December 2026). When it can, add java-kotlin, with a build; until then detekt looks for faults there.
 #
-# Free for public repositories only, so the job is skipped while this one is private.
+# Free for public repositories only, so the job is skipped in a private copy.
 on:
   push:
     branches: [main]
   pull_request:
   schedule:
     - cron: '43 5 * * 3'
+  workflow_dispatch:
 
 permissions:
   contents: read
