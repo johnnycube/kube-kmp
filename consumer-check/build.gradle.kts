@@ -80,6 +80,14 @@ tasks.test {
     val readme = rootProject.layout.projectDirectory.file("README.md")
     inputs.file(readme).withPathSensitivity(PathSensitivity.NONE).withPropertyName("readme")
     systemProperty("kubekmp.consumer.readme", readme.asFile.absolutePath)
+    // PublicApiTest holds PublicApi*.kt to the dumps, without what the baseline leaves out.
+    inputs.files(rootProject.fileTree(".") { include("kube-kmp-*/api/*.api") })
+        .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("apiDumps")
+    inputs.files(rootProject.fileTree("compatibility/api-baseline") { include("*.txt") })
+        .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("outsideThePromise")
+    systemProperty("kubekmp.consumer.root", rootProject.layout.projectDirectory.asFile.absolutePath)
+    // After a dump update in the same build.
+    mustRunAfter(published.map { ":$it:updateKotlinAbi" })
     jvmArgumentProviders.add(
         CommandLineArgumentProvider {
             listOf(

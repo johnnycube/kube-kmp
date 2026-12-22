@@ -46,8 +46,12 @@ What counts as a break, beside a class or a member that is gone, by the rules of
   6  A declaration of a release needs no opt-in to KubeWriteApi or InsecureTlsApi that it did not need then. The dumps
      show no annotation: `take` writes opt-ins.txt beside the dumps, the declarations the sources mark so, and `check`
      refuses a mark in today's sources that is not in it, on a declaration the dumps of that release have. A mark is
-     found by its name, so a new overload with a new mark beside an old function of that name is refused too. The
-     opt-ins.txt of the build's own x.y.0, like its dumps, is what today's sources mark, line for line: a mark dropped
+     found by its name, which leaves out the receiver and the parameters, so opt-ins.txt has a line for each marked
+     declaration: a name marked twice is listed twice. More marks of a name than a release had are refused, so an
+     unmarked overload that gets the mark of its marked namesake is seen, and so is a new overload with a mark beside an
+     old function of that name (give it a name of its own), and an expect declaration that gets
+     its actuals. Not seen: a mark that moves from one overload to another of the
+     same name, as their number stays; that is left to the review. The opt-ins.txt of the build's own x.y.0, like its dumps, is what today's sources mark, line for line: a mark dropped
      before the tag leaves no stale entry that would let a later release put it back.
 
 A class may get supertypes, lose `final` or `abstract` and move a member up to a supertype; it may not go the other way.
@@ -61,6 +65,7 @@ It sees a mark with a use-site target (@property:KubeWriteApi) and one right aft
 """
 
 import argparse
+import collections
 import difflib
 import re
 import shutil
@@ -329,23 +334,52 @@ def compare_common(old_klibs: dict, new_klibs: dict) -> list:
     return problems
 
 
-# An interface with @SubclassOptInRequired and the annotations below it, each on a line of its own. Every repetition
-# takes one whole line, so a long line of annotations cannot make the search backtrack without end.
-LIBRARY_ONLY_DECLARATION = re.compile(r"^@SubclassOptInRequired\([^\n]*\)[ \t]*\n(?:@[^\n]*\n)*public (?:\w+ )*interface (\w+)", re.M)
+# @SubclassOptInRequired wherever a line has it, but not in a comment: alone on its line, or before the declaration, at any
+# indentation. Any annotation, to see past the others to the declaration.
+SUBCLASS_OPT_IN = re.compile(r"(?<![\w.])@(?:kotlin\.)?SubclassOptInRequired\b")
+ANY_ANNOTATION = re.compile(r"@(?:\w+:)?[\w.]+(?:\([^()\n]*\))?[ \t]*")
+TYPE_HEADER = re.compile(r"^( *)(?:\w+ )*(?:class|interface|object) (\w+)")
+
+
+def library_only_in_sources(file: Path, text: str) -> tuple:
+    """The types of [text] that @SubclassOptInRequired marks, by their name in the JVM dump (an outer class before `$`), and
+    a problem for a mark that is on no type."""
+    package = re.search(r"^package (\S+)", text, re.M)
+    prefix = package[1].replace(".", "/") + "/" if package else ""
+    found, problems, owners, pending = set(), [], [], False
+    for line in text.splitlines():
+        indent = len(line) - len(line.lstrip(" "))
+        stripped = line.strip()
+        comment = stripped.startswith(("*", "//", "/*"))
+        bare = " " * indent + ANY_ANNOTATION.sub("", stripped)
+        header = None if comment else TYPE_HEADER.match(bare)
+        if not comment and SUBCLASS_OPT_IN.search(line):
+            pending = True
+        if pending and not comment and bare.strip():
+            if header:
+                found.add(prefix + "$".join([name for at, name in owners if at < indent] + [header[2]]))
+            else:
+                problems.append(f"{file}: @SubclassOptInRequired on no class or interface: {stripped[:80]}")
+            pending = False
+        if header:
+            owners = [(at, name) for at, name in owners if at < indent]
+            owners.append((indent, header[2]))
+        elif stripped == "}":
+            owners = [(at, name) for at, name in owners if at < indent]
+    return found, problems
 
 
 def check_markers(root: Path) -> list:
     """The dumps show no annotation, so the sources have to agree with LIBRARY_ONLY and MARKERS."""
-    markers, library_only = set(), set()
+    markers, library_only, problems = set(), set(), []
     for module in MODULES:
         for file in sorted((root / module / "src").glob("*Main/**/*.kt")):
             text = file.read_text()
             markers |= set(re.findall(r"^@(?:kotlin\.)?RequiresOptIn\b[\s\S]*?^(public|internal) annotation class (\w+)", text, re.M))
-            package = re.search(r"^package (\S+)", text, re.M)
-            for name in LIBRARY_ONLY_DECLARATION.findall(text):
-                library_only.add(f"{package[1].replace('.', '/')}/{name}")
+            found, unplaced = library_only_in_sources(file.relative_to(root), text)
+            library_only |= found
+            problems += unplaced
     public = {name for visibility, name in markers if visibility == "public"}
-    problems = []
     if public != MARKERS:
         problems.append(
             f"the public opt-in markers are {sorted(public)}, MARKERS has {sorted(MARKERS)}: list what an experimental one "
@@ -446,7 +480,8 @@ CALLER_MARKERS = ("KubeWriteApi", "InsecureTlsApi")
 OPT_INS = "opt-ins.txt"
 OPT_INS_HEADER = (
     "# Written by `api_baseline.py take`: the public declarations that need an opt-in to KubeWriteApi or InsecureTlsApi.\n"
-    "# `check` refuses such an opt-in on a declaration of this release that is not listed here.\n"
+    "# `check` refuses such an opt-in on a declaration of this release that is not listed here. A name has a line for each\n"
+    "# declaration so marked, overloads included.\n"
 )
 # With a use-site target, such as @property:KubeWriteApi, and after the ( of a primary constructor.
 MARKER_USE = re.compile(rf"(?<![\w.:])@(?:\w+:)?(?:[\w.]+\.)?({'|'.join(CALLER_MARKERS)})\b")
@@ -455,10 +490,11 @@ TYPEALIAS = re.compile(r"\btypealias (\w+)")
 NOT_PUBLIC = re.compile(r"\b(?:private|internal)\s")
 
 
-def opt_ins_in_sources(root: Path) -> set:
+def opt_ins_in_sources(root: Path) -> collections.Counter:
     """Each public declaration of the main sources of MODULES marked with one of CALLER_MARKERS, as `Marker
-    package/Name`. The name is that of internal_in_sources with the package before it, and `<init>` for a constructor."""
-    found = set()
+    package/Name`, with the number of declarations so marked. The name is that of internal_in_sources with the package
+    before it, and `<init>` for a constructor; overloads share it."""
+    found = collections.Counter()
     for module in MODULES:
         for file in sorted((root / module / "src").glob("*Main/**/*.kt")):
             text = file.read_text()
@@ -611,17 +647,26 @@ class Repository:
         then = self.opt_ins(version)
         if then is None:
             return [] if number(version)[0] == 0 else [f"{OPT_INS} is missing: the baseline was taken without it"]
-        return [
-            f"{name} now needs the opt-in {marker}, and callers compiled against {version} do not have it"
-            for marker, name in (entry.split(" ", 1) for entry in sorted(today - then)) if declared(name, *old)
-        ]
+        problems = []
+        for entry in sorted(today - then):
+            marker, name = entry.split(" ", 1)
+            if not declared(name, *old):
+                continue
+            if then[entry]:
+                problems.append(
+                    f"{name} is marked {marker} {today[entry]} times, {then[entry]} in {version}: one that callers compiled "
+                    f"against {version} call without the opt-in may now need it. A new overload needs a name of its own"
+                )
+            else:
+                problems.append(f"{name} now needs the opt-in {marker}, and callers compiled against {version} do not have it")
+        return problems
 
     def opt_ins(self, version: str):
-        """The entries of the opt-ins.txt of [version], or None without one."""
+        """The entries of the opt-ins.txt of [version], each with the number of its lines, or None without one."""
         file = self.baselines / version / OPT_INS
         if not file.is_file():
             return None
-        return {line for line in file.read_text().splitlines() if line and not line.startswith("#")}
+        return collections.Counter(line for line in file.read_text().splitlines() if line and not line.startswith("#"))
 
     def differences(self, version: str, today: dict) -> list:
         """What a release ships is its baseline, without what is experimental or internal, and its opt-ins.txt."""
@@ -629,7 +674,8 @@ class Repository:
         then = self.opt_ins(version)
         if then is not None:
             now = opt_ins_in_sources(self.root)
-            changed = [f"-{entry}" for entry in sorted(then - now)] + [f"+{entry}" for entry in sorted(now - then)]
+            changed = [f"-{entry}" for entry in sorted((then - now).elements())]
+            changed += [f"+{entry}" for entry in sorted((now - then).elements())]
             if changed:
                 problems.append(
                     f"{version}: {OPT_INS} is not what the sources mark. If {version} is not released, delete its folder and "
@@ -692,7 +738,7 @@ class Repository:
         directory.mkdir()
         for name, text in texts.items():
             (directory / name).write_text(text)
-        (directory / OPT_INS).write_text(OPT_INS_HEADER + "".join(f"{entry}\n" for entry in sorted(opt_ins)))
+        (directory / OPT_INS).write_text(OPT_INS_HEADER + "".join(f"{entry}\n" for entry in sorted(opt_ins.elements())))
 
 
 def read_dumps(texts: dict) -> tuple:

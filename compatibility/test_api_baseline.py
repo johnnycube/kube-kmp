@@ -551,8 +551,33 @@ class RepositoryTest(unittest.TestCase):
     def test_a_long_line_of_annotations_is_read_in_linear_time(self):
         self.write("kube-kmp-client/src/jvmMain/kotlin/C.kt", "@SubclassOptInRequired() @" + " @" * 100_000 + "\n")
         started = time.monotonic()
-        self.assertEqual([], api.check_markers(self.root))
+        problems = api.check_markers(self.root)
         self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(1, len(problems))
+        self.assertIn("@SubclassOptInRequired on no class or interface", problems[0])
+
+    def test_a_library_only_interface_is_found_on_one_line_and_nested(self):
+        self.passes("take", "0.5.0")
+        path = "kube-kmp-client/src/commonMain/kotlin/C.kt"
+        one_line = "package x\n@SubclassOptInRequired(KubeHandleImplementation::class) public interface DiscoveryFetcher\n"
+        self.write(path, one_line)
+        self.fails("x/DiscoveryFetcher", "check")
+        nested = (
+            "package x\n"
+            "/** @SubclassOptInRequired in a comment is none. */\n"
+            "public class Outer {\n"
+            "    @Suppress(\"x\")\n"
+            "    @kotlin.SubclassOptInRequired(KubeHandleImplementation::class)\n"
+            "    @Deprecated(\"y\")\n"
+            "    public sealed interface Inner\n"
+            "}\n"
+        )
+        self.write(path, nested)
+        self.fails("x/Outer$Inner", "check")
+        self.write(path, nested.replace("    @kotlin.Sub", "    // @kotlin.Sub"))
+        self.passes("check")
+        self.write(path, "package x\n@SubclassOptInRequired(KubeHandleImplementation::class)\npublic fun handle(): Int = 0\n")
+        self.fails("@SubclassOptInRequired on no class or interface", "check")
 
 
     # Opt-ins
@@ -581,6 +606,41 @@ class RepositoryTest(unittest.TestCase):
         self.write(path, source.replace("Disk(", "Disk @InsecureTlsApi constructor("))
         self.fails(f"{K}client/Disk.<init> now needs the opt-in InsecureTlsApi", "check")
 
+    def test_an_overload_that_gets_the_mark_of_its_namesake_is_refused(self):
+        path = "kube-kmp-client/src/commonMain/kotlin/Apply.kt"
+        source = (
+            "package io.github.johnnycube.kubekmp.client\n"
+            "public class Disk(id: String) {\n"
+            "    @KubeWriteApi\n"
+            "    public fun apply(target: String): Int = 0\n"
+            "    public fun apply(target: String, extra: Int): Int = 0\n"
+            "}\n"
+        )
+        jvm = CLIENT.replace("\tpublic final fun getId", "\tpublic final fun apply (Ljava/lang/String;)I\n"
+                             "\tpublic final fun apply (Ljava/lang/String;I)I\n\tpublic final fun getId")
+        self.dump("kube-kmp-client", jvm)
+        self.write(path, source)
+        self.release("1.0.0")
+        self.version("1.1.0")
+        self.passes("check")
+        # The overload 1.0.0 had without the mark gets it: callers of 1.0.0 stop compiling.
+        self.write(path, source.replace("    public fun apply(target: String, extra", "    @KubeWriteApi\n    public fun apply(target: String, extra"))
+        self.fails(f"{K}client/Disk.apply is marked KubeWriteApi 2 times, 1 in 1.0.0", "check")
+        # Dropping the mark of the other leaves their number, which is left to the review.
+        self.write(path, source.replace("    @KubeWriteApi\n    public fun apply(target: String): Int", "    public fun apply(target: String): Int")
+                   .replace("    public fun apply(target: String, extra", "    @KubeWriteApi\n    public fun apply(target: String, extra"))
+        self.passes("check")
+
+    def test_a_name_marked_twice_is_listed_twice(self):
+        path = "kube-kmp-client/src/commonMain/kotlin/Apply.kt"
+        source = "package x\n@KubeWriteApi\npublic fun apply(): Int = 0\n@KubeWriteApi\npublic fun apply(a: Int): Int = 0\n"
+        self.write(path, source)
+        self.passes("take", "1.0.0")
+        self.assertEqual(2, (self.baselines / f"1.0.0/{api.OPT_INS}").read_text().count("KubeWriteApi x/apply\n"))
+        self.passes("check")
+        self.write(path, source.replace("@KubeWriteApi\npublic fun apply(a", "public fun apply(a"))
+        self.fails("-KubeWriteApi x/apply", "check")
+
     def test_the_opt_ins_of_the_sources(self):
         source = (
             "package x.y\n"
@@ -603,7 +663,7 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(
             {"InsecureTlsApi x.y/Trust.Insecure.<init>", "KubeWriteApi x.y/Trust.both", "InsecureTlsApi x.y/Trust.both",
              "KubeWriteApi x.y/top", "InsecureTlsApi x.y/Named", "KubeWriteApi io.github.johnnycube.kubekmp.writes/KubeWriter"},
-            api.opt_ins_in_sources(self.root),
+            set(api.opt_ins_in_sources(self.root)),
         )
 
     def test_the_opt_ins_after_a_parenthesis_with_a_target_and_on_a_type_alias(self):
@@ -626,7 +686,7 @@ class RepositoryTest(unittest.TestCase):
             {"KubeWriteApi x.y/Options.first", "KubeWriteApi x.y/Settings.third", "InsecureTlsApi x.y/Marked",
              "InsecureTlsApi x.y/Marked.<init>", "KubeWriteApi x.y/Marked.inner", "KubeWriteApi x.y/Alias",
              "KubeWriteApi io.github.johnnycube.kubekmp.writes/KubeWriter"},
-            api.opt_ins_in_sources(self.root),
+            set(api.opt_ins_in_sources(self.root)),
         )
 
     def test_a_parameter_of_a_promised_constructor_needs_no_new_opt_in(self):

@@ -124,8 +124,12 @@ The rules the API follows from 1.0.0 on. For compiled code, the ABI dumps of eve
 `compatibility/api-baseline/`, and the build fails when today's API lacks something of them (`checkApiBaseline`); until 1.0.0 is
 tagged, the dumps are held to the baseline 1.0.0 will have. The build also fails when something of a release needs an opt-in
 (`KubeWriteApi`, `InsecureTlsApi`, `InternalKubeKmpApi`) that it did not need then, as far as a reading of the sources line
-by line finds the marks; the header of `compatibility/api_baseline.py` lists the forms it misses. Source compatibility, such
-as the names and the order of parameters, and a mark in one of those forms are held by review.
+by line finds the marks; the header of `compatibility/api_baseline.py` lists the forms it misses, and a mark in one of them is
+held by review. For source code, the files `PublicApi*.kt` of `consumer-check` use every public declaration with named
+arguments, and `PositionalCallsTest` calls by position, with values that differ, what has neighbouring parameters of one type.
+These files are only added to, and review holds them to that: nothing compares them with the last release. As long as a line
+of them stays as it is, a renamed parameter, a lost default or a new opt-in fails the build, and so do two swapped parameters
+where that test checks the values; for a few calls it only compiles them.
 
 1. No public class is a data class. A new property comes last in the constructor and has a default; the old constructor
    stays for compiled code, hidden and with the defaults it had. Do not rely on the text of `toString`. The default of a

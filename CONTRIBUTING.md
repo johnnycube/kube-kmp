@@ -261,6 +261,10 @@ The rules a user can rely on are in the README, ["What 1.x will keep"](README.md
   after `updateKotlinAbi`. Until 1.0.0 is tagged an intended change of the API deletes `compatibility/api-baseline/1.0.0/` and
   takes it again, `python3 compatibility/api_baseline.py take 1.0.0`; the header of that script says which change is a break
   under each rule. After a release the first growth sets the next minor version in `build.gradle.kts`.
+- The files `PublicApi*.kt` of `consumer-check` use every public declaration with named arguments, and `PositionalCallsTest`
+  calls by position what has neighbouring parameters of one type. Add new declarations there; `PublicApiTest` finds one that
+  either misses, leaving out what `internal.txt` and `experimental.txt` list. From 1.0 on a line of them is never changed or
+  removed; nothing but the review sees one that is, so look at the diff of these files in every change. The opt-in to the writes stands on a class or a function there, never on the file.
 - A declaration of a release never needs an opt-in it did not need then. The check reads `@KubeWriteApi` and `@InsecureTlsApi`
   in the sources and compares them with `compatibility/api-baseline/<version>/opt-ins.txt`. Write such a mark as `@KubeWriteApi`
   at the start of an annotation, not in the bracket form `@[...]`, which the check does not read.
