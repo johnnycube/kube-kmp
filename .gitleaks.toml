@@ -1,0 +1,91 @@
+# The rules are those of gitleaks. Here is what they take for a secret and is none, by file and content, so that it still holds
+# when the history is rewritten. Each entry names the one rule, its files and the whole text gitleaks matches, from start to end:
+# anything else in these files is still a finding, a key next to an allowed text too. config/gitleaks-planted.sh checks that
+# by planting a key in each of the files, and the hooks run it.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "A token made up for a test: {\"sub\":\"secret\"}, signed with the text \"signature\""
+targetRules = ["jwt", "generic-api-key"]
+condition = "AND"
+paths = ['''^kube-kmp-config/src/commonTest/kotlin/io/github/johnnycube/kubekmp/config/KubeconfigYamlTest\.kt$''']
+regexes = ['''^eyJhbGciOiJSUzI1NiJ9\.eyJzdWIiOiJzZWNyZXQifQ\.c2lnbmF0dXJl$''']
+
+[[allowlists]]
+description = "The client secret of an example in the documentation of Kubernetes"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^kube-kmp-config/src/commonTest/kotlin/io/github/johnnycube/kubekmp/config/golden/Kubeconfigs\.kt$''']
+regexes = ['''^1db158f6-177d-4d9c-8a8b-d36869918ec5$''']
+
+[[allowlists]]
+description = "FAKE-PASSWORD in base64, in the YAML fixtures of Kubectl.kt and of KubectlFixtures.kt, its name before"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^kube-kmp-yaml/src/commonTest/kotlin/io/github/johnnycube/kubekmp/yaml/Kubectl\.kt$''',
+  '''^kube-kmp-yaml/src/commonTest/kotlin/io/github/johnnycube/kubekmp/yaml/KubectlFixtures\.kt$''',
+]
+regexes = ['''^RkFLRS1QQVNTV09SRA==$''']
+
+[[allowlists]]
+description = "Two import reports of a commit that showed the first line of a key; each up to the next \"KEY-----\", as gitleaks takes it"
+targetRules = ["private-key"]
+condition = "AND"
+paths = ['''^kube-kmp-config/src/commonTest/kotlin/io/github/johnnycube/kubekmp/config/golden/Goldens\.kt$''']
+regexes = [
+'''^-----BEGIN EC PRIVATE KEY-----
+        context default \(current\)
+          cluster: default
+          user: default
+          server: https://127\.0\.0\.1:6443, base path: ""
+          origin: ServerOrigin\(https://127\.0\.0\.1:6443, ca=unknown\)
+          tls: CUSTOM_CA
+          auth: CLIENT_CERTIFICATE
+          status: READY
+        """\.trimIndent\(\) \+ "\\n",
+    \)
+
+    val K3D: Golden = Golden\(
+        "k3d",
+        Kubeconfigs\.K3D,
+        """
+        current-context: k3d-dev
+        cluster k3d-dev
+          server: https://0\.0\.0\.0:41245
+          certificate-authority-data: present
+        user admin@k3d-dev
+          client-certificate-data: present
+          client-key-data: secret
+          plan: ClientCertificate
+            certificate: -----BEGIN CERTIFICATE-----
+            key: -----BEGIN EC PRIVATE KEY-----$''',
+'''^-----BEGIN PRIVATE KEY-----
+        context admin@homelab \(current\)
+          cluster: homelab
+          user: admin@homelab
+          namespace: default
+          server: https://192\.0\.2\.50:6443, base path: ""
+          origin: ServerOrigin\(https://192\.0\.2\.50:6443, ca=unknown\)
+          tls: CUSTOM_CA
+          auth: CLIENT_CERTIFICATE
+          status: READY
+        """\.trimIndent\(\) \+ "\\n",
+    \)
+
+    val KUBEADM: Golden = Golden\(
+        "kubeadm",
+        Kubeconfigs\.KUBEADM,
+        """
+        current-context: kubernetes-admin@kubernetes
+        cluster kubernetes
+          server: https://k8s-api\.corp\.example\.com:6443
+          certificate-authority-data: present
+        user kubernetes-admin
+          client-certificate-data: present
+          client-key-data: secret
+          plan: ClientCertificate
+            certificate: -----BEGIN CERTIFICATE-----
+            key: -----BEGIN RSA PRIVATE KEY-----$''',
+]

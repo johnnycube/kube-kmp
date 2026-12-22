@@ -22,8 +22,8 @@ internal object Goldens {
           client-certificate-data: present
           client-key-data: secret
           plan: ClientCertificate
-            certificate: -----BEGIN CERTIFICATE-----
-            key: -----BEGIN EC PRIVATE KEY-----
+            certificate: PEM CERTIFICATE
+            key: PEM EC PRIVATE KEY
         context default (current)
           cluster: default
           user: default
@@ -47,8 +47,8 @@ internal object Goldens {
           client-certificate-data: present
           client-key-data: secret
           plan: ClientCertificate
-            certificate: -----BEGIN CERTIFICATE-----
-            key: -----BEGIN EC PRIVATE KEY-----
+            certificate: PEM CERTIFICATE
+            key: PEM EC PRIVATE KEY
         context k3d-dev (current)
           cluster: k3d-dev
           user: admin@k3d-dev
@@ -72,8 +72,8 @@ internal object Goldens {
           client-certificate-data: present
           client-key-data: secret
           plan: ClientCertificate
-            certificate: -----BEGIN CERTIFICATE-----
-            key: -----BEGIN PRIVATE KEY-----
+            certificate: PEM CERTIFICATE
+            key: PEM PRIVATE KEY
         context admin@homelab (current)
           cluster: homelab
           user: admin@homelab
@@ -98,8 +98,8 @@ internal object Goldens {
           client-certificate-data: present
           client-key-data: secret
           plan: ClientCertificate
-            certificate: -----BEGIN CERTIFICATE-----
-            key: -----BEGIN RSA PRIVATE KEY-----
+            certificate: PEM CERTIFICATE
+            key: PEM RSA PRIVATE KEY
         context kubernetes-admin@kubernetes (current)
           cluster: kubernetes
           user: kubernetes-admin

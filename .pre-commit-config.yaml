@@ -23,6 +23,13 @@ repos:
         language: system
         entry: mise exec -- gitleaks git --staged --redact --no-banner --log-level warn
         pass_filenames: false
+      # Half a minute, so only when what it checks changes, and in CI over every file.
+      - id: gitleaks-planted
+        name: .gitleaks.toml allows no key planted next to what it allows
+        language: system
+        entry: mise exec -- config/gitleaks-planted.sh
+        files: ^(\.gitleaks\.toml|config/gitleaks-planted\.sh)$
+        pass_filenames: false
       - id: ktlint
         name: ktlint formats the changed Kotlin
         language: system

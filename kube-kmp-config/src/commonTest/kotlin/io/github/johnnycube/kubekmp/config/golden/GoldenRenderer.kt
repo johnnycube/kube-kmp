@@ -59,8 +59,8 @@ internal object GoldenRenderer {
             is CredentialPlan.StaticToken -> appendLine("${prefix}StaticToken(${secret(plan.token)})")
             is CredentialPlan.ClientCertificate -> {
                 appendLine("${prefix}ClientCertificate")
-                appendLine("${indent}certificate: ${plan.certificatePem.lineSequence().first()}")
-                appendLine("${indent}key: ${plan.privateKey.pemBytes().decodeToString().lineSequence().first()}")
+                appendLine("${indent}certificate: ${pemLabel(plan.certificatePem)}")
+                appendLine("${indent}key: ${pemLabel(plan.privateKey.pemBytes().decodeToString())}")
             }
             is CredentialPlan.Oidc -> {
                 appendLine("${prefix}Oidc")
@@ -128,4 +128,13 @@ internal object GoldenRenderer {
     }
 
     private fun secret(value: Secret): String = if (value.isEmpty) "empty secret" else "secret"
+
+    /**
+     * `PEM` and the label of the first block, such as `PEM EC PRIVATE KEY`. Not its header line: a golden with a key's
+     * header in it looks like a key to a search for secrets.
+     */
+    private fun pemLabel(pem: String): String =
+        "PEM " + (PEM_HEADER.matchEntire(pem.lineSequence().first())?.groupValues?.get(1) ?: "without a header")
+
+    private val PEM_HEADER = Regex("-----BEGIN ([A-Z0-9 ]+)-----")
 }
