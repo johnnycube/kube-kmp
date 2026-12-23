@@ -93,6 +93,9 @@ The public classes are no data classes any more, so that 1.x can add properties 
 - `release.yml` uploads a signed release tag to Maven Central, after the approval of the environment `release` and checks of
   the tag, its version, its notes and the baselines, and drafts the GitHub release with the notes. The deployment waits in the
   Central Portal until the maintainer presses Publish. `CONTRIBUTING.md`, "Releasing", says how.
+- `compatibility/release_docs.py` checks, ahead of the tag, that the notes of a release are no draft and that the README,
+  `SECURITY.md` and the roadmap say nothing that is true only before it, such as "Nothing is on Maven Central yet". CI runs
+  it on a commit that prepares a release, and `release.yml` on the tag.
 - `compatibility.yml` tests only the commit a run starts from; it no longer takes a `ref`. CodeQL can be started by hand.
 - `mise.toml` names the JDK and the tools of a developer and of CI. `.pre-commit-config.yaml` has the checks of a commit.
 

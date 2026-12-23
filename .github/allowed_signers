@@ -1,3 +1,4 @@
 # The keys whose signature on a release tag v* the release workflow accepts: the maintainer's. It checks a tag against this
-# file before anything goes to Maven Central. The format is that of ssh-keygen(1), "ALLOWED SIGNERS".
-johannes@kueber.eu namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH1Vx19ZhgOiNHbAd+CoAWwsFdRDEqM5iJ54dx/5IAA2
+# file before anything goes to Maven Central. The format is that of ssh-keygen(1), "ALLOWED SIGNERS". The check matches the
+# signer by the key; the principal is only a label, so no e-mail address stands here.
+maintainer namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH1Vx19ZhgOiNHbAd+CoAWwsFdRDEqM5iJ54dx/5IAA2

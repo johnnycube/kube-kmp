@@ -264,7 +264,8 @@ The rules a user can rely on are in the README, ["What 1.x will keep"](README.md
 - The files `PublicApi*.kt` of `consumer-check` use every public declaration with named arguments, and `PositionalCallsTest`
   calls by position what has neighbouring parameters of one type. Add new declarations there; `PublicApiTest` finds one that
   either misses, leaving out what `internal.txt` and `experimental.txt` list. From 1.0 on a line of them is never changed or
-  removed; nothing but the review sees one that is, so look at the diff of these files in every change. The opt-in to the writes stands on a class or a function there, never on the file.
+  removed; nothing but the review sees one that is, so look at the diff of these files in every change. The opt-in to the
+  writes stands on a class or a function there, never on the file.
 - A declaration of a release never needs an opt-in it did not need then. The check reads `@KubeWriteApi` and `@InsecureTlsApi`
   in the sources and compares them with `compatibility/api-baseline/<version>/opt-ins.txt`. Write such a mark as `@KubeWriteApi`
   at the start of an annotation, not in the bracket form `@[...]`, which the check does not read.
@@ -382,11 +383,14 @@ GitHub release, and the maintainer publishes both.
 
 1. Set the version in `build.gradle.kts`, and rename `docs/releases/unreleased.md` to `docs/releases/v<version>.md`. If a
    draft of `v<version>.md` is there already, as for 1.0.0, do not rename: take what `unreleased.md` has into the draft, as
-   its comment says, and delete `unreleased.md`. The workflow refuses a tag without its notes, and one whose notes still say
-   "before the tag" or DRAFT.
+   its comment says, and delete `unreleased.md`.
 2. Run `compatibility.yml` on the commit, and record the run in `docs/COMPATIBILITY.md`. Finish the notes, and what
    `SECURITY.md`, the roadmap and the README say of the version: in the README that is "Status" and the coordinates a reader
-   copies (`grep -n 'io.github.johnnycube:kube-kmp-' README.md`).
+   copies (`grep -n 'io.github.johnnycube:kube-kmp-' README.md`). Then `python3 compatibility/release_docs.py` has to pass.
+   It refuses notes that are missing or still say "before the tag", "to be filled in" or DRAFT, a leftover `unreleased.md`,
+   a "Status" without the version, and from 1.0.0 on other coordinates and the phrases that are true only before the
+   release, such as "Nothing is on Maven Central yet"; its header lists them. It reads phrases: read the four files once
+   more yourself. CI runs it on every commit that prepares a release, and `release.yml` on the tag.
 3. For an x.y.0 after 1.0.0 take the baseline, as the last change: `python3 compatibility/api_baseline.py take 1.1.0`.
    1.0.0's is taken already, see "The public API". Run `./gradlew build detektCheck` and commit. Push, and wait until CI and the
    workflow "Compatibility" are green on that commit. CI rehearses the publication: what does not pass there can no longer
@@ -414,8 +418,8 @@ The Gradle plugin `com.vanniktech.maven.publish` makes the publications and uplo
 waits until the maintainer approves it. Then it
 
 1. checks the tag: a release tag, the one the run started from, signed with a key of `.github/allowed_signers`, on a commit
-   of `main`, with the version of the build and its notes in `docs/releases/`. The baseline of each earlier release has to
-   be what its tag has, and `api_baseline.py check --release` has to pass;
+   of `main`, with the version of the build, its notes in `docs/releases/`, and docs that `release_docs.py` passes. The
+   baseline of each earlier release has to be what its tag has, and `api_baseline.py check --release` has to pass;
 2. runs `./gradlew build detektCheck`, as CI does;
 3. rehearses the publication, as "The publication" shows, with a key made for the run;
 4. uploads it with `./gradlew -Pkubekmp.publication publishToMavenCentral`, the only step that sees the release key and the

@@ -515,7 +515,7 @@ val checkApiBaseline = tasks.register<Exec>("checkApiBaseline") {
 
 val testCompatibilityScripts = tasks.register<Exec>("testCompatibilityScripts") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    description = "Runs the self-test of compatibility/api_baseline.py."
+    description = "Runs the self-tests of the scripts in compatibility/."
     inputs.files(fileTree("compatibility") { include("*.py") }).withPathSensitivity(PathSensitivity.RELATIVE)
     val report = layout.buildDirectory.file("reports/compatibility/scripts.txt")
     outputs.file(report)

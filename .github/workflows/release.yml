@@ -53,7 +53,7 @@ jobs:
       # The gates are the ruleset that lets only the maintainer make tags v*, and the approval of the environment. This
       # checks that the tag is what a release has to be: a release tag, the one the run was started from, signed by a key of
       # .github/allowed_signers (which comes from the tag itself), on a commit of main, at the commit checked out, with the
-      # version of the build, and with its notes. The baseline of each earlier release is what its tag has, and that of this
+      # version of the build, and with its notes and docs. The baseline of each earlier release is what its tag has, and that of this
       # one is there.
       - name: Check the tag
         env:
@@ -73,11 +73,9 @@ jobs:
           git -c gpg.ssh.allowedSignersFile=.github/allowed_signers tag -v "$TAG" || fail "$TAG is not signed by a key of .github/allowed_signers"
           version="$(sed -n 's/^    version = "\(.*\)"$/\1/p' build.gradle.kts)"
           [ "v$version" = "$TAG" ] || fail "the build has the version $version, not that of $TAG"
-          [ -s "docs/releases/v$version.md" ] || fail "docs/releases/v$version.md, the notes of $TAG, is missing"
-          # A draft, such as that of 1.0.0, says what is left to do "before the tag" or is marked DRAFT.
-          if grep -nE 'before the tag|\bDRAFT\b' "docs/releases/v$version.md"; then
-            fail "docs/releases/v$version.md is still a draft: finish it, as its comment says"
-          fi
+          # The notes are there and no draft, and the README, SECURITY.md and the roadmap say nothing that is true only
+          # before the release. CI checked the same on the commit before it got the tag; this is the last look.
+          python3 -B compatibility/release_docs.py || fail "the docs of $TAG are not ready, see above"
           for folder in compatibility/api-baseline/[0-9]*/; do
             release="$(basename "$folder")"
             [ "$release" = "$version" ] && continue
