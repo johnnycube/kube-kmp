@@ -29,6 +29,7 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -82,7 +83,18 @@ class LoopbackRedirectReceiverTest {
 
     private fun status(response: String): Int = response.substringAfter(' ').substringBefore(' ').toInt()
 
+    /**
+     * Whether [port] is closed: only a refused connection says so. One that the system took while the listener closes ends in a
+     * plain SocketException ("Connection reset by peer"): the port answered a moment ago and no longer does. So a reset
+     * is asked again, once, and the second answer counts.
+     */
     private fun refused(port: Int): Boolean = try {
+        refusedNow(port)
+    } catch (_: SocketException) {
+        refusedNow(port)
+    }
+
+    private fun refusedNow(port: Int): Boolean = try {
         Socket(loopback, port).close()
         false
     } catch (_: ConnectException) {
