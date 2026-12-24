@@ -1,6 +1,7 @@
 package io.github.johnnycube.kubekmp.transport
 
 import io.github.johnnycube.kubekmp.core.TimeoutPhase
+import io.github.johnnycube.kubekmp.core.TlsProblem
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.ktor.client.engine.darwin.DarwinHttpRequestException
 import platform.Foundation.NSURLErrorDomain
@@ -18,6 +19,9 @@ private const val APP_TRANSPORT_SECURITY_REQUIRES_SECURE_CONNECTION = -1022L
 // -1200 secure connection failed to -1206 client certificate required: every TLS and certificate failure.
 private const val TLS_LOWEST = -1206L
 private const val TLS_HIGHEST = -1200L
+private const val SERVER_CERTIFICATE_HAS_BAD_DATE = -1201L
+private const val SERVER_CERTIFICATE_HAS_UNKNOWN_ROOT = -1203L
+private const val SERVER_CERTIFICATE_NOT_YET_VALID = -1204L
 
 /**
  * iOS: the `NSError` inside Ktor's [DarwinHttpRequestException]. Untested on a device or simulator: the codes
@@ -34,9 +38,17 @@ internal actual fun platformFailure(related: List<Throwable>): TransportFailure?
         NETWORK_CONNECTION_LOST -> TransportFailure.ConnectionLost
         BAD_SERVER_RESPONSE -> TransportFailure.Protocol("invalid HTTP response")
         APP_TRANSPORT_SECURITY_REQUIRES_SECURE_CONNECTION -> TransportFailure.InsecureTransportRefused
-        in TLS_LOWEST..TLS_HIGHEST -> TransportFailure.Tls
+        in TLS_LOWEST..TLS_HIGHEST -> TransportFailure.Tls(tlsProblem(code))
         else -> TransportFailure.ConnectionLost
     }
+}
+
+/** `HasBadDate` is an expired certificate. `Untrusted` (-1202) may be a wrong host name as well, so it says nothing. */
+private fun tlsProblem(code: Long): TlsProblem = when (code) {
+    SERVER_CERTIFICATE_HAS_BAD_DATE -> TlsProblem.CERTIFICATE_EXPIRED
+    SERVER_CERTIFICATE_NOT_YET_VALID -> TlsProblem.CERTIFICATE_NOT_YET_VALID
+    SERVER_CERTIFICATE_HAS_UNKNOWN_ROOT -> TlsProblem.UNTRUSTED_ISSUER
+    else -> TlsProblem.UNKNOWN
 }
 
 /**

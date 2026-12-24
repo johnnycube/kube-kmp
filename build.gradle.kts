@@ -138,7 +138,7 @@ subprojects {
         }
         val checkAndroidApi = tasks.register<CheckAndroidApi>("checkAndroidApi") {
             group = LifecycleBasePlugin.VERIFICATION_GROUP
-            description = "Checks that the JVM main classes only call Android API 30, the minSdk of pock8s."
+            description = "Checks that the JVM main classes only call Android API level 30."
             val main = project.extensions.getByType<KotlinMultiplatformExtension>().targets.getByName("jvm").compilations.getByName("main")
             classes.from(main.output.classesDirs)
             classpath.from(main.compileDependencyFiles)

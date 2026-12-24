@@ -18,7 +18,7 @@ public class YamlPosition(public val line: Int, public val column: Int) {
 /**
  * One decoded document plus the position of every value in the text.
  *
- * Exists so that a validator working on the JSON tree (for example the descriptor schema check) can still report
+ * Exists so that a validator working on the JSON tree (for example a check against a schema) can still report
  * "line 12: unknown column type" to the author of the YAML.
  */
 public class YamlDocument(

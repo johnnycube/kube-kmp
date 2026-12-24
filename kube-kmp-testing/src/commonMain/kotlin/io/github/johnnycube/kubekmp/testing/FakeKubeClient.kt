@@ -432,7 +432,8 @@ public object FakeWriteErrors {
  *   `FieldsV1` form. A server-side apply creates a missing object, updates and removes the fields its manager
  *   applied before, and fails with the server's 409 and one `FieldManagerConflict` cause per field and owner when
  *   it changes a field another manager owns, unless it forces. A create, update or other patch takes the fields it
- *   changes, under `WriteOptions.fieldManager` or [DEFAULT_FIELD_MANAGER]. Seeded objects keep the owners their
+ *   changes, under `WriteOptions.fieldManager`, else the `defaultFieldManager` the fake was made with, else
+ *   [DEFAULT_FIELD_MANAGER]. Seeded objects keep the owners their
  *   `managedFields` name.
  * - An apply configuration must name the group and version of its target and, when the object exists, its kind;
  *   otherwise the apply fails with the server's 400 (`invalid object type`).
@@ -467,7 +468,7 @@ public object FakeWriteErrors {
  * - Watches are flows the test controls: [awaitWatch] / [awaitTableWatch] return the next opened watch,
  *   whose [FakeWatch.send] delivers events. A watch is open, and a [WatchOpenListener] in the watch's context is
  *   called, as soon as it is collected, unless [failNext] fails it. The informer heeds it a moment later
- *   (`InformerMachine.WATCH_SETTLE`), so advance virtual time by that much before checking for synced.
+ *   (`InformerOptions.WATCH_SETTLE`), so advance virtual time by that much before checking for synced.
  * - Logs: every [logs] call opens a [FakeLogStream]; [awaitLogStream] returns it, with the options the call sent.
  *   [setLogs] scripts canned lines, [failLogs] an error (see [FakeLogErrors]), per pod, container and `previous`.
  *   Canned lines honour `tailLines`, `sinceTime` and `timestamps`. Without follow, a scripted stream ends after its
@@ -506,6 +507,10 @@ public object FakeWriteErrors {
  *
  * Where it differs from an API server. A test whose point is one of these needs a real cluster; the live tests of
  * the library (`LiveApplyTest`, `LiveWriteContractTest`) hold the same scenarios against one.
+ * - Every resource exists. A list of one that nothing was stored for is empty, and a watch of it opens, where a server
+ *   answers 404 for a resource it does not serve and 405 for one it cannot watch: script these with [failNext].
+ * - It is not thread-safe, where a client is: use one fake, the test's own calls on it included, from one thread or one
+ *   test dispatcher.
  * - There is no schema. Field ownership is per leaf field and a list is one leaf, where the server tracks the items
  *   of keyed lists one by one: changing the image of one container conflicts on `.spec.template.spec.containers`
  *   here and on `.spec.template.spec.containers[name="web"].image` there. Nothing is defaulted: an object is stored
@@ -561,7 +566,12 @@ public class FakeKubeClient(
     /** Returned by [discovery]. */
     public var discoveryIndex: DiscoveryIndex = DiscoveryIndex(emptyList()),
     /** Returned by [serverVersion]. */
-    public var version: ServerVersion = ServerVersion("1", "31", "v1.31.0"),
+    public var version: ServerVersion = ServerVersion("1", "37", "v1.37.0"),
+    /**
+     * `KubeClientConfig.defaultFieldManager` of the client the fake stands for: the field manager of every create, update
+     * and patch whose options name none, sent and recorded under that name. Null, as there, sends none.
+     */
+    private val defaultFieldManager: String? = null,
 ) : KubeClient,
     KubeWriterProvider {
     private val objects = LinkedHashMap<GroupVersionResource, LinkedHashMap<ObjectKey, KubeObject>>()
@@ -950,7 +960,13 @@ public class FakeKubeClient(
         sendCheck: SendCheck,
         context: CoroutineContext,
     ): KubeObject =
-        write(Verb.CREATE, KubeRequests.create(target, obj, options), options, ask(WriteKind.CREATE, target, sendCheck), context) {
+        write(
+            Verb.CREATE,
+            KubeRequests.create(target, obj, options, defaultFieldManager),
+            options,
+            ask(WriteKind.CREATE, target, sendCheck),
+            context,
+        ) {
             val resource = target.resource.resource
             val body = target.namespace?.let { setMetadata(obj.raw, "namespace", JsonPrimitive(it)) } ?: obj.raw
             val key = KubeObject(body).key ?: throw FakeWriteErrors.invalid(
@@ -982,7 +998,13 @@ public class FakeKubeClient(
         sendCheck: SendCheck,
         context: CoroutineContext,
     ): KubeObject =
-        write(Verb.UPDATE, KubeRequests.update(target, obj, options), options, ask(WriteKind.UPDATE, target, sendCheck), context) {
+        write(
+            Verb.UPDATE,
+            KubeRequests.update(target, obj, options, defaultFieldManager),
+            options,
+            ask(WriteKind.UPDATE, target, sendCheck),
+            context,
+        ) {
             val current = find(target)
             // As on the server: the uid of the body is a precondition, checked before the resource version.
             obj.uid?.let { if (it != current.uid) throw uidMismatch(target, it, current.uid) }
@@ -992,13 +1014,19 @@ public class FakeKubeClient(
         }
 
     private fun patch(target: ObjectRef, patch: Patch, options: PatchOptions, sendCheck: SendCheck, context: CoroutineContext): KubeObject =
-        write(Verb.PATCH, KubeRequests.patch(target, patch, options), options, ask(WriteKind.PATCH, target, sendCheck), context) {
+        write(
+            Verb.PATCH,
+            KubeRequests.patch(target, patch, options, defaultFieldManager),
+            options,
+            ask(WriteKind.PATCH, target, sendCheck),
+            context,
+        ) {
             if (patch is Patch.Apply) return@write apply(target, patch, options.write.dryRun)
             val current = find(target)
             val shown = view(current, target.subresource).raw
             val patched = when (patch) {
                 is Patch.Json -> jsonPatch(shown, patch.body)
-                else -> mergePatch(shown, KubeJson.parseObject(patch.body, what = "patch").element) as JsonObject
+                else -> mergePatch(shown, KubeJson.parseObject(patch.body, what = "patch")) as JsonObject
             }
             write(target, current, fromView(current, target.subresource, patched), options.write)
         }
@@ -1025,12 +1053,13 @@ public class FakeKubeClient(
         target: CollectionRef,
         list: ListOptions,
         options: DeleteOptions,
+        everything: Boolean,
         sendCheck: SendCheck,
         context: CoroutineContext,
     ): DeleteCollectionResult =
         write(
             Verb.DELETE_COLLECTION,
-            KubeRequests.deleteCollection(target, list, options),
+            KubeRequests.deleteCollection(target, list, options, everything),
             options,
             ask(WriteKind.DELETE_COLLECTION, target, sendCheck),
             context,
@@ -1046,7 +1075,13 @@ public class FakeKubeClient(
      * this fake, so it asks no check; [deleteCollection] is what a writer does.
      */
     internal fun deleteCollectionAsServed(target: CollectionRef, list: ListOptions, options: DeleteOptions): KubeList =
-        write(Verb.DELETE_COLLECTION, KubeRequests.deleteCollection(target, list, options), options, asked = null) {
+        write(
+            Verb.DELETE_COLLECTION,
+            // A server takes the request without a selector too.
+            KubeRequests.deleteCollection(target, list, options, everything = list.labelSelector == null && list.fieldSelector == null),
+            options,
+            asked = null,
+        ) {
             deletePage(target, list, options)
         }
 
@@ -1147,8 +1182,19 @@ public class FakeKubeClient(
         override suspend fun delete(target: ObjectRef, options: DeleteOptions): DeleteResult =
             this@FakeKubeClient.delete(target, options, check, currentCoroutineContext())
 
-        override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): DeleteCollectionResult =
-            this@FakeKubeClient.deleteCollection(target, list, options, check, currentCoroutineContext())
+        override suspend fun deleteCollection(
+            target: CollectionRef,
+            list: ListOptions,
+            options: DeleteOptions,
+            everything: Boolean,
+        ): DeleteCollectionResult = this@FakeKubeClient.deleteCollection(
+            target,
+            list,
+            options,
+            everything,
+            check,
+            currentCoroutineContext(),
+        )
 
         override suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R =
             this@FakeKubeClient.exec(pod, options, check, block)
@@ -1300,8 +1346,9 @@ public class FakeKubeClient(
 
     override fun close() {
         closed = true
-        watches.value.forEach { it.close() }
-        logStreams.value.forEach { it.close() }
+        // As on a real client: what the close cuts short had sent its request.
+        watches.value.forEach { it.channel.close(KubeClientClosedException(maybeSent = true)) }
+        logStreams.value.forEach { it.channel.close(KubeClientClosedException(maybeSent = true)) }
     }
 
     private inline fun <R> call(verb: Verb, path: String, options: Any? = null, context: CoroutineContext? = null, block: () -> R): R {
@@ -1420,7 +1467,7 @@ public class FakeKubeClient(
     private fun apply(target: ObjectRef, patch: Patch.Apply, dryRun: Boolean): KubeObject {
         val resource = target.resource.resource
         val subresource = modelled(target.subresource)
-        val configuration = KubeJson.parseObject(patch.body, what = "apply configuration").element
+        val configuration = KubeJson.parseObject(patch.body, what = "apply configuration")
         val body = KubeObject(configuration)
         val current = objects[resource]?.get(target.key)
         // The type of the configuration must be the target's: of the resource, and of the object when there is one.
@@ -1636,7 +1683,7 @@ public class FakeKubeClient(
     }
 
     private fun jsonPatch(document: JsonObject, body: String): JsonObject {
-        val operations = KubeJson.parse(body, what = "patch").element as? JsonArray
+        val operations = KubeJson.parse(body, what = "patch") as? JsonArray
             ?: throw apiError(400, StatusReasons.BAD_REQUEST, "a JSON patch is an array of operations")
         val patched = try {
             JsonPatch.apply(document, operations)
@@ -1647,7 +1694,7 @@ public class FakeKubeClient(
     }
 
     private fun updater(options: WriteOptions, subresource: String?): FieldOwner =
-        FieldOwner(options.fieldManager ?: DEFAULT_FIELD_MANAGER, FieldOwner.UPDATE, modelled(subresource))
+        FieldOwner(options.fieldManager ?: defaultFieldManager ?: DEFAULT_FIELD_MANAGER, FieldOwner.UPDATE, modelled(subresource))
 
     private fun modelled(subresource: String?): String? = subresource?.takeIf { it == SCALE || it == STATUS }
 
@@ -1759,7 +1806,7 @@ public class FakeKubeClient(
         KubeException.Api(KubeStatus(code = code, status = "Failure", reason = reason, message = message))
 
     public companion object {
-        /** The field manager of writes that name none. The API server takes the `User-Agent` up to its first `/` then. */
+        /** The field manager of writes that name none, on a fake without a default one. The API server takes the `User-Agent` up to its first `/` then. */
         public const val DEFAULT_FIELD_MANAGER: String = "unknown"
 
         /** The default of [server]: a name that resolves nowhere. */

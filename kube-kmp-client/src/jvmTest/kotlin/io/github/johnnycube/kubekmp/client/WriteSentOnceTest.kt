@@ -104,7 +104,7 @@ class WriteSentOnceTest {
             // A read would call it unreachable by the cause it carries, yet the outermost failure is of a connection that
             // was made: for a write the outcome is not known, so it is a lost connection, never "nothing was sent".
             broken to TransportFailure.ConnectionLost,
-            tls to TransportFailure.Tls,
+            tls to TransportFailure.Tls(),
         )
         for ((thrown, failure) in cases) {
             val api = MockApi(this).reply { throw thrown }.json(DEPLOYMENT)

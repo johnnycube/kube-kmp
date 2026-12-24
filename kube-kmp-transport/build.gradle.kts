@@ -4,6 +4,34 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
 }
 
+// The version the default `User-Agent` carries: the build's, never a text to keep in step by hand.
+abstract class WriteVersion : DefaultTask() {
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:OutputDirectory
+    abstract val directory: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        directory.file("io/github/johnnycube/kubekmp/transport/Version.kt").get().asFile.apply { parentFile.mkdirs() }.writeText(
+            """
+            |package io.github.johnnycube.kubekmp.transport
+            |
+            |internal const val KUBE_KMP_VERSION: String = "${version.get()}"
+            |
+            """.trimMargin(),
+        )
+    }
+}
+val writeVersion = tasks.register<WriteVersion>("writeVersion") {
+    description = "Writes the version of the build as a constant."
+    version.set(project.version.toString())
+    directory.set(layout.buildDirectory.dir("generated/version/kotlin"))
+}
+// The test that holds the User-Agent to it.
+tasks.withType<Test>().configureEach { systemProperty("kubekmp.version", project.version.toString()) }
+
 kotlin {
     // Explicit API mode: every public declaration of a published library is a decision, not an accident.
     explicitApi()
@@ -15,9 +43,12 @@ kotlin {
     }
 
     sourceSets {
-        commonMain.dependencies {
-            api(project(":kube-kmp-core"))
-            api(libs.kotlinx.coroutines.core)
+        commonMain {
+            kotlin.srcDir(writeVersion)
+            dependencies {
+                api(project(":kube-kmp-core"))
+                api(libs.kotlinx.coroutines.core)
+            }
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -28,8 +59,9 @@ kotlin {
         jvmMain.dependencies {
             implementation(project(":kube-kmp-crypto"))
             api(libs.ktor.client.core)
-            api(libs.ktor.client.okhttp)
-            api(libs.okhttp)
+            // Not api: no OkHttp type is in the public API, and a consumer gets no compile dependency on its version.
+            implementation(libs.ktor.client.okhttp)
+            implementation(libs.okhttp)
             implementation(libs.ktor.client.cio)
         }
         jvmTest.dependencies {

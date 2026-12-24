@@ -5,8 +5,6 @@ import io.github.johnnycube.kubekmp.core.WebUrl
 import io.github.johnnycube.kubekmp.yaml.KubeYaml
 import io.github.johnnycube.kubekmp.yaml.YamlDecodeException
 import io.github.johnnycube.kubekmp.yaml.YamlLimits
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -211,18 +209,11 @@ public class Kubeconfig(
 
     public companion object {
         /**
-         * Reads a kubeconfig in JSON form (`kubectl config view --raw -o json`). Throws [KubeconfigException] with
-         * the byte offset only, never with an excerpt of the input, which may contain a token.
+         * Reads a kubeconfig in JSON form (`kubectl config view --raw -o json`). The same as [fromYaml], since JSON is
+         * YAML: the same limits, a duplicate key is rejected, and [KubeconfigException] has the line and column, never
+         * an excerpt of the input, which may contain a token.
          */
-        public fun parseJson(text: String): Kubeconfig {
-            val root = try {
-                Json.parseToJsonElement(text)
-            } catch (e: SerializationException) {
-                val offset = OFFSET.find(e.message.orEmpty())?.groupValues?.get(1)
-                throw KubeconfigException(KubeconfigProblem.MALFORMED, offset?.let { "offset $it" })
-            }
-            return fromJson(root as? JsonObject ?: throw KubeconfigException(KubeconfigProblem.NOT_AN_OBJECT, null))
-        }
+        public fun parseJson(text: String): Kubeconfig = fromYaml(text)
 
         /**
          * Reads a kubeconfig file as kubectl writes it: YAML, which includes JSON. One document only; a paste of
@@ -266,10 +257,10 @@ public class Kubeconfig(
             KubeYaml.decodeAll(text, YamlLimits.Kubeconfig)
         } catch (e: YamlDecodeException) {
             val problem = when (e.kind) {
-                YamlDecodeException.Kind.Limit -> KubeconfigProblem.TOO_LARGE
-                YamlDecodeException.Kind.DuplicateKey -> KubeconfigProblem.DUPLICATE_KEY
-                YamlDecodeException.Kind.Unsupported -> KubeconfigProblem.UNSUPPORTED_YAML
-                YamlDecodeException.Kind.Syntax, YamlDecodeException.Kind.InvalidValue -> KubeconfigProblem.MALFORMED
+                YamlDecodeException.Kind.LIMIT -> KubeconfigProblem.TOO_LARGE
+                YamlDecodeException.Kind.DUPLICATE_KEY -> KubeconfigProblem.DUPLICATE_KEY
+                YamlDecodeException.Kind.UNSUPPORTED -> KubeconfigProblem.UNSUPPORTED_YAML
+                YamlDecodeException.Kind.SYNTAX, YamlDecodeException.Kind.INVALID_VALUE -> KubeconfigProblem.MALFORMED
             }
             throw KubeconfigException(problem, if (e.line > 0) "line ${e.line}, column ${e.column}" else null, e.reason)
         }
@@ -335,8 +326,6 @@ public class Kubeconfig(
             )
         }
 
-        private val OFFSET = Regex("at offset (\\d+)")
-
         private fun <T> JsonObject.entries(key: String, skipped: MutableList<String>, read: (JsonObject) -> T?): List<Pair<Int, T>> =
             (this[key] as? JsonArray).orEmpty().mapIndexedNotNull { index, element ->
                 val value = (element as? JsonObject)?.let(read)
@@ -388,10 +377,10 @@ public enum class KubeconfigProblem {
     /** Two clusters, users or contexts share a name. */
     DUPLICATE_NAME,
 
-    /** A YAML mapping has the same key twice, such as two `server` fields in one cluster. */
+    /** A mapping has the same key twice, in YAML or JSON, such as two `server` fields in one cluster. */
     DUPLICATE_KEY,
 
-    /** The YAML exceeds a limit of `YamlLimits.Kubeconfig`: size, nesting, nodes, aliases or documents. */
+    /** The YAML or JSON exceeds a limit of `YamlLimits.Kubeconfig`: size, nesting, nodes, aliases or documents. */
     TOO_LARGE,
 
     /** Well-formed YAML that is not accepted: a custom tag such as `!!python/object`, or a non-scalar key. */
@@ -402,8 +391,8 @@ public enum class KubeconfigProblem {
 }
 
 /**
- * A kubeconfig could not be read. Carries the [problem], a [location] such as `users[3]`, `offset 120` or
- * `line 7, column 5`, and for YAML errors a [detail] such as "mapping values are not allowed here"; never content:
+ * A kubeconfig could not be read. Carries the [problem], a [location] such as `users[3]` or
+ * `line 7, column 5`, and for errors of the YAML or JSON a [detail] such as "mapping values are not allowed here"; never content:
  * kubeconfigs hold tokens and keys, and exception messages end up in logs and crash reports. Never has a cause.
  */
 public class KubeconfigException(

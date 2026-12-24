@@ -28,8 +28,8 @@ internal object ScalarResolver {
 
     /** The JSON value of a plain scalar, or null for a non-finite float, which JSON cannot hold. */
     fun resolvePlain(text: String, schema: YamlSchema): JsonElement? = when (schema) {
-        YamlSchema.Kubernetes -> resolveKubernetes(text)
-        YamlSchema.Core -> resolveCore(text)
+        YamlSchema.KUBERNETES -> resolveKubernetes(text)
+        YamlSchema.CORE -> resolveCore(text)
     }
 
     private fun resolveKubernetes(text: String): JsonElement? {
@@ -104,7 +104,6 @@ internal object ScalarResolver {
     private val TIMESTAMP = Regex(
         "^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(([Tt]|[ \\t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(\\.[0-9]*)?([ \\t]*(Z|[-+][0-9]{1,2}(:[0-9]{2})?))?)?$",
     )
-    private val SEXAGESIMAL = Regex("^[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+(\\.[0-9_]*)?$")
     private val YAML11_FLOAT = Regex("^[-+]?([0-9][0-9_]*)?\\.[0-9_]*([eE][-+]?[0-9]+)?$")
     private val ANY_INT = Regex("^[-+]?(0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|[0-9][0-9_]*)$")
 
@@ -120,6 +119,27 @@ internal object ScalarResolver {
         if (resolveKubernetes(text).let { it !is JsonPrimitive || !it.isString }) return true
         if (resolveCore(text).let { it !is JsonPrimitive || !it.isString }) return true
         if (FLOAT.matches(text) || YAML11_FLOAT.matches(text) || ANY_INT.matches(text)) return true
-        return TIMESTAMP.matches(text) || SEXAGESIMAL.matches(text)
+        return TIMESTAMP.matches(text) || isSexagesimal(text)
+    }
+
+    /**
+     * `[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+(\.[0-9_]*)?`, such as `1:30:00`. Written out, because the JVM's regular
+     * expressions recurse once per repeated group: a long value would overflow the stack.
+     */
+    private fun isSexagesimal(text: String): Boolean {
+        fun digit(index: Int, last: Char = '9') = index < text.length && text[index] in '0'..last
+        var index = if (text[0] == '-' || text[0] == '+') 1 else 0
+        if (!digit(index)) return false
+        while (digit(index) || (index < text.length && text[index] == '_')) index++
+        val firstColon = index
+        while (index < text.length && text[index] == ':' && digit(index + 1)) {
+            index += if (digit(index + 1, last = '5') && digit(index + 2)) 3 else 2
+        }
+        if (index == firstColon) return false
+        if (index < text.length && text[index] == '.') {
+            index++
+            while (digit(index) || (index < text.length && text[index] == '_')) index++
+        }
+        return index == text.length
     }
 }

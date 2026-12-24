@@ -61,7 +61,7 @@ private class TestingApi {
         trust: ConnectionTrust,
         failure: Throwable,
     ) {
-        val fake = FakeKubeClient(discoveryIndex = index, version = version)
+        val fake = FakeKubeClient(discoveryIndex = index, version = version, defaultFieldManager = "app")
         val byDefault = FakeKubeClient()
         fake.discoveryIndex = index
         fake.version = version

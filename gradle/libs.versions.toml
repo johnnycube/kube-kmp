@@ -44,7 +44,7 @@ guava = { module = "com.google.guava:guava", version = "33.7.2-jre" }
 freemarker = { module = "org.freemarker:freemarker", version = "2.3.35" }
 detekt-cli = { module = "dev.detekt:detekt-cli", version.ref = "detekt" }
 animal-sniffer = { module = "org.codehaus.mojo:animal-sniffer", version.ref = "animal-sniffer" }
-# The animal-sniffer signature of the Android API level 30, the minSdk of pock8s (checkAndroidApi in build.gradle.kts).
+# The animal-sniffer signature of the Android API level 30 (checkAndroidApi in build.gradle.kts).
 gummy-bears-api30 = { module = "com.toasttab.android:gummy-bears-api-30", version.ref = "gummy-bears" }
 # Publishes to Maven Central, in a build with -Pkubekmp.publication only (build.gradle.kts, publication/publication.gradle.kts).
 maven-publish-plugin = { module = "com.vanniktech:gradle-maven-publish-plugin", version = "0.37.0" }

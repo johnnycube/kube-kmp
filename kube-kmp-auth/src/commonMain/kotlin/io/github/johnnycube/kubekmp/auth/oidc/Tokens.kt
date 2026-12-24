@@ -6,17 +6,20 @@ import io.github.johnnycube.kubekmp.core.Secret
  * The persisted tokens of one identity. The API server receives [idToken] as bearer, as with kubectl.
  *
  * Every token is a [Secret], so printing a `TokenSet` in a log never prints a token.
+ *
+ * Throws [IllegalArgumentException] when [expiresAtEpochSeconds] is before [obtainedAtEpochSeconds]: the two are swapped
+ * then. A store that does not know when a token was issued passes 0 for [obtainedAtEpochSeconds].
  */
 public class TokenSet(
     public val idToken: Secret?,
     public val refreshToken: Secret?,
-    /** When [idToken] stops being usable, from [TokenExpiry.expiresAt]. */
-    public val expiresAtEpochSeconds: Long,
     /**
      * When the tokens were issued. Drives the refresh skew and the rule that a token younger than
      * [OidcSessionManager.MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS] is not refreshed after a 401.
      */
     public val obtainedAtEpochSeconds: Long,
+    /** When [idToken] stops being usable, from [TokenExpiry.expiresAt]. Not before [obtainedAtEpochSeconds]. */
+    public val expiresAtEpochSeconds: Long,
     public val accessToken: Secret? = null,
     /**
      * Persisted marker: the provider stopped returning a usable ID token. While set, the session manager does not
@@ -25,26 +28,30 @@ public class TokenSet(
      */
     public val needsReauthentication: Boolean = false,
 ) {
+    init {
+        require(expiresAtEpochSeconds >= obtainedAtEpochSeconds) { "expiresAtEpochSeconds must not be before obtainedAtEpochSeconds" }
+    }
+
     override fun equals(other: Any?): Boolean = other is TokenSet &&
         other.idToken == idToken &&
         other.refreshToken == refreshToken &&
-        other.expiresAtEpochSeconds == expiresAtEpochSeconds &&
         other.obtainedAtEpochSeconds == obtainedAtEpochSeconds &&
+        other.expiresAtEpochSeconds == expiresAtEpochSeconds &&
         other.accessToken == accessToken &&
         other.needsReauthentication == needsReauthentication
 
     override fun hashCode(): Int {
         var result = idToken.hashCode()
         result = 31 * result + refreshToken.hashCode()
-        result = 31 * result + expiresAtEpochSeconds.hashCode()
         result = 31 * result + obtainedAtEpochSeconds.hashCode()
+        result = 31 * result + expiresAtEpochSeconds.hashCode()
         result = 31 * result + accessToken.hashCode()
         result = 31 * result + needsReauthentication.hashCode()
         return result
     }
 
     override fun toString(): String = "TokenSet(idToken=$idToken, refreshToken=$refreshToken, " +
-        "expiresAtEpochSeconds=$expiresAtEpochSeconds, obtainedAtEpochSeconds=$obtainedAtEpochSeconds, accessToken=$accessToken, " +
+        "obtainedAtEpochSeconds=$obtainedAtEpochSeconds, expiresAtEpochSeconds=$expiresAtEpochSeconds, accessToken=$accessToken, " +
         "needsReauthentication=$needsReauthentication)"
 
     public companion object {
@@ -55,12 +62,12 @@ public class TokenSet(
         public fun fromResponse(response: TokenResponse, nowEpochSeconds: Long): TokenSet = TokenSet(
             idToken = response.idToken,
             refreshToken = response.refreshToken,
+            obtainedAtEpochSeconds = nowEpochSeconds,
             expiresAtEpochSeconds = TokenExpiry.expiresAt(
                 idTokenExpiresAt = response.idToken?.let(IdTokenClaims::decode)?.expiresAt,
                 expiresInSeconds = response.expiresInSeconds,
                 nowEpochSeconds = nowEpochSeconds,
             ),
-            obtainedAtEpochSeconds = nowEpochSeconds,
             accessToken = response.accessToken,
         )
     }
@@ -111,11 +118,17 @@ public object TokenExpiry {
 
     /**
      * `min(exp, now + expires_in)`, using whichever is present, clamped to
-     * [[MIN_LIFETIME_SECONDS], [MAX_LIFETIME_SECONDS]] from [nowEpochSeconds]. With neither, the minimum.
+     * [[MIN_LIFETIME_SECONDS], [MAX_LIFETIME_SECONDS]] from [nowEpochSeconds]. With neither, the minimum. Any two numbers
+     * may come from the provider: nothing overflows.
      */
     public fun expiresAt(idTokenExpiresAt: Long?, expiresInSeconds: Long?, nowEpochSeconds: Long): Long {
-        val candidates = listOfNotNull(idTokenExpiresAt, expiresInSeconds?.let { nowEpochSeconds + it })
-        val lifetime = (candidates.minOrNull() ?: nowEpochSeconds) - nowEpochSeconds
+        val untilExp = when {
+            idTokenExpiresAt == null -> null
+            idTokenExpiresAt <= nowEpochSeconds -> 0L
+            // Later than now: only a clock before 1970 could still overflow the difference, to a negative one.
+            else -> (idTokenExpiresAt - nowEpochSeconds).takeIf { it > 0 } ?: Long.MAX_VALUE
+        }
+        val lifetime = listOfNotNull(untilExp, expiresInSeconds).minOrNull() ?: 0L
         return nowEpochSeconds + lifetime.coerceIn(MIN_LIFETIME_SECONDS, MAX_LIFETIME_SECONDS)
     }
 
@@ -126,9 +139,20 @@ public object TokenExpiry {
     }
 }
 
-/** Persists tokens. The implementation must keep them in hardware-backed encrypted storage. */
+/**
+ * Persists tokens. The implementation must keep them in hardware-backed encrypted storage.
+ *
+ * What it must do:
+ * - Keep every property of [TokenSet] and give all of them back. A minor release may add one, with a default that is safe
+ *   for a store that does not know it yet.
+ * - Answer [load] fast. It runs before every request of every cluster of the identity, a watch's reconnects included: the
+ *   library keeps no copy, so that a store that is locked or emptied takes effect with the next request.
+ * - Never hang. Every call runs under the identity's lock, in the scope of the [OidcSessionRegistry]: while it waits, for a
+ *   biometric prompt for example, no request of the identity gets a token, and the library puts no timeout on it. A locked
+ *   store throws, and the request fails; the app unlocks the store and tries again.
+ */
 public interface TokenStore {
-    /** The tokens for [identityKey], or null. May throw, for example while the vault is locked. */
+    /** The tokens for [identityKey], or null. Throws when it cannot tell, for example while the store is locked. */
     public suspend fun load(identityKey: String): TokenSet?
 
     /** Must be durable before it returns. The session manager relies on that for rotation. */
@@ -174,8 +198,8 @@ public sealed interface RefreshResult {
  * Contract:
  * - Returns [RefreshResult.InvalidGrant] only for the OAuth error `invalid_grant`. Every other failure, including
  *   other OAuth errors, HTTP 5xx and network errors, is [RefreshResult.TransientFailure].
- * - May throw instead of returning [RefreshResult.TransientFailure]; the session manager maps every exception
- *   except [kotlin.coroutines.cancellation.CancellationException] to a transient failure.
+ * - May throw instead of returning [RefreshResult.TransientFailure]; the session manager maps every exception to a
+ *   transient failure, also a [kotlin.coroutines.cancellation.CancellationException] of the endpoint's own.
  * - Must honour cancellation: the session manager applies a timeout.
  * - Exceptions and results carry no tokens, response bodies or headers. They may end up in logs.
  * - Never follows redirects.
@@ -213,7 +237,7 @@ public sealed interface RevocationResult {
  * [RevocationResult.NotSupported].
  *
  * Exists because `offline_access` refresh tokens outlive a local logout. The contract matches [TokenEndpoint]:
- * any exception other than cancellation counts as [RevocationResult.Failed], and nothing returned or thrown may
+ * any exception counts as [RevocationResult.Failed], and nothing returned or thrown may
  * carry a token.
  */
 public fun interface TokenRevocation {

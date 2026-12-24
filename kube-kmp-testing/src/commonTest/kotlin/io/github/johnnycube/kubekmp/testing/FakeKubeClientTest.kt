@@ -13,7 +13,6 @@ import io.github.johnnycube.kubekmp.client.RawResponse
 import io.github.johnnycube.kubekmp.client.ServiceProxyFailure
 import io.github.johnnycube.kubekmp.client.ServiceProxyGet
 import io.github.johnnycube.kubekmp.client.WatchOpenListener
-import io.github.johnnycube.kubekmp.client.informer.InformerMachine
 import io.github.johnnycube.kubekmp.client.informer.InformerOptions
 import io.github.johnnycube.kubekmp.client.informer.InformerSnapshot
 import io.github.johnnycube.kubekmp.client.informer.InformerState
@@ -38,12 +37,15 @@ import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.transport.Backoff
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -81,8 +83,26 @@ class FakeKubeClientTest {
         assertTrue(assertFailsWith<KubeException.Api> { client.get(pods.obj("a", "shop")) }.isNotFound)
     }
 
+    /** The name of `defaultFieldManager` is not only sent: the fields belong to it, and a conflict names it. */
     @Test
-    fun aRecordedCallDoesNotPrintItsBodyAndATruncatedObjectIsRefused() = runTest {
+    fun aWriteWithoutAFieldManagerIsOwnedByTheClientsDefault() = runTest {
+        fun managers(obj: KubeObject): List<String?> =
+            obj.arrayAt("metadata", "managedFields").orEmpty().map { it.jsonObject["manager"]?.jsonPrimitive?.content }
+
+        val client = FakeKubeClient(defaultFieldManager = "app")
+        val target = pods.obj("a", "shop")
+        val created = client.writer().create(pods.inNamespace("shop"), pod("a", labels = """{"x":"1"}"""))
+        assertEquals(listOf<String?>("app"), managers(created))
+        val updated = client.writer().update(target, pod("a", labels = """{"x":"2"}"""))
+        assertEquals(listOf<String?>("app"), managers(updated))
+        val conflict = assertFailsWith<KubeException.Api> {
+            client.writer().patch(target, Patch.Apply(pod("a", labels = """{"x":"3"}""").raw.toString(), "other"))
+        }
+        assertEquals(listOf<String?>("app"), conflict.fieldManagerConflicts.map { it.manager })
+    }
+
+    @Test
+    fun aRecordedCallDoesNotPrintItsBody() = runTest {
         val client = FakeKubeClient()
         client.put(podsGvr, pod("a"))
         client.writer().patch(pods.obj("a", "shop"), Patch.Merge("""{"metadata":{"annotations":{"token":"hunter2"}}}"""))
@@ -91,9 +111,6 @@ class FakeKubeClientTest {
         assertFalse("hunter2" in call.toString(), call.toString())
         assertFalse("hunter2" in client.calls.toString())
         assertTrue("PATCH" in call.toString() && "/api/v1/namespaces/shop/pods/a" in call.toString(), call.toString())
-        val truncated = KubeObject(pod("b").raw, truncated = true)
-        assertFailsWith<IllegalArgumentException> { client.writer().create(pods.inNamespace("shop"), truncated) }
-        assertFailsWith<IllegalArgumentException> { client.writer().update(pods.obj("a", "shop"), truncated) }
     }
 
     @Test
@@ -161,7 +178,7 @@ class FakeKubeClientTest {
         assertEquals(2, client.objects(podsGvr).size)
         client.writer().delete(pods.obj("a", "shop"))
         assertEquals("Terminating", client.get(namespaces.obj("shop")).string("status", "phase"))
-        client.writer().deleteCollection(pods.inNamespace("shop"))
+        client.writer().deleteCollection(pods.inNamespace("shop"), ListOptions(), everything = true)
         assertTrue(assertFailsWith<KubeException.Api> { client.get(namespaces.obj("shop")) }.isNotFound)
         // A namespace nobody stored is none the fake knows: writes into it are not refused.
         client.writer().create(pods.inNamespace("shop"), pod("c"))
@@ -240,7 +257,7 @@ class FakeKubeClientTest {
         val client = FakeKubeClient()
         client.failNext(Verb.SERVER_VERSION, KubeException.Transport(TransportFailure.Unreachable))
         assertFailsWith<KubeException.Transport> { client.serverVersion() }
-        assertEquals("31", client.serverVersion().minor)
+        assertEquals("37", client.serverVersion().minor)
         client.setRaw("/version", RawResponse(200, "application/json", """{"major":"1"}""".encodeToByteArray()))
         assertEquals("""{"major":"1"}""", client.getRaw(RawGet.of(listOf("version"))).text())
         assertTrue(assertFailsWith<KubeException.Api> { client.getRaw(RawGet.of(listOf("openapi", "v3"))) }.isNotFound)
@@ -374,9 +391,38 @@ class InformerOverFakeClientTest {
         assertEquals("50", second.options.resourceVersion)
         assertEquals(1, client.calls.count { it.verb == Verb.LIST })
         // The resumed watch stayed open a moment: the data is current again before any event.
-        testScheduler.advanceTimeBy(InformerMachine.WATCH_SETTLE)
+        testScheduler.advanceTimeBy(InformerOptions.WATCH_SETTLE)
         runCurrent()
         assertEquals(InformerState.Synced, snapshots.last().state)
+        job.cancel()
+    }
+
+    @Test
+    fun closingTheClientCompletesItsInformers() = runTest {
+        val client = FakeKubeClient()
+        client.put(podsGvr, pod("a"))
+        val snapshots = async { client.informer(pods.inNamespace("shop"), options, Random(3)).snapshots.toList() }
+        client.awaitWatch()
+        runCurrent()
+        client.close()
+        assertEquals(InformerState.Synced, snapshots.await().last().state)
+        assertEquals(1, client.calls.count { it.verb == Verb.WATCH }, "nothing is asked of a closed client")
+    }
+
+    @Test
+    fun aResourceThatCannotBeWatchedIsPolled() = runTest {
+        val client = FakeKubeClient()
+        client.put(podsGvr, pod("a"))
+        client.failNext(Verb.WATCH, KubeException.Api.fromResponse(405, null))
+        val snapshots = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch { client.informer(pods.inNamespace("shop"), options, Random(3)).snapshots.collect { snapshots += it } }
+        runCurrent()
+        assertIs<InformerState.Polling>(snapshots.last().state)
+        client.put(podsGvr, pod("b"))
+        testScheduler.advanceTimeBy(options.parkedRetry * 1.2)
+        runCurrent()
+        assertEquals(listOf("a", "b"), snapshots.last().items.map { it.name })
+        assertEquals(1, client.calls.count { it.verb == Verb.WATCH }, "the watch is not asked for again")
         job.cancel()
     }
 

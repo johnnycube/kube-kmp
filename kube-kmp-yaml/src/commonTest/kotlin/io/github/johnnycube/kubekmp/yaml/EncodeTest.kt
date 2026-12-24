@@ -57,6 +57,30 @@ class EncodeTest {
     }
 
     @Test
+    fun sexagesimalNumbersAreQuotedAndWhatOnlyLooksLikeOneIsNot() {
+        for (value in listOf("1:2", "-1:02:59", "+1_0:5:5.5", "0:59.", "12:30:45.6_7")) assertEquals("\"$value\"", string(value), value)
+        for (value in listOf("1:60", "1:2:", "1:2:345", "1:a", "1:2.x", "1:2.3.4", "1:2-3")) {
+            assertEquals(false, ScalarResolver.looksLikeNonString(value), value)
+        }
+    }
+
+    /** A value from a cluster can be a megabyte of anything: no check of a string may recurse over it or go over it again and again. */
+    @Test
+    fun longStringsThatLookLikeNumbersAreWritten() {
+        val n = 100_000
+        for (value in listOf(
+            "1" + ":1".repeat(
+                n,
+            ),
+            "1" + ":1".repeat(n) + "x", "1".repeat(n), "1_".repeat(n), "1".repeat(n) + "x", "1." + "1".repeat(n) + "x",
+            "2024-01-01" + " ".repeat(n) + "x", "0x" + "f".repeat(n), "1e" + "1".repeat(n), "-".repeat(n), "." + "1".repeat(n) + "e",
+        )) {
+            val element = JsonObject(mapOf("v" to JsonPrimitive(value)))
+            assertEquals(element, KubeYaml.decode(KubeYaml.encode(element), YamlLimits.Manifests), value.take(20))
+        }
+    }
+
+    @Test
     fun singleQuotesStringsThatIndicatorsKeepFromBeingPlain() {
         val singleQuoted = listOf(
             "*", "&a", "!tag", "- x", "-", "? x", ": x", "a: b", "# x", "a #b", "x:", " lead", "trail ", "[a]", "{a}", "|", ">",

@@ -26,10 +26,10 @@ What you send is under the Apache License 2.0 like the rest, as section 5 of the
 
 ## Building and testing
 
-You need Linux on x86-64 and JDK 27. `mise.toml` names the JDK and the tools CI uses: with [mise](https://mise.jdx.dev),
-`mise trust && mise install` gets them, and `mise exec -- prek install` lets the checks of `.pre-commit-config.yaml` (whitespace,
-secrets, ktlint, the workflows, fleetlint) run on each commit, in a few seconds. The Gradle wrapper fetches the rest, the
-Kotlin/Native compiler for the iOS targets included.
+You need Linux on x86-64 and JDK 27, and Java 17 for the rehearsal of the publication. `mise.toml` names both and the tools CI
+uses: with [mise](https://mise.jdx.dev), `mise trust && mise install` gets them, and `mise exec -- prek install` lets the
+checks of `.pre-commit-config.yaml` (whitespace, secrets, ktlint, the workflows, fleetlint) run on each commit, in a few
+seconds. The Gradle wrapper fetches the rest, the Kotlin/Native compiler for the iOS targets included.
 
 ```
 ./gradlew build                      # JVM tests, iOS klib compilation, checkKotlinAbi, ktlintCheck and the checks below
@@ -185,19 +185,19 @@ gpg --batch --passphrase '' --quick-generate-key 'kube-kmp rehearsal <rehearsal@
 export ORG_GRADLE_PROJECT_signingInMemoryKey="$(gpg --armor --export-secret-keys rehearsal@example.org)"
 ./gradlew -Pkubekmp.publication checkPublication rehearsalConsumer
 ./gradlew -Pkubekmp.publication -Pkubekmp.next publishAllPublicationsToRehearsalRepository
-./gradlew -p build/publication/consumer check
+./gradlew -p build/publication/consumer "-Porg.gradle.java.installations.paths=$(mise where java@temurin-17)" check
 ```
 
 `checkPublication` checks the list of the artifacts, their checksums, that each has a signature, the POMs (what Central
 requires, the licence, `kube-kmp-writes` only in the runtime scope), the constraints in the Gradle metadata, the SBOM beside
 each JVM artifact, the licence and notice in the jars, and that nothing names iOS. Before that, `checkPublicationFindsFaults`
-plants faults in a copy and fails unless the check finds each. Whether the signatures are good, CI checks with
-`gpg --verify`. The second command makes the same files as the next minor version. Then `publication/consumer`, a build of its
-own, takes the artifacts by their coordinates, with Gradle's metadata and with the POMs alone, compiles `OlderKotlinUse.kt` of
-`consumer-check` and its own `Main.kt`, runs `Main.kt` (a list that reaches the TLS handshake of a local socket, a kubeconfig,
-YAML and the fake client with a refused write), and asks for each artifact at that higher version, which has to raise all of
-them. A single missing constraint does not fail that last check, because the others still raise the module by another way;
-`checkPublication`, which wants every constraint in each library variant, finds it.
+plants faults in a copy and fails unless the check finds each. Whether the signatures are good, CI checks with `gpg --verify`.
+The second command makes the same files as the next minor version. Then `publication/consumer`, a build of its own, takes the
+artifacts by their coordinates, with Gradle's metadata and with the POMs alone, compiles `OlderKotlinUse.kt` of
+`consumer-check` and its own `Main.kt`, runs `Main.kt` on Java 17, the oldest the README promises (a list that reaches the TLS
+handshake of a local socket, a kubeconfig, YAML and the fake client with a refused write), and asks for each artifact at that
+higher version, which has to raise all of them. A single missing constraint does not fail that last check, because the others
+still raise the module by another way; `checkPublication`, which wants every constraint in each library variant, finds it.
 
 ## Modules
 
@@ -272,7 +272,8 @@ The rules a user can rely on are in the README, ["What 1.x will keep"](README.md
 - Shared plumbing (JSON helpers, query builders, media types, request and response codecs) is marked `@InternalKubeKmpApi`.
   The root build opts the library modules in; consumers must not. In `kube-kmp-client` and `kube-kmp-writes`, whose dumps keep
   it, a new one goes into `compatibility/api-baseline/internal.txt` in the same change. Only something new: `checkApiBaseline`
-  refuses the mark, and a listing in `internal.txt` or `experimental.txt`, on a declaration that a release promised.
+  refuses the mark, and a listing in `internal.txt` or `experimental.txt`, on a declaration that a release promised. Mark the
+  classes nested in it too: the JVM dump keeps an unmarked one, and a baseline would promise it.
 - No public data class ([decision 0004](docs/decisions/0004-api-that-can-grow.md)): a model or an options class is a plain
   class with `equals`, `hashCode` and `toString`. A new property goes last in the constructor, with a default, and into all
   three; the old constructor stays, hidden. `checkNoDataClasses` refuses a public `copy` or `componentN` in the dumps, and
@@ -284,12 +285,12 @@ The rules a user can rely on are in the README, ["What 1.x will keep"](README.md
   but it is one of the binary: a wrapper compiled against an older release lacks the member, and calling it there fails with
   `AbstractMethodError`. So the library's own code (informers, extensions, the writer) keeps calling only the members it called
   before; a new member is called only by new API that a caller asks for. The handles `KubeWriter`, `ExecSession`,
-  `PortForwardConnection` and `LocalPortForward` follow the same rule, behind `KubeHandleImplementation`; for the writer that
-  marker comes on top of `KubeWriteApi`, which every writing consumer has.
+  `PortForwardConnection` and `LocalPortForward`, and `DiscoveryCache`, follow the same rule, behind
+  `KubeHandleImplementation`; for the writer that marker comes on top of `KubeWriteApi`, which every writing consumer has.
 - The published modules are compiled for Kotlin 2.3 (language, API and standard library) by the build's newer compiler, and
   their JVM main code against the class library of Java 17 (`-Xjdk-release`), both in the root `build.gradle.kts`.
   `compileWithOlderKotlin` in `consumer-check` compiles `OlderKotlinUse.kt` with Kotlin 2.3.0, the oldest a consumer can
-  compile with. At run time a consumer resolves the standard library 2.4.10 all the same: kotlinx.serialization 1.13.0 and
+  compile with. At run time a Gradle consumer resolves the standard library 2.4.10 all the same: kotlinx.serialization 1.13.0 and
   snakeyaml-engine-kmp 5.0.0 ask for it, and Kotlin 2.2 (that of the Android Gradle plugin 9.5) cannot read its classes.
   Raise a level only in a minor release, with a note; Renovate does not raise the two consumer versions in
   `gradle/libs.versions.toml`.
@@ -362,7 +363,8 @@ happens when it fails. Expect a slower review than for anything else.
   backlog of a stream, the depth of JSON and YAML. A hostile or broken API server must not exhaust the memory or the stack of
   the app. A new way to read from the server gets a limit and a test that the limit holds.
 - Reads retry by the client's `RetryPolicy`; writes are sent once, see "Writes and trust".
-- The engines set no proxy: OkHttp's default `ProxySelector` applies. No test holds that.
+- The engines set no proxy: OkHttp's default `ProxySelector` applies, so the proxy of the system, and the CIO engine for plain
+  http uses none. `SystemProxyTest` holds it for requests and WebSockets. talos-kmp does the same.
 
 ## Secrets
 
@@ -388,15 +390,17 @@ GitHub release, and the maintainer publishes both.
    `SECURITY.md`, the roadmap and the README say of the version: in the README that is "Status" and the coordinates a reader
    copies (`grep -n 'io.github.johnnycube:kube-kmp-' README.md`). Then `python3 compatibility/release_docs.py` has to pass.
    It refuses notes that are missing or still say "before the tag", "to be filled in" or DRAFT, a leftover `unreleased.md`,
-   a "Status" without the version, and from 1.0.0 on other coordinates and the phrases that are true only before the
-   release, such as "Nothing is on Maven Central yet"; its header lists them. It reads phrases: read the four files once
-   more yourself. CI runs it on every commit that prepares a release, and `release.yml` on the tag.
-3. For an x.y.0 after 1.0.0 take the baseline, as the last change: `python3 compatibility/api_baseline.py take 1.1.0`.
+   a "Status" without the version, a matrix in `docs/COMPATIBILITY.md` without a row for it, and from 1.0.0 on other
+   coordinates, a README that names another signing key than `SECURITY.md`, and the phrases that are true only before the
+   release, such as "Nothing is on Maven Central yet"; its header lists them. It reads phrases: read the files once more
+   yourself. CI runs it on every commit that prepares a release, and `release.yml` on the tag.
+3. Run `LiveDexLoginTest` by hand on the commit, see "Live tests": no workflow runs it.
+4. For an x.y.0 after 1.0.0 take the baseline, as the last change: `python3 compatibility/api_baseline.py take 1.1.0`.
    1.0.0's is taken already, see "The public API". Run `./gradlew build detektCheck` and commit. Push, and wait until CI and the
    workflow "Compatibility" are green on that commit. CI rehearses the publication: what does not pass there can no longer
    be changed under the tag. "Compatibility" starts by itself only when the push changes the library, its build or the test
    setup; otherwise start it by hand.
-4. Make the signed tag, look at its signature, and push it. The push starts the upload, see below.
+5. Make the signed tag, look at its signature, and push it. The push starts the upload, see below.
 
    ```
    git tag -s v1.0.0 -m "kube-kmp 1.0.0"
@@ -406,6 +410,19 @@ GitHub release, and the maintainer publishes both.
 
 A tag never moves. A mistake is corrected by the next version.
 
+### A patch when `main` has grown
+
+A patch has the API of its x.y.0, line for line, and `api_baseline.py check --release` refuses a tag that has more. Once `main`
+has something new for 1.1, a 1.0.1 does not come from its tip:
+
+1. Make a branch from the tag: `git switch -c release-1.0.1 v1.0.0`. Fix there, with the version, the notes and the matrix row
+   of 1.0.1, and nothing else.
+2. Merge the branch into `main` with a true merge, no squash and no rebase: `release.yml` takes a tag only on a commit that is
+   reachable from `main`.
+3. Start CI and "Compatibility" by hand on the branch, and tag its tip, not the merge commit.
+
+Not done yet: 1.0.0 comes first.
+
 What the tag says of Maven Central must be true before the upload and after it, as the upload changes nothing in the tag.
 
 ### The upload to Maven Central
@@ -414,7 +431,8 @@ The Gradle plugin `com.vanniktech.maven.publish` makes the publications and uplo
 [Central Portal](https://central.sonatype.com), as "The publication" says. Central's rules are
 [here](https://central.sonatype.org/publish/requirements/).
 
-`.github/workflows/release.yml` runs when a tag `v*` is pushed. Its first job runs in the GitHub environment `release` and
+`.github/workflows/release.yml` runs when a tag `v*` is pushed. It first runs `compatibility.yml` on the tagged commit: the live
+suite has to pass on every supported minor. The job that uploads comes after it, runs in the GitHub environment `release` and
 waits until the maintainer approves it. Then it
 
 1. checks the tag: a release tag, the one the run started from, signed with a key of `.github/allowed_signers`, on a commit
@@ -422,10 +440,12 @@ waits until the maintainer approves it. Then it
    baseline of each earlier release has to be what its tag has, and `api_baseline.py check --release` has to pass;
 2. runs `./gradlew build detektCheck`, as CI does;
 3. rehearses the publication, as "The publication" shows, with a key made for the run;
-4. uploads it with `./gradlew -Pkubekmp.publication publishToMavenCentral`, the only step that sees the release key and the
-   token. Nothing is published yet: the deployment waits, validated, in the portal.
+4. compares the fingerprint of the release key with the one in `SECURITY.md`, and stops when it is another key;
+5. uploads the publication with `./gradlew -Pkubekmp.publication publishToMavenCentral`. This step and the one before it are
+   the only ones that see the release key, and only this one sees the token. Nothing is published yet: the deployment waits,
+   validated, in the portal.
 
-A second job, after the first has passed, drafts the GitHub release of the tag with its notes. It writes releases and sees
+A last job, after the upload has passed, drafts the GitHub release of the tag with its notes. It writes releases and sees
 no secret. A draft is seen by the maintainer alone.
 
 The gates are the ruleset "release tags", which lets only the maintainer create, move or delete a tag `v*`, and the approval
@@ -456,9 +476,11 @@ of the environment. `.github/allowed_signers` comes from the tag itself, so its 
 
 **At each upload:**
 
-1. Push the tag. In the run of "Release" approve the job (Review deployments) and wait until it is green.
-2. Open Deployments in the portal. When the deployment is validated, look at the list of the artifacts once more and publish
-   it, or drop it.
+1. Push the tag. In the run of "Release" wait until the live suite has passed on every minor, then approve the job that uploads
+   (Review deployments) and wait until it is green.
+2. Open Deployments in the portal. When the deployment is validated, look at the list of the artifacts once more. Download one
+   JAR and its `.asc` from the deployment and verify them as `SECURITY.md` says: the key has to be the one named there. Then
+   publish the deployment, or drop it.
 3. When Central serves the version, build a project outside this repository against it: Gradle builds name
    `io.github.johnnycube:kube-kmp-client`, Maven builds `kube-kmp-client-jvm`. Then publish the draft of the GitHub release,
    and say on `main`, in the README and the roadmap, which version is there.

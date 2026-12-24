@@ -3,12 +3,15 @@ package io.github.johnnycube.kubekmp.auth.oidc
 import io.github.johnnycube.kubekmp.core.Secret
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -39,7 +42,7 @@ class OidcSessionManagerTest {
     private fun endpoint(vararg answers: () -> RefreshResult) = FakeTokenEndpoint(answers.toMutableList())
 
     private fun stored(idToken: Secret?, refreshToken: String?, expiresAt: Long, obtainedAt: Long = now - 3_000) =
-        TokenSet(idToken, refreshToken?.let(::Secret), expiresAt, obtainedAt)
+        TokenSet(idToken, refreshToken?.let(::Secret), obtainedAt, expiresAt)
 
     @Test
     fun withoutStoredTokensALoginIsRequired() = runTest {
@@ -61,7 +64,7 @@ class OidcSessionManagerTest {
         val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 30))
         assertEquals(SessionResult.Valid(id2), manager(store, endpoint).bearerToken())
         assertEquals(listOf("rt-1"), endpoint.usedRefreshTokens)
-        assertEquals(TokenSet(id2, Secret("rt-2"), expiresAtEpochSeconds = now + 300, obtainedAtEpochSeconds = now), store.tokens)
+        assertEquals(TokenSet(id2, Secret("rt-2"), obtainedAtEpochSeconds = now, expiresAtEpochSeconds = now + 300), store.tokens)
     }
 
     @Test
@@ -183,6 +186,82 @@ class OidcSessionManagerTest {
         assertEquals(2, endpoint.usedRefreshTokens.size)
     }
 
+    /** The cooldown counts from the end of the attempt: callers that waited for a slow failure share it, not repeat it one by one. */
+    @Test
+    fun callersThatWaitedForASlowFailureShareIt() = runTest {
+        val failure = IllegalStateException("timed out")
+        val slow = {
+            now += OidcSessionManager.REFRESH_COOLDOWN_SECONDS + 5
+            RefreshResult.TransientFailure(failure)
+        }
+        val endpoint = endpoint(slow, slow, slow)
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
+        val manager = manager(store, endpoint)
+        val results = List(3) { async { manager.bearerToken() } }.awaitAll()
+        assertTrue(results.all { it == SessionResult.Unavailable(failure) })
+        assertEquals(1, endpoint.usedRefreshTokens.size)
+    }
+
+    /** A clock set back must not stretch the cooldown by the step: the refresh would stay off for as long. */
+    @Test
+    fun aClockSetBackEndsTheCooldown() = runTest {
+        val endpoint = endpoint({ RefreshResult.TransientFailure(null) }, success(id2, "rt-2"))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 90_000, obtainedAt = now - 93_000))
+        val manager = manager(store, endpoint)
+        assertIs<SessionResult.Unavailable>(manager.bearerToken())
+        now -= 86_400
+        assertEquals(SessionResult.Valid(id2), manager.bearerToken())
+    }
+
+    @Test
+    fun aTokenIssuedInTheFutureIsNotTakenForAFreshOne() = runTest {
+        val endpoint = endpoint(success(id2, "rt-2"))
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 4_200, obtainedAt = now + 3_600))
+        assertEquals(SessionResult.Valid(id2), manager(store, endpoint).onUnauthorized(id1))
+    }
+
+    /** A CancellationException thrown to a caller that was not cancelled ends its coroutine silently. */
+    @Test
+    fun aCancelledRegistryFailsItsCallersInsteadOfCancellingThem() = runTest {
+        val scope = CoroutineScope(backgroundScope.coroutineContext + Job())
+        val manager = registry(FakeTokenStore(stored(id1, "rt-1", expiresAt = now + 600)), endpoint(), scope = scope).session(identity)
+        scope.cancel()
+        val failure = runCatching { manager.bearerToken() }.exceptionOrNull()
+        assertIs<IllegalStateException>(failure)
+        assertFalse(failure is CancellationException, "$failure")
+    }
+
+    @Test
+    fun aCancelledCallerStillGetsItsCancellation() = runTest {
+        val endpoint = endpoint(success(id2, "rt-2")).apply { gate = CompletableDeferred() }
+        val manager = manager(FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1)), endpoint)
+        var seen: Throwable? = null
+        val caller = launch {
+            try {
+                manager.bearerToken()
+            } catch (e: Throwable) {
+                seen = e
+                throw e
+            }
+        }
+        endpoint.entered.await()
+        caller.cancel()
+        caller.join()
+        assertIs<CancellationException>(seen)
+        endpoint.gate!!.complete(Unit)
+    }
+
+    @Test
+    fun aCancellationOfTheEndpointsOwnIsATransientFailure() = runTest {
+        val endpoint = endpoint({ throw CancellationException("the HTTP client was closed") })
+        val store = FakeTokenStore(stored(id1, "rt-1", expiresAt = now - 1))
+        assertIs<SessionResult.Unavailable>(manager(store, endpoint).bearerToken())
+        assertEquals(Secret("rt-1"), store.tokens?.refreshToken)
+
+        val revocation = FakeRevocation { throw CancellationException("the HTTP client was closed") }
+        assertEquals(LogoutResult.REVOCATION_FAILED, manager(store, endpoint(), revocation).logout())
+    }
+
     @Test
     fun anEndpointExceptionIsATransientFailure() = runTest {
         val failure = IllegalStateException("connection reset")
@@ -224,7 +303,7 @@ class OidcSessionManagerTest {
         assertTrue(store.tokens!!.needsReauthentication)
 
         // A new login clears the marker.
-        manager.storeLogin(TokenSet(id2, Secret("rt-3"), now + 300, now))
+        manager.storeLogin(TokenSet(id2, Secret("rt-3"), now, now + 300))
         assertEquals(SessionResult.Valid(id2), manager.bearerToken())
     }
 
@@ -315,8 +394,8 @@ class OidcSessionManagerTest {
         val store = MapTokenStore()
         val registry = registry(store, endpoint())
         val imported = identity.imported("import-0123456789abcdef")
-        registry.session(identity).storeLogin(TokenSet(id1, Secret("rt-login"), now + 600, now))
-        registry.session(imported).storeLogin(TokenSet(id2, Secret("rt-imported"), now + 300, now))
+        registry.session(identity).storeLogin(TokenSet(id1, Secret("rt-login"), now, now + 600))
+        registry.session(imported).storeLogin(TokenSet(id2, Secret("rt-imported"), now, now + 300))
 
         assertEquals(SessionResult.Valid(id1), registry.session(identity).bearerToken())
         assertEquals(SessionResult.Valid(id2), registry.session(imported).bearerToken())
@@ -326,7 +405,7 @@ class OidcSessionManagerTest {
     fun noPublicTypeLeaksATokenThroughToString() = runTest {
         val secret = "s3cr3t"
         val values = listOf(
-            TokenSet(Secret(secret), Secret(secret), 1, 0, Secret(secret)),
+            TokenSet(Secret(secret), Secret(secret), 0, 1, Secret(secret)),
             SessionResult.Valid(Secret(secret)),
             RefreshResult.Success(TokenResponse(Secret(secret), Secret(secret), Secret(secret), 1)),
             PkceChallenge(Secret(secret), "challenge"),

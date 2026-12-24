@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
-import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.minusAssign
 import kotlin.coroutines.cancellation.CancellationException
@@ -22,8 +22,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Runs port-forward connections over a [FrameSocket]: the client side of the port-forward protocol on
- * `v4.channel.k8s.io`, independent of the engine. `KtorKubeClient.portForward` and `FakeKubeClient.portForward` both
- * run their connections through it, so the fake behaves as the real connection does.
+ * `v4.channel.k8s.io`, independent of the engine. The `portForward` of a `KtorKubeClient`'s writer and of a
+ * `FakeKubeClient`'s both run their connections through it, so the fake behaves as the real connection does.
  */
 @InternalKubeKmpApi
 public object PortForwardSessions {
@@ -172,7 +172,7 @@ internal class ChannelPortForwardConnection(
 ) : PortForwardConnection {
     private val framing = PortForwardFraming(listOf(options.port))
     private val buffer = Channel<ByteArray>(Channel.UNLIMITED)
-    private val buffered = AtomicInt(0)
+    private val buffered = AtomicLong(0)
     private val maxBuffered = minOf(options.maxBufferedBytes, limits.maxStreamBacklogBytes)
 
     @Volatile
@@ -186,7 +186,7 @@ internal class ChannelPortForwardConnection(
     override suspend fun read(): ByteArray? {
         val result = buffer.receiveCatching()
         result.getOrNull()?.let {
-            buffered -= it.size
+            buffered -= it.size.toLong() + FRAME_OVERHEAD
             return it
         }
         result.exceptionOrNull()?.let { throw it }
@@ -216,8 +216,17 @@ internal class ChannelPortForwardConnection(
         }
     }
 
-    /** Reads frames until the server closes, a failure or cancellation. Never throws but [CancellationException]. */
+    /**
+     * Reads frames until the server closes or the connection fails, and drops what comes after a failure until the
+     * connection ends or the block does. Never throws but [CancellationException].
+     */
     suspend fun receiveFrames() {
+        if (receiveUntilEnd()) return
+        socket.drain()
+    }
+
+    /** True when the server closed the connection, false when it failed. */
+    private suspend fun receiveUntilEnd(): Boolean {
         try {
             while (true) {
                 val frame = socket.receive()
@@ -227,7 +236,7 @@ internal class ChannelPortForwardConnection(
                     }
                     ended = true
                     buffer.close()
-                    return
+                    return true
                 }
                 if (frame.size - 1 > limits.maxWebSocketFrameBytes) {
                     throw KubeException.Transport(
@@ -239,7 +248,7 @@ internal class ChannelPortForwardConnection(
                     is PortForwardFrame.Data -> deliver(decoded.data)
                     is PortForwardFrame.Error -> {
                         fail(PortForwardFraming.failure(decoded.message))
-                        return
+                        return false
                     }
                     is PortForwardFrame.Opened, PortForwardFrame.Ignored -> Unit
                 }
@@ -247,21 +256,29 @@ internal class ChannelPortForwardConnection(
         } catch (e: CancellationException) {
             throw e
         } catch (e: KubeException) {
-            fail(e)
+            abandon(e)
+            return false
         } catch (e: Exception) {
             // A FrameSocket throws KubeException only; anything else is a broken connection all the same.
-            fail(KubeException.Transport(TransportFailure.ConnectionLost, "The connection failed (${e::class.simpleName})"))
+            abandon(KubeException.Transport(TransportFailure.ConnectionLost, "The connection failed (${e::class.simpleName})"))
+            return false
         }
     }
 
     private fun deliver(data: ByteArray) {
-        if (buffered.addAndFetch(data.size) > maxBuffered) {
+        if (buffered.addAndFetch(data.size.toLong() + FRAME_OVERHEAD) > maxBuffered) {
             throw KubeException.Transport(
                 TransportFailure.ResponseTooLarge(SizeLimit.STREAM_BACKLOG, maxBuffered.toLong()),
                 "More than $maxBuffered bytes from the pod were not read",
             )
         }
         buffer.trySend(data)
+    }
+
+    /** Fails the connection and ends the WebSocket: the server has not closed it, and nobody reads it any more. */
+    private fun abandon(error: KubeException) {
+        fail(error)
+        socket.abort()
     }
 
     private fun fail(error: KubeException) {

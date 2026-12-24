@@ -1,7 +1,10 @@
 package io.github.johnnycube.kubekmp.testing
 
 import io.github.johnnycube.kubekmp.client.KubeClient
+import io.github.johnnycube.kubekmp.client.ListOptions
 import io.github.johnnycube.kubekmp.client.Patch
+import io.github.johnnycube.kubekmp.client.UpdateOptions
+import io.github.johnnycube.kubekmp.client.WriteOptions
 import io.github.johnnycube.kubekmp.client.writer
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
 import io.github.johnnycube.kubekmp.core.InvalidPathException
@@ -68,8 +71,9 @@ abstract class KubeWriterContract {
     /**
      * A client whose server answers the first [throttled] write attempts with 429, as priority and fairness does; with
      * [unreachable], the server cannot be reached (its connects are refused) until [Subject.reachable] is called.
+     * [fieldManager] is the client's `defaultFieldManager`.
      */
-    internal abstract fun subject(throttled: Int = 0, unreachable: Boolean = false): Subject
+    internal abstract fun subject(throttled: Int = 0, unreachable: Boolean = false, fieldManager: String? = null): Subject
 
     /** A check that records what it is asked and answers with [answer]. Asked from any thread. */
     private class Recording(private val answer: (OutgoingWrite) -> Boolean = { true }) : SendCheck {
@@ -101,7 +105,7 @@ abstract class KubeWriterContract {
             writer.update(c, configMap("c"))
             writer.patch(c, Patch.Merge("""{"data":{"k":"w"}}"""))
             writer.delete(c)
-            writer.deleteCollection(contractConfigMaps.inNamespace("shop"))
+            writer.deleteCollection(contractConfigMaps.inNamespace("shop"), ListOptions(), everything = true)
 
             val path = "/api/v1/namespaces/shop/configmaps"
             assertEquals(listOf("POST $path", "PUT $path/c", "PATCH $path/c", "DELETE $path/c", "DELETE $path"), s.reached())
@@ -134,6 +138,26 @@ abstract class KubeWriterContract {
             }
             assertEquals(s.bodies(), attempts.map { it.body()?.decodeToString().orEmpty() }, "the bodies as the check saw them")
             assertEquals(listOf(emptyList()), attempts.map { it.query }.distinct())
+        }
+    }
+
+    @Test
+    fun `a write without a field manager names the client's`() = contract {
+        subject(fieldManager = "app").use { s ->
+            val check = Recording()
+            val writer = s.client.writer(check)
+            val c = contractConfigMaps.obj("c", "shop")
+            val own = WriteOptions(fieldManager = "own")
+            writer.create(contractConfigMaps.inNamespace("shop"), configMap("c"))
+            writer.update(c, configMap("c"), UpdateOptions(own))
+            writer.update(c, configMap("c"))
+            writer.patch(c, Patch.Merge("""{"data":{"k":"w"}}"""))
+            writer.patch(c, Patch.Apply.of(configMap("c"), "applier", force = true))
+            writer.delete(c)
+
+            val managers = check.attempts().map { it.query.toMap()["fieldManager"] }
+            assertEquals(listOf("app", "own", "app", "app", "applier", null), managers)
+            assertEquals(managers, s.reached().map { r -> r.substringAfter("fieldManager=", "").substringBefore('&').ifEmpty { null } })
         }
     }
 
@@ -269,10 +293,10 @@ abstract class KubeWriterContract {
         subject().use { s ->
             val check = Recording()
             val writer = s.client.writer(check)
-            val truncated = KubeObject(configMap("c").raw, truncated = true)
-            assertFailsWith<IllegalArgumentException> { writer.create(contractConfigMaps.inNamespace("shop"), truncated) }
             assertFailsWith<InvalidPathException> { writer.create(contractConfigMaps.allNamespaces(), configMap("c")) }
-            assertFailsWith<InvalidPathException> { writer.deleteCollection(contractConfigMaps.allNamespaces()) }
+            assertFailsWith<InvalidPathException> {
+                writer.deleteCollection(contractConfigMaps.allNamespaces(), ListOptions(labelSelector = "a=b"))
+            }
             assertEquals(emptyList(), check.asked)
             assertEquals(emptyList(), s.reached())
         }

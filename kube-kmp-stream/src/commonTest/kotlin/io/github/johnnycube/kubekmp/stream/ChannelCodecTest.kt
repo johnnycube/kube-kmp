@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -80,6 +81,17 @@ class ChannelCodecTest {
     }
 
     @Test
+    fun aStatusOverTheLimitsIsAFailureAndNeverThrows() {
+        val deep = """{"status":"Success","x":""" + "[".repeat(200_000) + "]".repeat(200_000) + "}"
+        val large = """{"status":"Success","x":[""" + "0,".repeat(20_000) + "0]}"
+        for (body in listOf(deep, large)) {
+            val frame = codec.decode(serverFrame(3, body))
+            assertTrue(frame is StreamFrame.Exit)
+            assertNull(frame.exitCode, "a status that was not read is no success")
+        }
+    }
+
+    @Test
     fun emptyAndUnknownFramesAreHarmless() {
         assertEquals(StreamFrame.Empty, codec.decode(ByteArray(0)))
         assertEquals(StreamFrame.Empty, codec.decode(byteArrayOf(3)))
@@ -89,6 +101,7 @@ class ChannelCodecTest {
     @Test
     fun offersNewestProtocolFirst() {
         assertEquals(listOf("v5.channel.k8s.io", "v4.channel.k8s.io"), ChannelProtocol.OFFERED.map { it.header })
+        assertFalse((ChannelProtocol.OFFERED as Any) is MutableList<*>, "one list for the whole process")
     }
 
     @Test
@@ -104,5 +117,20 @@ class ChannelCodecTest {
     @Test
     fun closeIsRefusedOnV4() {
         assertFailsWith<IllegalStateException> { ChannelCodec(ChannelProtocol.V4).encodeClose() }
+    }
+
+    /** They are internal, so PublicModelsTest, which reads the dumps, does not see them. */
+    @Test
+    fun framesAreEqualByWhatTheyHold() {
+        val success = """{"metadata":{},"status":"Success"}"""
+        val exit = codec.decode(serverFrame(3, success))
+        assertEquals(exit, codec.decode(serverFrame(3, success)))
+        assertEquals(exit.hashCode(), codec.decode(serverFrame(3, success)).hashCode())
+        assertFalse(exit == codec.decode(serverFrame(3, """{"metadata":{},"status":"Failure","message":"no"}""")))
+        assertTrue("exitCode=0" in exit.toString(), "$exit")
+        val unknown = StreamFrame.Unknown(9)
+        assertEquals(unknown.hashCode(), StreamFrame.Unknown(9).hashCode())
+        assertFalse(unknown == StreamFrame.Unknown(8))
+        assertEquals("Unknown(channel=9)", unknown.toString())
     }
 }

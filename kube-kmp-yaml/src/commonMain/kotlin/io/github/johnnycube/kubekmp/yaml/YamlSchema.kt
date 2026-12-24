@@ -15,8 +15,8 @@ public enum class YamlSchema {
      * of being rounded through float64, mapping keys keep their text (kubectl turns a key `on:` into `"true"`), and
      * custom tags are rejected instead of ignored.
      */
-    Kubernetes,
+    KUBERNETES,
 
     /** The YAML 1.2 core schema: only `true` and `false` are booleans, `0o17` is octal, `<<` is an ordinary key. */
-    Core,
+    CORE,
 }

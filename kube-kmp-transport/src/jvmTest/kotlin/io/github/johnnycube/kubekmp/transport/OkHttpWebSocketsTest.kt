@@ -46,6 +46,11 @@ class OkHttpWebSocketsTest {
         WebSocketListener(),
         CoroutineScope {
         override val coroutineContext: CoroutineContext = job
+        var received = 0
+
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+            received++
+        }
     }
 
     private class Factory(val socket: QueueSocket) : WebSocket.Factory {
@@ -76,6 +81,28 @@ class OkHttpWebSocketsTest {
         assertEquals(0L, WebSocketQueues.queuedBytes(call))
         call.cancel()
         assertNull(WebSocketQueues.queuedBytes(call))
+    }
+
+    @Test
+    fun anAbortCancelsTheWebSocketOfTheCall() {
+        val factory = Factory(QueueSocket())
+        val call = Job()
+        OkHttpWebSockets(factory).newWebSocket(factory.socket.request(), Session(call))
+        assertTrue(WebSocketQueues.abort(call))
+        assertTrue(factory.socket.cancelled)
+        assertFalse(WebSocketQueues.abort(Job()), "another call")
+    }
+
+    @Test
+    fun whatArrivesAfterTheCallEndedIsDropped() {
+        val factory = Factory(QueueSocket())
+        val call = Job()
+        val session = Session(call)
+        OkHttpWebSockets(factory).newWebSocket(factory.socket.request(), session)
+        factory.listener.onMessage(factory.socket, ByteArray(1).toByteString())
+        call.cancel()
+        factory.listener.onMessage(factory.socket, ByteArray(1).toByteString())
+        assertEquals(1, session.received)
     }
 
     @Test

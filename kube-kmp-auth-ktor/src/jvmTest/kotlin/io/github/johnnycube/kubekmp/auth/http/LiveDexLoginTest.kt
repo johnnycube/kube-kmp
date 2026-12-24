@@ -77,9 +77,9 @@ class LiveDexLoginTest {
             val browser = Browser(caPem)
             var page: Deferred<Int>? = null
 
-            val result = flow.login(identity, LoopbackRedirectReceiver.factory(LoopbackPort.KUBELOGIN), { url ->
+            val result = flow.login(identity, LoopbackRedirectReceiver.factory(LoopbackPort.KUBELOGIN)) { url ->
                 page = scope.async(Dispatchers.IO) { browser.login(url, user, password) }
-            })
+            }
 
             val success = assertIs<LoginResult.Success>(result, "login result")
             assertEquals(200, page!!.await())
@@ -95,11 +95,11 @@ class LiveDexLoginTest {
             // Dex rotates refresh tokens; keep the newest for the logout.
             val rotated = refreshed.tokens.refreshToken
             store.tokens[identity.key] = TokenSet(
-                stored.idToken,
-                rotated ?: refreshToken,
-                stored.expiresAtEpochSeconds,
-                stored.obtainedAtEpochSeconds,
-                stored.accessToken,
+                idToken = stored.idToken,
+                refreshToken = rotated ?: refreshToken,
+                obtainedAtEpochSeconds = stored.obtainedAtEpochSeconds,
+                expiresAtEpochSeconds = stored.expiresAtEpochSeconds,
+                accessToken = stored.accessToken,
             )
             val logout = registry.session(identity).logout()
             val revocable = http.discover(identity).revocationEndpoint != null

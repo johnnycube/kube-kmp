@@ -163,6 +163,28 @@ sealed interface io.github.johnnycube.kubekmp.client.informer/InformerState { //
         final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client.informer/InformerState.NotFound.toString|toString(){}[0]
     }
 
+    final class OverLimit : io.github.johnnycube.kubekmp.client.informer/InformerState { // io.github.johnnycube.kubekmp.client.informer/InformerState.OverLimit|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/KubeException) // io.github.johnnycube.kubekmp.client.informer/InformerState.OverLimit.<init>|<init>(io.github.johnnycube.kubekmp.core.KubeException){}[0]
+
+        final val error // io.github.johnnycube.kubekmp.client.informer/InformerState.OverLimit.error|{}error[0]
+            final fun <get-error>(): io.github.johnnycube.kubekmp.core/KubeException // io.github.johnnycube.kubekmp.client.informer/InformerState.OverLimit.error.<get-error>|<get-error>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerState.OverLimit.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client.informer/InformerState.OverLimit.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client.informer/InformerState.OverLimit.toString|toString(){}[0]
+    }
+
+    final class Polling : io.github.johnnycube.kubekmp.client.informer/InformerState { // io.github.johnnycube.kubekmp.client.informer/InformerState.Polling|null[0]
+        constructor <init>(io.github.johnnycube.kubekmp.core/KubeException.Api) // io.github.johnnycube.kubekmp.client.informer/InformerState.Polling.<init>|<init>(io.github.johnnycube.kubekmp.core.KubeException.Api){}[0]
+
+        final val error // io.github.johnnycube.kubekmp.client.informer/InformerState.Polling.error|{}error[0]
+            final fun <get-error>(): io.github.johnnycube.kubekmp.core/KubeException.Api // io.github.johnnycube.kubekmp.client.informer/InformerState.Polling.error.<get-error>|<get-error>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerState.Polling.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client.informer/InformerState.Polling.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client.informer/InformerState.Polling.toString|toString(){}[0]
+    }
+
     final class Reconnecting : io.github.johnnycube.kubekmp.client.informer/InformerState { // io.github.johnnycube.kubekmp.client.informer/InformerState.Reconnecting|null[0]
         constructor <init>(kotlin/Int, io.github.johnnycube.kubekmp.core/KubeException) // io.github.johnnycube.kubekmp.client.informer/InformerState.Reconnecting.<init>|<init>(kotlin.Int;io.github.johnnycube.kubekmp.core.KubeException){}[0]
 
@@ -200,59 +222,6 @@ sealed interface io.github.johnnycube.kubekmp.client.informer/InformerState { //
     }
 }
 
-sealed interface io.github.johnnycube.kubekmp.client/DiscoveryDocument { // io.github.johnnycube.kubekmp.client/DiscoveryDocument|null[0]
-    final class Aggregated : io.github.johnnycube.kubekmp.client/DiscoveryDocument { // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated|null[0]
-        constructor <init>(kotlin.collections/List<io.github.johnnycube.kubekmp.client/ApiResourceInfo>, kotlin.collections/Set<io.github.johnnycube.kubekmp.core/GroupVersion>, kotlin/Int) // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated.<init>|<init>(kotlin.collections.List<io.github.johnnycube.kubekmp.client.ApiResourceInfo>;kotlin.collections.Set<io.github.johnnycube.kubekmp.core.GroupVersion>;kotlin.Int){}[0]
-
-        final val rejected // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated.rejected|{}rejected[0]
-            final fun <get-rejected>(): kotlin/Int // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated.rejected.<get-rejected>|<get-rejected>(){}[0]
-        final val resources // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated.resources|{}resources[0]
-            final fun <get-resources>(): kotlin.collections/List<io.github.johnnycube.kubekmp.client/ApiResourceInfo> // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated.resources.<get-resources>|<get-resources>(){}[0]
-        final val stale // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated.stale|{}stale[0]
-            final fun <get-stale>(): kotlin.collections/Set<io.github.johnnycube.kubekmp.core/GroupVersion> // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated.stale.<get-stale>|<get-stale>(){}[0]
-
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/DiscoveryDocument.Aggregated.toString|toString(){}[0]
-    }
-
-    final class LegacyGroups : io.github.johnnycube.kubekmp.client/DiscoveryDocument { // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyGroups|null[0]
-        constructor <init>(kotlin.collections/List<io.github.johnnycube.kubekmp.client/LegacyApiGroup>) // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyGroups.<init>|<init>(kotlin.collections.List<io.github.johnnycube.kubekmp.client.LegacyApiGroup>){}[0]
-
-        final val groups // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyGroups.groups|{}groups[0]
-            final fun <get-groups>(): kotlin.collections/List<io.github.johnnycube.kubekmp.client/LegacyApiGroup> // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyGroups.groups.<get-groups>|<get-groups>(){}[0]
-
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyGroups.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyGroups.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyGroups.toString|toString(){}[0]
-    }
-
-    final class LegacyVersions : io.github.johnnycube.kubekmp.client/DiscoveryDocument { // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyVersions|null[0]
-        constructor <init>(kotlin.collections/List<kotlin/String>) // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyVersions.<init>|<init>(kotlin.collections.List<kotlin.String>){}[0]
-
-        final val versions // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyVersions.versions|{}versions[0]
-            final fun <get-versions>(): kotlin.collections/List<kotlin/String> // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyVersions.versions.<get-versions>|<get-versions>(){}[0]
-
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyVersions.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyVersions.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/DiscoveryDocument.LegacyVersions.toString|toString(){}[0]
-    }
-
-    final class ResourceList : io.github.johnnycube.kubekmp.client/DiscoveryDocument { // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList|null[0]
-        constructor <init>(io.github.johnnycube.kubekmp.core/GroupVersion, kotlin.collections/List<io.github.johnnycube.kubekmp.client/ApiResourceInfo>, kotlin/Int) // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList.<init>|<init>(io.github.johnnycube.kubekmp.core.GroupVersion;kotlin.collections.List<io.github.johnnycube.kubekmp.client.ApiResourceInfo>;kotlin.Int){}[0]
-
-        final val groupVersion // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList.groupVersion|{}groupVersion[0]
-            final fun <get-groupVersion>(): io.github.johnnycube.kubekmp.core/GroupVersion // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList.groupVersion.<get-groupVersion>|<get-groupVersion>(){}[0]
-        final val rejected // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList.rejected|{}rejected[0]
-            final fun <get-rejected>(): kotlin/Int // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList.rejected.<get-rejected>|<get-rejected>(){}[0]
-        final val resources // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList.resources|{}resources[0]
-            final fun <get-resources>(): kotlin.collections/List<io.github.johnnycube.kubekmp.client/ApiResourceInfo> // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList.resources.<get-resources>|<get-resources>(){}[0]
-
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/DiscoveryDocument.ResourceList.toString|toString(){}[0]
-    }
-}
 
 sealed interface io.github.johnnycube.kubekmp.client/DiscoveryFetch { // io.github.johnnycube.kubekmp.client/DiscoveryFetch|null[0]
     final class Fetched : io.github.johnnycube.kubekmp.client/DiscoveryFetch { // io.github.johnnycube.kubekmp.client/DiscoveryFetch.Fetched|null[0]
@@ -278,109 +247,7 @@ final class <#A: kotlin/Any?> io.github.johnnycube.kubekmp.client.informer/Infor
         final fun <get-snapshots>(): kotlinx.coroutines.flow/Flow<io.github.johnnycube.kubekmp.client.informer/InformerSnapshot<#A>> // io.github.johnnycube.kubekmp.client.informer/Informer.snapshots.<get-snapshots>|<get-snapshots>(){}[0]
 }
 
-final class <#A: kotlin/Any?> io.github.johnnycube.kubekmp.client.informer/InformerMachine { // io.github.johnnycube.kubekmp.client.informer/InformerMachine|null[0]
-    constructor <init>(io.github.johnnycube.kubekmp.client.informer/ItemIdentity<#A>, io.github.johnnycube.kubekmp.client.informer/InformerOptions = ..., kotlin.random/Random = ...) // io.github.johnnycube.kubekmp.client.informer/InformerMachine.<init>|<init>(io.github.johnnycube.kubekmp.client.informer.ItemIdentity<1:0>;io.github.johnnycube.kubekmp.client.informer.InformerOptions;kotlin.random.Random){}[0]
 
-    final var columns // io.github.johnnycube.kubekmp.client.informer/InformerMachine.columns|{}columns[0]
-        final fun <get-columns>(): kotlin.collections/List<io.github.johnnycube.kubekmp.core/TableColumn> // io.github.johnnycube.kubekmp.client.informer/InformerMachine.columns.<get-columns>|<get-columns>(){}[0]
-    final var hasSynced // io.github.johnnycube.kubekmp.client.informer/InformerMachine.hasSynced|{}hasSynced[0]
-        final fun <get-hasSynced>(): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.hasSynced.<get-hasSynced>|<get-hasSynced>(){}[0]
-    final var lastRemovedKeys // io.github.johnnycube.kubekmp.client.informer/InformerMachine.lastRemovedKeys|{}lastRemovedKeys[0]
-        final fun <get-lastRemovedKeys>(): kotlin.collections/Set<io.github.johnnycube.kubekmp.core/ObjectKey> // io.github.johnnycube.kubekmp.client.informer/InformerMachine.lastRemovedKeys.<get-lastRemovedKeys>|<get-lastRemovedKeys>(){}[0]
-    final var resourceVersion // io.github.johnnycube.kubekmp.client.informer/InformerMachine.resourceVersion|{}resourceVersion[0]
-        final fun <get-resourceVersion>(): kotlin/String? // io.github.johnnycube.kubekmp.client.informer/InformerMachine.resourceVersion.<get-resourceVersion>|<get-resourceVersion>(){}[0]
-    final var state // io.github.johnnycube.kubekmp.client.informer/InformerMachine.state|{}state[0]
-        final fun <get-state>(): io.github.johnnycube.kubekmp.client.informer/InformerState // io.github.johnnycube.kubekmp.client.informer/InformerMachine.state.<get-state>|<get-state>(){}[0]
-    final var version // io.github.johnnycube.kubekmp.client.informer/InformerMachine.version|{}version[0]
-        final fun <get-version>(): kotlin/Long // io.github.johnnycube.kubekmp.client.informer/InformerMachine.version.<get-version>|<get-version>(){}[0]
-
-    final fun onFailure(io.github.johnnycube.kubekmp.core/KubeException, io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onFailure|onFailure(io.github.johnnycube.kubekmp.core.KubeException;io.github.johnnycube.kubekmp.client.informer.InformerMachine.Phase){}[0]
-    final fun onListPage(io.github.johnnycube.kubekmp.client.informer/InformerPage<#A>): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onListPage|onListPage(io.github.johnnycube.kubekmp.client.informer.InformerPage<1:0>){}[0]
-    final fun onWatchClosed(): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchClosed|onWatchClosed(){}[0]
-    final fun onWatchEvent(io.github.johnnycube.kubekmp.client.informer/InformerEvent<#A>): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchEvent|onWatchEvent(io.github.johnnycube.kubekmp.client.informer.InformerEvent<1:0>){}[0]
-    final fun onWatchLasted() // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchLasted|onWatchLasted(){}[0]
-    final fun onWatchOpened(): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.onWatchOpened|onWatchOpened(){}[0]
-    final fun snapshot(): io.github.johnnycube.kubekmp.client.informer/InformerSnapshot<#A> // io.github.johnnycube.kubekmp.client.informer/InformerMachine.snapshot|snapshot(){}[0]
-    final fun start(): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.start|start(){}[0]
-
-    final enum class Phase : kotlin/Enum<io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase> { // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase|null[0]
-        enum entry LIST // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase.LIST|null[0]
-        enum entry WATCH // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase.WATCH|null[0]
-
-        final val entries // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase.entries|#static{}entries[0]
-            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase> // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase.entries.<get-entries>|<get-entries>#static(){}[0]
-
-        final fun valueOf(kotlin/String): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase.valueOf|valueOf#static(kotlin.String){}[0]
-        final fun values(): kotlin/Array<io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase> // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Phase.values|values#static(){}[0]
-    }
-
-    sealed interface Command { // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command|null[0]
-        final class List : io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command { // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.List|null[0]
-            constructor <init>(io.github.johnnycube.kubekmp.client/ListOptions) // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.List.<init>|<init>(io.github.johnnycube.kubekmp.client.ListOptions){}[0]
-
-            final val options // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.List.options|{}options[0]
-                final fun <get-options>(): io.github.johnnycube.kubekmp.client/ListOptions // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.List.options.<get-options>|<get-options>(){}[0]
-
-            final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.List.equals|equals(kotlin.Any?){}[0]
-            final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.List.hashCode|hashCode(){}[0]
-            final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.List.toString|toString(){}[0]
-        }
-
-        final class Wait : io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command { // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Wait|null[0]
-            constructor <init>(kotlin.time/Duration, io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command) // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Wait.<init>|<init>(kotlin.time.Duration;io.github.johnnycube.kubekmp.client.informer.InformerMachine.Command){}[0]
-
-            final val delay // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Wait.delay|{}delay[0]
-                final fun <get-delay>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Wait.delay.<get-delay>|<get-delay>(){}[0]
-            final val then // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Wait.then|{}then[0]
-                final fun <get-then>(): io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Wait.then.<get-then>|<get-then>(){}[0]
-
-            final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Wait.equals|equals(kotlin.Any?){}[0]
-            final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Wait.hashCode|hashCode(){}[0]
-            final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Wait.toString|toString(){}[0]
-        }
-
-        final class Watch : io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command { // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Watch|null[0]
-            constructor <init>(io.github.johnnycube.kubekmp.client/WatchOptions) // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Watch.<init>|<init>(io.github.johnnycube.kubekmp.client.WatchOptions){}[0]
-
-            final val options // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Watch.options|{}options[0]
-                final fun <get-options>(): io.github.johnnycube.kubekmp.client/WatchOptions // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Watch.options.<get-options>|<get-options>(){}[0]
-
-            final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Watch.equals|equals(kotlin.Any?){}[0]
-            final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Watch.hashCode|hashCode(){}[0]
-            final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Watch.toString|toString(){}[0]
-        }
-
-        final object Stop : io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command { // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Stop|null[0]
-            final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Stop.equals|equals(kotlin.Any?){}[0]
-            final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Stop.hashCode|hashCode(){}[0]
-            final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Command.Stop.toString|toString(){}[0]
-        }
-    }
-
-    final object Companion { // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Companion|null[0]
-        final val LASTING_WATCH // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Companion.LASTING_WATCH|{}LASTING_WATCH[0]
-            final fun <get-LASTING_WATCH>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Companion.LASTING_WATCH.<get-LASTING_WATCH>|<get-LASTING_WATCH>(){}[0]
-        final val WATCH_SETTLE // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Companion.WATCH_SETTLE|{}WATCH_SETTLE[0]
-            final fun <get-WATCH_SETTLE>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.client.informer/InformerMachine.Companion.WATCH_SETTLE.<get-WATCH_SETTLE>|<get-WATCH_SETTLE>(){}[0]
-    }
-}
-
-final class <#A: kotlin/Any?> io.github.johnnycube.kubekmp.client.informer/KeyedStore { // io.github.johnnycube.kubekmp.client.informer/KeyedStore|null[0]
-    constructor <init>(io.github.johnnycube.kubekmp.client.informer/ItemIdentity<#A>) // io.github.johnnycube.kubekmp.client.informer/KeyedStore.<init>|<init>(io.github.johnnycube.kubekmp.client.informer.ItemIdentity<1:0>){}[0]
-
-    final val keys // io.github.johnnycube.kubekmp.client.informer/KeyedStore.keys|{}keys[0]
-        final fun <get-keys>(): kotlin.collections/Set<io.github.johnnycube.kubekmp.core/ObjectKey> // io.github.johnnycube.kubekmp.client.informer/KeyedStore.keys.<get-keys>|<get-keys>(){}[0]
-    final val size // io.github.johnnycube.kubekmp.client.informer/KeyedStore.size|{}size[0]
-        final fun <get-size>(): kotlin/Int // io.github.johnnycube.kubekmp.client.informer/KeyedStore.size.<get-size>|<get-size>(){}[0]
-
-    final var dropped // io.github.johnnycube.kubekmp.client.informer/KeyedStore.dropped|{}dropped[0]
-        final fun <get-dropped>(): kotlin/Int // io.github.johnnycube.kubekmp.client.informer/KeyedStore.dropped.<get-dropped>|<get-dropped>(){}[0]
-
-    final fun apply(io.github.johnnycube.kubekmp.core/WatchEvent<#A>): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/KeyedStore.apply|apply(io.github.johnnycube.kubekmp.core.WatchEvent<1:0>){}[0]
-    final fun get(io.github.johnnycube.kubekmp.core/ObjectKey): #A? // io.github.johnnycube.kubekmp.client.informer/KeyedStore.get|get(io.github.johnnycube.kubekmp.core.ObjectKey){}[0]
-    final fun replace(kotlin.collections/List<#A>): kotlin.collections/Set<io.github.johnnycube.kubekmp.core/ObjectKey> // io.github.johnnycube.kubekmp.client.informer/KeyedStore.replace|replace(kotlin.collections.List<1:0>){}[0]
-    final fun snapshot(): kotlin.collections/List<#A> // io.github.johnnycube.kubekmp.client.informer/KeyedStore.snapshot|snapshot(){}[0]
-}
 
 final class <#A: out kotlin/Any?> io.github.johnnycube.kubekmp.client.informer/InformerEvent { // io.github.johnnycube.kubekmp.client.informer/InformerEvent|null[0]
     constructor <init>(io.github.johnnycube.kubekmp.core/WatchEvent<#A>, kotlin.collections/List<io.github.johnnycube.kubekmp.core/TableColumn> = ...) // io.github.johnnycube.kubekmp.client.informer/InformerEvent.<init>|<init>(io.github.johnnycube.kubekmp.core.WatchEvent<1:0>;kotlin.collections.List<io.github.johnnycube.kubekmp.core.TableColumn>){}[0]
@@ -454,6 +321,11 @@ final class io.github.johnnycube.kubekmp.client.informer/InformerOptions { // io
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client.informer/InformerOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client.informer/InformerOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client.informer/InformerOptions.toString|toString(){}[0]
+
+    final object Companion { // io.github.johnnycube.kubekmp.client.informer/InformerOptions.Companion|null[0]
+        final val WATCH_SETTLE // io.github.johnnycube.kubekmp.client.informer/InformerOptions.Companion.WATCH_SETTLE|{}WATCH_SETTLE[0]
+            final fun <get-WATCH_SETTLE>(): kotlin.time/Duration // io.github.johnnycube.kubekmp.client.informer/InformerOptions.Companion.WATCH_SETTLE.<get-WATCH_SETTLE>|<get-WATCH_SETTLE>(){}[0]
+    }
 }
 
 final class io.github.johnnycube.kubekmp.client.informer/ObjectSource : io.github.johnnycube.kubekmp.client.informer/InformerSource<io.github.johnnycube.kubekmp.core/KubeObject> { // io.github.johnnycube.kubekmp.client.informer/ObjectSource|null[0]
@@ -682,20 +554,6 @@ final class io.github.johnnycube.kubekmp.client/KubeList { // io.github.johnnycu
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/KubeList.toString|toString(){}[0]
 }
 
-final class io.github.johnnycube.kubekmp.client/LegacyApiGroup { // io.github.johnnycube.kubekmp.client/LegacyApiGroup|null[0]
-    constructor <init>(kotlin/String, kotlin.collections/List<kotlin/String>, kotlin/String?) // io.github.johnnycube.kubekmp.client/LegacyApiGroup.<init>|<init>(kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.String?){}[0]
-
-    final val name // io.github.johnnycube.kubekmp.client/LegacyApiGroup.name|{}name[0]
-        final fun <get-name>(): kotlin/String // io.github.johnnycube.kubekmp.client/LegacyApiGroup.name.<get-name>|<get-name>(){}[0]
-    final val preferredVersion // io.github.johnnycube.kubekmp.client/LegacyApiGroup.preferredVersion|{}preferredVersion[0]
-        final fun <get-preferredVersion>(): kotlin/String? // io.github.johnnycube.kubekmp.client/LegacyApiGroup.preferredVersion.<get-preferredVersion>|<get-preferredVersion>(){}[0]
-    final val versions // io.github.johnnycube.kubekmp.client/LegacyApiGroup.versions|{}versions[0]
-        final fun <get-versions>(): kotlin.collections/List<kotlin/String> // io.github.johnnycube.kubekmp.client/LegacyApiGroup.versions.<get-versions>|<get-versions>(){}[0]
-
-    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.client/LegacyApiGroup.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.client/LegacyApiGroup.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.client/LegacyApiGroup.toString|toString(){}[0]
-}
 
 final class io.github.johnnycube.kubekmp.client/LocalPortForwardOptions { // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions|null[0]
     constructor <init>(kotlin/Int, kotlin/Int = ..., io.github.johnnycube.kubekmp.client/LoopbackAddress = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin/Int = ...) // io.github.johnnycube.kubekmp.client/LocalPortForwardOptions.<init>|<init>(kotlin.Int;kotlin.Int;io.github.johnnycube.kubekmp.client.LoopbackAddress;kotlin.Int;kotlin.time.Duration;kotlin.Int){}[0]
@@ -935,9 +793,6 @@ final object io.github.johnnycube.kubekmp.client.informer/TableRowIdentity : io.
     final fun uid(io.github.johnnycube.kubekmp.core/TableRow): kotlin/String? // io.github.johnnycube.kubekmp.client.informer/TableRowIdentity.uid|uid(io.github.johnnycube.kubekmp.core.TableRow){}[0]
 }
 
-final object io.github.johnnycube.kubekmp.client/DiscoveryDocuments { // io.github.johnnycube.kubekmp.client/DiscoveryDocuments|null[0]
-    final fun parse(kotlinx.serialization.json/JsonObject): io.github.johnnycube.kubekmp.client/DiscoveryDocument // io.github.johnnycube.kubekmp.client/DiscoveryDocuments.parse|parse(kotlinx.serialization.json.JsonObject){}[0]
-}
 
 final object io.github.johnnycube.kubekmp.client/KubeClients { // io.github.johnnycube.kubekmp.client/KubeClients|null[0]
     final suspend fun create(io.github.johnnycube.kubekmp.transport/ClusterConnection, io.github.johnnycube.kubekmp.client/KubeEngines, io.github.johnnycube.kubekmp.client/KubeClientConfig = ..., io.github.johnnycube.kubekmp.client/HttpEventListener? = ..., kotlin.random/Random = ...): io.github.johnnycube.kubekmp.client/KtorKubeClient // io.github.johnnycube.kubekmp.client/KubeClients.create|create(io.github.johnnycube.kubekmp.transport.ClusterConnection;io.github.johnnycube.kubekmp.client.KubeEngines;io.github.johnnycube.kubekmp.client.KubeClientConfig;io.github.johnnycube.kubekmp.client.HttpEventListener?;kotlin.random.Random){}[0]

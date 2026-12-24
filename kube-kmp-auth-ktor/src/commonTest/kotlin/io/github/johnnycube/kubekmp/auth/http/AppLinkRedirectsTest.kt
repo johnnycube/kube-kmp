@@ -38,7 +38,7 @@ class AppLinkRedirectsTest {
 
         suspend fun login(): LoginResult {
             val url = CompletableDeferred<Url>().also { opened += it }
-            return flow.login(IDENTITY, redirects, { url.complete(Url(it)) })
+            return flow.login(IDENTITY, redirects) { url.complete(Url(it)) }
         }
     }
 

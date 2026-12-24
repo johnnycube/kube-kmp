@@ -18,7 +18,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** One page of a list call. A non-null [continueToken] means more pages follow. */
+/**
+ * One page of a list call. A non-null [continueToken] means more pages follow. Equality is that of its parts, and a
+ * [KubeObject] is equal only to itself: compare the objects of two pages with [KubeObject.isSameVersionAs].
+ */
 public class KubeList(
     /** Objects of this page. */
     public val items: List<KubeObject>,
@@ -152,7 +155,10 @@ public class RawGet private constructor(
     override fun toString(): String = "RawGet($path)"
 }
 
-/** The answer to a [RawGet]: status, content type and body, bounded by the body size limit. */
+/**
+ * The answer to a [RawGet] or a [ServiceProxyGet]: status, content type and body, bounded by the body size limit. Two
+ * answers are equal only when they are the same instance; compare the bytes with `contentEquals`.
+ */
 public class RawResponse(
     /** HTTP status code; always 2xx, errors are thrown as [KubeException.Api]. */
     public val status: Int,
@@ -223,9 +229,15 @@ public enum class ReviewResource(
  * The dynamic client for one cluster.
  *
  * Guarantees every implementation gives, and which the conformance tests check:
- * - Errors: every failure is a [KubeException] (`Api` with the HTTP status from the status line,
- *   `Unauthenticated`, `Transport`, `Decode`), except [InvalidPathException], which the reference types
- *   throw before any call. A [kotlin.coroutines.cancellation.CancellationException] is never wrapped or swallowed.
+ * - Errors: every failure is a [KubeException] (`Api` with the HTTP status from the status line, `Unauthenticated`,
+ *   `Transport`, `Decode`, and for a write or an upgrade `NotSent`), except four. [InvalidPathException] and
+ *   [IllegalArgumentException] refuse a reference or options before any request, at the call or when the reference is
+ *   built. [KubeClientClosedException] and [KubeFenceRefusedException] are described under [close] and the fence below.
+ *   The cancellation of the caller is passed on as it is, never wrapped or swallowed; a cancellation that is not the
+ *   caller's, because the engine gave the request up, is a `Transport` failure.
+ * - Threads: a client is safe to use from any number of coroutines at once. The calls suspend and never block a thread
+ *   on the network, but they are not main-safe: decoding an answer is CPU work, a few hundred milliseconds for a large
+ *   list on a phone. Call them, and collect the flows, on `Dispatchers.Default`.
  * - Credentials: attached to every request; on 401 the client calls `CredentialSource.onUnauthorized` once and
  *   retries once, never loops (see `CredentialExecutor`). Never sent over `http://`. Redirects are never followed.
  * - Timeouts: connect, read and request timeouts of [KubeClientConfig.transport] apply to every call except
@@ -253,7 +265,7 @@ public enum class ReviewResource(
  *   [serviceProxyGet] reaches past the API server, to a workload behind a Service, and only with a GET. The writes (create,
  *   update, patch, delete, exec, port-forward) are on the client's writer, [writer], which needs kube-kmp-writes and
  *   asks the caller's `SendCheck` before each attempt; it goes through this client, its credentials and its TLS
- *   settings, and these guarantees hold for it unchanged.
+ *   settings. The guarantees hold for it too, but a write is never sent again after an answer: no retry on 429 or 401.
  * - Write errors are data on [KubeException.Api]: `isInvalid` with `causes` per field (422), `isFieldManagerConflict`
  *   with `fieldManagerConflicts` per field and owner (409 of a server-side apply), `isConflict` without them for a
  *   stale resource version or a failed delete precondition, `isAlreadyExists` on create.
@@ -263,11 +275,12 @@ public enum class ReviewResource(
  * - On the OkHttp engines a request leaves only through kube-kmp's fence (a read, or a write of the writer with its
  *   gate). A call whose request the fence refuses fails with [KubeFenceRefusedException], never a [KubeException]:
  *   nothing was sent, the cause is a bug in kube-kmp, and nothing tries it again.
- * - Both are [IllegalStateException]s, so a catch of that, as before 0.3.0, still catches them; catch the two types
+ * - Both are [IllegalStateException]s. Catch the two types
  *   to tell a bug of the library (fence), nothing sent (closed before) and an unknown outcome (closed during) apart.
  *
  * Only kube-kmp implements this interface ([KubeClientImplementation]): new members come in minor releases. Tests use
- * `FakeKubeClient` of kube-kmp-testing; a wrapper delegates with `by` and opts in.
+ * `FakeKubeClient` of kube-kmp-testing; a wrapper delegates with `by` and opts in. A wrapper covers the reads only:
+ * [writer] throws [IllegalArgumentException] on it, so take the writer from the wrapped client.
  */
 @SubclassOptInRequired(KubeClientImplementation::class)
 public interface KubeClient : AutoCloseable {
@@ -283,13 +296,21 @@ public interface KubeClient : AutoCloseable {
      */
     public suspend fun get(target: ObjectRef, options: GetOptions = GetOptions()): KubeObject
 
-    /** One page of a collection. Use [listAll] for all pages. [ListOptions.maxBodyBytes] bounds the page. */
+    /**
+     * One page of a collection, by default at most 500 objects ([KubeLimits.DEFAULT_PAGE_LIMIT]). More follow when
+     * [KubeList.continueToken] is not null: use [listAll] for all pages, or [ListOptions.nextPage] for the next.
+     * [ListOptions.maxBodyBytes] bounds the page.
+     */
     public suspend fun list(target: CollectionRef, options: ListOptions = ListOptions()): KubeList
 
     /**
      * One page as the server-side Table that `kubectl get` prints. Servers that do not render Tables answer
      * with a plain list, which becomes a synthesized table with [KubeTable.serverRendered] false.
-     * [ListOptions.maxBodyBytes] bounds the page.
+     * [ListOptions.maxBodyBytes] bounds the page. A page has at most 500 rows by default; more follow when
+     * [KubeTable.continueToken] is not null, read with [ListOptions.nextPage].
+     *
+     * [table] says how much of each object a row carries, by default its metadata only ([IncludeObject.METADATA]), as for
+     * [watchTable]. With [IncludeObject.OBJECT] the objects arrive whole here and are not slimmed.
      */
     public suspend fun listTable(
         target: CollectionRef,
@@ -301,13 +322,16 @@ public interface KubeClient : AutoCloseable {
     public fun watch(target: CollectionRef, options: WatchOptions = WatchOptions()): Flow<WatchEvent<KubeObject>>
 
     /**
-     * A cold flow of Table watch events, `kubectl get -w` style. With [IncludeObject.OBJECT] (the default
-     * here) row objects are slimmed on receipt. Columns are carried forward from the first event.
+     * A cold flow of Table watch events, `kubectl get -w` style. Columns are carried forward from the first event.
+     *
+     * [table] says how much of each object a row carries, by default its metadata only, the same as [listTable]: a list
+     * and the watch that continues it give rows of one kind. With [IncludeObject.OBJECT] the row objects are slimmed on
+     * receipt (`KubeObject.slimmed`); those of [listTable] are not.
      */
     public fun watchTable(
         target: CollectionRef,
         options: WatchOptions = WatchOptions(),
-        table: TableOptions = TableOptions(IncludeObject.OBJECT),
+        table: TableOptions = TableOptions(),
     ): Flow<TableWatchEvent>
 
     /**
@@ -372,8 +396,7 @@ public interface KubeClient : AutoCloseable {
      * server's `status`. A `POST` to the review's collection, the only `POST` a [KubeClient] sends: the server keeps
      * nothing of it, so it is a read, and no `SendCheck` is asked.
      *
-     * A [KubeObject.truncated] body is refused with [IllegalArgumentException] before any request. The errors are
-     * those of every call; a server without the API answers 404.
+     * The errors are those of every call; a server without the API answers 404.
      */
     public suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject
 
@@ -393,8 +416,11 @@ public interface KubeClient : AutoCloseable {
      * workload can send that same answer through the proxy. The next call that is no proxy read renews them if needed.
      *
      * Retries: only an attempt that the engine proves never left (its connect failed) is tried again; an answer, a
-     * timeout or a lost connection is the result, since the workload may have worked on the request. Timeouts: [ServiceProxyGet.timeout]
-     * for the whole request and for silence on it, or the client's request and read timeouts.
+     * timeout or a lost connection is the result, since the workload may have worked on the request. Timeouts:
+     * [ServiceProxyGet.timeout] for the whole request and for silence on it, or the client's request and read timeouts.
+     *
+     * The response headers are the workload's too: a `Warning` header is not reported as a warning of the API server,
+     * and the request log names only a few harmless headers of the answer.
      */
     public suspend fun serviceProxyGet(request: ServiceProxyGet): RawResponse
 
@@ -405,6 +431,10 @@ public interface KubeClient : AutoCloseable {
 /**
  * All pages of a list, following continue tokens. If a continue token expires (410) the list starts over,
  * at most [maxRestarts] times, because a consistent result needs one snapshot.
+ *
+ * Everything is held in memory, and no limit applies to the number of pages: only each page is bounded, by the body
+ * limit. For a collection of unknown size read page by page with [KubeClient.list]. A server that answers with the
+ * continue token it was just asked for would never end the list; that fails with [KubeException.Decode].
  */
 public suspend fun KubeClient.listAll(target: CollectionRef, options: ListOptions = ListOptions(), maxRestarts: Int = 2): KubeList {
     var restarts = 0
@@ -417,6 +447,7 @@ public suspend fun KubeClient.listAll(target: CollectionRef, options: ListOption
             var token = page.continueToken
             while (token != null) {
                 page = list(target, options.nextPage(token))
+                if (page.continueToken == token) throw KubeException.Decode("The server sent the same continue token again")
                 items += page.items
                 token = page.continueToken
             }

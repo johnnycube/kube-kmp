@@ -6,6 +6,7 @@ import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.NotSentReason
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.Secret
+import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.stream.ChannelProtocol
@@ -28,6 +29,7 @@ import io.github.johnnycube.kubekmp.transport.Timeouts
 import io.github.johnnycube.kubekmp.transport.TlsConfig
 import io.github.johnnycube.kubekmp.transport.TlsTrust
 import io.github.johnnycube.kubekmp.transport.TransportConfig
+import io.github.johnnycube.kubekmp.transport.TransportLimits
 import io.github.johnnycube.kubekmp.writes.OutgoingWrite
 import io.github.johnnycube.kubekmp.writes.SendCheck
 import io.github.johnnycube.kubekmp.writes.WriteKind
@@ -53,6 +55,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -183,9 +186,52 @@ class KtorExecTest {
         )
     }
 
-    private suspend fun plainClient(server: MockWebServer): KubeClient {
-        val endpoint = ServerEndpoint.parse("http://127.0.0.1:${server.port}", allowInsecureHttp = true)
-        return KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCredentialSource), engines)
+    private suspend fun plainClient(server: MockWebServer): KubeClient = plainClient(server.port)
+
+    private suspend fun plainClient(port: Int, config: KubeClientConfig = KubeClientConfig()): KubeClient {
+        val endpoint = ServerEndpoint.parse("http://127.0.0.1:$port", allowInsecureHttp = true)
+        return KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCredentialSource), engines, config)
+    }
+
+    /**
+     * A server that completes the handshake of one WebSocket, sends [frame] once [ready] and stays silent; [block] gets
+     * its port.
+     */
+    private suspend fun rawServer(
+        frame: ByteArray,
+        ready: CountDownLatch = CountDownLatch(0),
+        withTheAnswer: Boolean = false,
+        block: suspend (Int) -> Unit,
+    ) {
+        val listening = ServerSocket(0, 1, LOOPBACK)
+        val acceptor = thread {
+            runCatching {
+                listening.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader()
+                    val key = generateSequence { reader.readLine() }.takeWhile { it.isNotEmpty() }.toList()
+                        .first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }.substringAfter(':').trim()
+                    val accept = Base64.getEncoder().encodeToString(
+                        MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()),
+                    )
+                    val answer = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                        "Sec-WebSocket-Accept: $accept\r\nSec-WebSocket-Protocol: v5.channel.k8s.io\r\n\r\n"
+                    if (withTheAnswer) {
+                        socket.getOutputStream().write(answer.toByteArray() + frame)
+                    } else {
+                        socket.getOutputStream().write(answer.toByteArray())
+                        ready.await(10, TimeUnit.SECONDS)
+                        socket.getOutputStream().write(frame)
+                    }
+                    Thread.sleep(TimeUnit.SECONDS.toMillis(10))
+                }
+            }
+        }
+        try {
+            block(listening.localPort)
+        } finally {
+            listening.close()
+            acceptor.interrupt()
+        }
     }
 
     private fun upgrade(listener: WebSocketListener, protocol: String? = "v5.channel.k8s.io"): MockResponse =
@@ -637,32 +683,12 @@ class KtorExecTest {
     @Test
     fun aConnectionThatStopsAnsweringPingsIsLost() = execTest {
         // A server that completes the handshake and then never answers: no pong comes back.
-        val silent = ServerSocket(0, 1, LOOPBACK)
-        val acceptor = thread {
-            runCatching {
-                silent.accept().use { socket ->
-                    val reader = socket.getInputStream().bufferedReader()
-                    val key = generateSequence { reader.readLine() }.takeWhile { it.isNotEmpty() }
-                        .first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }.substringAfter(':').trim()
-                    val accept = Base64.getEncoder().encodeToString(
-                        MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()),
-                    )
-                    socket.getOutputStream().write(
-                        (
-                            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-                                "Sec-WebSocket-Accept: $accept\r\nSec-WebSocket-Protocol: v5.channel.k8s.io\r\n\r\n"
-                            ).toByteArray(),
-                    )
-                    Thread.sleep(TimeUnit.SECONDS.toMillis(10))
-                }
-            }
-        }
-        try {
+        rawServer(ByteArray(0)) { port ->
             val config = KubeClientConfig(transport = TransportConfig(timeouts = Timeouts(webSocketPing = 300.milliseconds)))
             // Through the OkHttp engine of a TLS cluster is what matters on Android; an http endpoint on the OkHttp
             // engine runs the same WebSocket client without TLS.
             val engine = engines.tls.engineFor(EngineSpec(TlsConfig(), config.transport.timeouts, config.transport.limits))
-            val endpoint = ServerEndpoint.parse("http://127.0.0.1:${silent.localPort}", allowInsecureHttp = true)
+            val endpoint = ServerEndpoint.parse("http://127.0.0.1:$port", allowInsecureHttp = true)
             val client = KtorKubeClient(ClusterConnection(endpoint, TlsConfig(), NoCredentialSource), engine, config)
             val error = withTimeout(5.seconds) {
                 client.writer().exec(web, ExecOptions(listOf("sh"), stdin = true, tty = true)) { session ->
@@ -670,9 +696,49 @@ class KtorExecTest {
                 }
             }
             assertEquals(ExecFailureReason.CONNECTION_LOST, error.execFailureReason)
-        } finally {
-            silent.close()
-            acceptor.interrupt()
+        }
+    }
+
+    @Test
+    fun aSessionThatFellBehindEndsItsConnectionWhileTheBlockStillRuns() = execTest {
+        val server = tlsServer()
+        val exec = ExecServer()
+        server.enqueue(upgrade(exec))
+        val config = KubeClientConfig(transport = TransportConfig(limits = TransportLimits(maxStreamBacklogBytes = 1000)))
+        client(server, NoCredentialSource, config).writer().exec(web, ExecOptions(listOf("yes"))) { session ->
+            exec.send(1, "y".repeat(2000))
+            val error = assertFailsWith<KubeException.Transport> { session.awaitExit() }
+            assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.STREAM_BACKLOG, 1000), error.failure)
+            assertEquals("failure", withTimeout(5.seconds) { exec.closed.await() }, "cancelled, not closed normally")
+        }
+    }
+
+    @Test
+    fun theCioEngineRefusesAFrameOverTheLimitByItsHeader() = execTest {
+        // A binary message of 2 GiB less one byte, of which nothing but the header arrives.
+        val header = byteArrayOf(0x82.toByte(), 127, 0, 0, 0, 0, 0x7F, -1, -1, -1)
+        val ready = CountDownLatch(1)
+        rawServer(header, ready) { port ->
+            plainClient(port).writer().exec(web, ExecOptions(listOf("ls"))) { session ->
+                ready.countDown()
+                val error = assertFailsWith<KubeException.Transport> { withTimeout(5.seconds) { session.awaitExit() } }
+                assertIs<TransportFailure.ResponseTooLarge>(error.failure, error.message)
+            }
+        }
+    }
+
+    @Test
+    fun theCioEngineRefusesTheFirstFrameByItsHeaderToo() = execTest {
+        // The header of 2 GiB less one byte in the same write as the answer to the upgrade: Ktor reads it before the client
+        // has the session. Several times, because without the limit it depends on which thread is first.
+        val header = byteArrayOf(0x82.toByte(), 127, 0, 0, 0, 0, 0x7F, -1, -1, -1)
+        repeat(20) {
+            rawServer(header, withTheAnswer = true) { port ->
+                val error = assertFailsWith<KubeException.Transport> {
+                    withTimeout(5.seconds) { plainClient(port).writer().exec(web, ExecOptions(listOf("ls"))) { it.awaitExit() } }
+                }
+                assertIs<TransportFailure.ResponseTooLarge>(error.failure, error.message)
+            }
         }
     }
 

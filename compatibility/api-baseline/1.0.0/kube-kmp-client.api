@@ -61,49 +61,11 @@ public abstract interface class io/github/johnnycube/kubekmp/client/DiscoveryCac
 	public abstract fun resolve (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
-public abstract interface class io/github/johnnycube/kubekmp/client/DiscoveryDocument {
-}
 
-public final class io/github/johnnycube/kubekmp/client/DiscoveryDocument$Aggregated : io/github/johnnycube/kubekmp/client/DiscoveryDocument {
-	public fun <init> (Ljava/util/List;Ljava/util/Set;I)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getRejected ()I
-	public final fun getResources ()Ljava/util/List;
-	public final fun getStale ()Ljava/util/Set;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
 
-public final class io/github/johnnycube/kubekmp/client/DiscoveryDocument$LegacyGroups : io/github/johnnycube/kubekmp/client/DiscoveryDocument {
-	public fun <init> (Ljava/util/List;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getGroups ()Ljava/util/List;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
 
-public final class io/github/johnnycube/kubekmp/client/DiscoveryDocument$LegacyVersions : io/github/johnnycube/kubekmp/client/DiscoveryDocument {
-	public fun <init> (Ljava/util/List;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getVersions ()Ljava/util/List;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
 
-public final class io/github/johnnycube/kubekmp/client/DiscoveryDocument$ResourceList : io/github/johnnycube/kubekmp/client/DiscoveryDocument {
-	public fun <init> (Lio/github/johnnycube/kubekmp/core/GroupVersion;Ljava/util/List;I)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getGroupVersion ()Lio/github/johnnycube/kubekmp/core/GroupVersion;
-	public final fun getRejected ()I
-	public final fun getResources ()Ljava/util/List;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
 
-public final class io/github/johnnycube/kubekmp/client/DiscoveryDocuments {
-	public static final field INSTANCE Lio/github/johnnycube/kubekmp/client/DiscoveryDocuments;
-	public final fun parse (Lkotlinx/serialization/json/JsonObject;)Lio/github/johnnycube/kubekmp/client/DiscoveryDocument;
-}
 
 public abstract interface class io/github/johnnycube/kubekmp/client/DiscoveryFetch {
 }
@@ -302,15 +264,6 @@ public final class io/github/johnnycube/kubekmp/client/KubeList {
 
 
 
-public final class io/github/johnnycube/kubekmp/client/LegacyApiGroup {
-	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getName ()Ljava/lang/String;
-	public final fun getPreferredVersion ()Ljava/lang/String;
-	public final fun getVersions ()Ljava/util/List;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
 
 public final class io/github/johnnycube/kubekmp/client/LocalBindException : java/lang/Exception {
 	public fun <init> (Lio/github/johnnycube/kubekmp/client/LoopbackAddress;ILjava/lang/String;)V
@@ -582,75 +535,16 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerKt {
 	public static synthetic fun tableInformer$default (Lio/github/johnnycube/kubekmp/client/KubeClient;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/informer/InformerOptions;Lkotlin/random/Random;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/informer/Informer;
 }
 
-public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine {
-	public static final field Companion Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Companion;
-	public fun <init> (Lio/github/johnnycube/kubekmp/client/informer/ItemIdentity;Lio/github/johnnycube/kubekmp/client/informer/InformerOptions;Lkotlin/random/Random;)V
-	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/client/informer/ItemIdentity;Lio/github/johnnycube/kubekmp/client/informer/InformerOptions;Lkotlin/random/Random;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getColumns ()Ljava/util/List;
-	public final fun getHasSynced ()Z
-	public final fun getLastRemovedKeys ()Ljava/util/Set;
-	public final fun getResourceVersion ()Ljava/lang/String;
-	public final fun getState ()Lio/github/johnnycube/kubekmp/client/informer/InformerState;
-	public final fun getVersion ()J
-	public final fun onFailure (Lio/github/johnnycube/kubekmp/core/KubeException;Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Phase;)Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
-	public final fun onListPage (Lio/github/johnnycube/kubekmp/client/informer/InformerPage;)Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
-	public final fun onWatchClosed ()Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
-	public final fun onWatchEvent (Lio/github/johnnycube/kubekmp/client/informer/InformerEvent;)Z
-	public final fun onWatchLasted ()V
-	public final fun onWatchOpened ()Z
-	public final fun snapshot ()Lio/github/johnnycube/kubekmp/client/informer/InformerSnapshot;
-	public final fun start ()Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
-}
 
-public abstract interface class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Command {
-}
 
-public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Command$List : io/github/johnnycube/kubekmp/client/informer/InformerMachine$Command {
-	public fun <init> (Lio/github/johnnycube/kubekmp/client/ListOptions;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getOptions ()Lio/github/johnnycube/kubekmp/client/ListOptions;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
 
-public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Command$Stop : io/github/johnnycube/kubekmp/client/informer/InformerMachine$Command {
-	public static final field INSTANCE Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command$Stop;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
 
-public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Command$Wait : io/github/johnnycube/kubekmp/client/informer/InformerMachine$Command {
-	public synthetic fun <init> (JLio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getDelay-UwyO8pc ()J
-	public final fun getThen ()Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Command;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
 
-public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Command$Watch : io/github/johnnycube/kubekmp/client/informer/InformerMachine$Command {
-	public fun <init> (Lio/github/johnnycube/kubekmp/client/WatchOptions;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getOptions ()Lio/github/johnnycube/kubekmp/client/WatchOptions;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
 
-public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Companion {
-	public final fun getLASTING_WATCH-UwyO8pc ()J
-	public final fun getWATCH_SETTLE-UwyO8pc ()J
-}
 
-public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Phase : java/lang/Enum {
-	public static final field LIST Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Phase;
-	public static final field WATCH Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Phase;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Phase;
-	public static fun values ()[Lio/github/johnnycube/kubekmp/client/informer/InformerMachine$Phase;
-}
 
 public final class io/github/johnnycube/kubekmp/client/informer/InformerOptions {
+	public static final field Companion Lio/github/johnnycube/kubekmp/client/informer/InformerOptions$Companion;
 	public fun <init> ()V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;IZLio/github/johnnycube/kubekmp/transport/Backoff;JLkotlin/ranges/IntRange;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;IZLio/github/johnnycube/kubekmp/transport/Backoff;JLkotlin/ranges/IntRange;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -664,6 +558,10 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerOptions 
 	public final fun getWatchTimeoutSeconds ()Lkotlin/ranges/IntRange;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/informer/InformerOptions$Companion {
+	public final fun getWATCH_SETTLE-UwyO8pc ()J
 }
 
 public final class io/github/johnnycube/kubekmp/client/informer/InformerPage {
@@ -723,6 +621,22 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerState$No
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/johnnycube/kubekmp/client/informer/InformerState$OverLimit : io/github/johnnycube/kubekmp/client/informer/InformerState {
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/KubeException;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lio/github/johnnycube/kubekmp/core/KubeException;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/informer/InformerState$Polling : io/github/johnnycube/kubekmp/client/informer/InformerState {
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/KubeException$Api;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lio/github/johnnycube/kubekmp/core/KubeException$Api;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/johnnycube/kubekmp/client/informer/InformerState$Reconnecting : io/github/johnnycube/kubekmp/client/informer/InformerState {
 	public fun <init> (ILio/github/johnnycube/kubekmp/core/KubeException;)V
 	public fun equals (Ljava/lang/Object;)Z
@@ -753,16 +667,6 @@ public abstract interface class io/github/johnnycube/kubekmp/client/informer/Ite
 	public abstract fun uid (Ljava/lang/Object;)Ljava/lang/String;
 }
 
-public final class io/github/johnnycube/kubekmp/client/informer/KeyedStore {
-	public fun <init> (Lio/github/johnnycube/kubekmp/client/informer/ItemIdentity;)V
-	public final fun apply (Lio/github/johnnycube/kubekmp/core/WatchEvent;)Z
-	public final fun get (Lio/github/johnnycube/kubekmp/core/ObjectKey;)Ljava/lang/Object;
-	public final fun getDropped ()I
-	public final fun getKeys ()Ljava/util/Set;
-	public final fun getSize ()I
-	public final fun replace (Ljava/util/List;)Ljava/util/Set;
-	public final fun snapshot ()Ljava/util/List;
-}
 
 public final class io/github/johnnycube/kubekmp/client/informer/KubeObjectIdentity : io/github/johnnycube/kubekmp/client/informer/ItemIdentity {
 	public static final field INSTANCE Lio/github/johnnycube/kubekmp/client/informer/KubeObjectIdentity;

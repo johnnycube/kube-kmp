@@ -57,8 +57,11 @@ class OidcLoginFlowTest {
         return Setup(idp, OidcLoginFlow(idp.client(), registry, CountingRandom(), FakeSha256, clock), registry)
     }
 
+    private suspend fun Setup.login(receiver: FakeBrowserReceiver, beforeExchange: suspend () -> Unit): LoginResult =
+        flow.login(IDENTITY, { receiver }, beforeExchange) { url -> receiver.authorizationUrl.complete(url) }
+
     private suspend fun Setup.login(receiver: FakeBrowserReceiver): LoginResult =
-        flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) })
+        flow.login(IDENTITY, { receiver }) { url -> receiver.authorizationUrl.complete(url) }
 
     private fun redirectWith(code: String = "the-code", state: (Url) -> String? = { it.parameters["state"] }) = { url: Url ->
         val stateValue = state(url)
@@ -155,7 +158,7 @@ class OidcLoginFlowTest {
         val back = CompletableDeferred<Unit>()
         var receiverClosedBefore = false
         val login = async {
-            setup.flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) }) {
+            setup.login(receiver) {
                 receiverClosedBefore = receiver.closed
                 back.await()
             }
@@ -177,7 +180,7 @@ class OidcLoginFlowTest {
         val setup = setup()
         val receiver = FakeBrowserReceiver(redirectWith())
         assertFailsWith<IllegalStateException> {
-            setup.flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) }) {
+            setup.login(receiver) {
                 error("the app did not come back")
             }
         }
@@ -191,7 +194,7 @@ class OidcLoginFlowTest {
         val setup = setup()
         val receiver = FakeBrowserReceiver(redirectWith())
         val login = async {
-            setup.flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) }) { awaitCancellation() }
+            setup.login(receiver) { awaitCancellation() }
         }
         advanceUntilIdle()
         login.cancel()
@@ -208,7 +211,7 @@ class OidcLoginFlowTest {
         val receiver = FakeBrowserReceiver(redirectWith())
         setup.idp.reply { json(FakeIdp.tokenResponse(TestJwt.token(exp = now + 600), "refresh-1", 600)) }
         val login = async {
-            setup.flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) }) {
+            setup.login(receiver) {
                 try {
                     awaitCancellation()
                 } catch (_: CancellationException) {
@@ -229,7 +232,7 @@ class OidcLoginFlowTest {
         val setup = setup()
         val receiver = FakeBrowserReceiver(redirectWith(state = { "forged" }))
         var ran = false
-        val result = setup.flow.login(IDENTITY, { receiver }, { url -> receiver.authorizationUrl.complete(url) }) { ran = true }
+        val result = setup.login(receiver) { ran = true }
         assertEquals(LoginResult.CallbackRejected(CallbackProblem.STATE_MISMATCH), result)
         assertFalse(ran)
     }

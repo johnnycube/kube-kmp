@@ -54,7 +54,7 @@ class ExecFailureReasonTest {
         assertEquals(ExecFailureReason.PROTOCOL_NOT_SUPPORTED, protocol.execFailureReason)
         assertEquals(ExecFailureReason.CONNECTION_LOST, KubeException.Transport(TransportFailure.ConnectionLost).execFailureReason)
         assertNull(KubeException.Transport(TransportFailure.Timeout(TimeoutPhase.CONNECT)).execFailureReason)
-        assertNull(KubeException.Transport(TransportFailure.Tls).execFailureReason)
+        assertNull(KubeException.Transport(TransportFailure.Tls()).execFailureReason)
     }
 
     @Test

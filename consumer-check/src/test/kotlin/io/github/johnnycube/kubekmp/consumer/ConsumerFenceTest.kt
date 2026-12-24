@@ -61,8 +61,9 @@ class ConsumerFenceTest {
     }
 
     /**
-     * The handles a client gives out (a writer, an exec session, a port-forward connection, a local port-forward) get
-     * members in minor releases too, so implementing one needs an opt-in, as a fake for a test would; using one does not.
+     * The handles a client gives out (a writer, an exec session, a port-forward connection, a local port-forward, a
+     * discovery cache) get members in minor releases too, so implementing one needs an opt-in, as a fake for a test would;
+     * using one does not.
      * The writes opt-in is given throughout: every consumer who writes has it, so it must not be what fences the writer.
      */
     @Test
@@ -70,7 +71,7 @@ class ConsumerFenceTest {
         assertCompiles(HANDLE_USE, withWrites, OPT_IN)
         assertRefused(HANDLES, withWrites, "OPT_IN_TO_INHERITANCE_ERROR", OPT_IN)
         val output = compile(HANDLES, withWrites, OPT_IN).second
-        assertEquals(4, Regex("\\[OPT_IN_TO_INHERITANCE_ERROR]").findAll(output).count(), "one per handle in:\n$output")
+        assertEquals(5, Regex("\\[OPT_IN_TO_INHERITANCE_ERROR]").findAll(output).count(), "one per handle in:\n$output")
         assertCompiles("@file:OptIn(io.github.johnnycube.kubekmp.core.KubeHandleImplementation::class)\n$HANDLES", withWrites, OPT_IN)
     }
 
@@ -119,11 +120,13 @@ class ConsumerFenceTest {
         val HANDLES = """
             package probe
 
+            import io.github.johnnycube.kubekmp.client.DiscoveryCache
             import io.github.johnnycube.kubekmp.client.LocalPortForward
             import io.github.johnnycube.kubekmp.stream.ExecSession
             import io.github.johnnycube.kubekmp.stream.PortForwardConnection
             import io.github.johnnycube.kubekmp.writes.KubeWriter
 
+            abstract class CacheFake : DiscoveryCache
             abstract class ExecSessionFake : ExecSession
             abstract class ConnectionFake : PortForwardConnection
             abstract class LocalForwardFake : LocalPortForward

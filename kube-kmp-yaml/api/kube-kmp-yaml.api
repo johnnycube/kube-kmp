@@ -21,11 +21,11 @@ public final class io/github/johnnycube/kubekmp/yaml/YamlDecodeException : java/
 }
 
 public final class io/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind : java/lang/Enum {
-	public static final field DuplicateKey Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
-	public static final field InvalidValue Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
-	public static final field Limit Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
-	public static final field Syntax Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
-	public static final field Unsupported Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static final field DUPLICATE_KEY Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static final field INVALID_VALUE Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static final field LIMIT Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static final field SYNTAX Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
+	public static final field UNSUPPORTED Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
 	public static fun values ()[Lio/github/johnnycube/kubekmp/yaml/YamlDecodeException$Kind;
@@ -64,9 +64,9 @@ public final class io/github/johnnycube/kubekmp/yaml/YamlLimits {
 }
 
 public final class io/github/johnnycube/kubekmp/yaml/YamlLimits$Companion {
-	public final fun getDescriptor ()Lio/github/johnnycube/kubekmp/yaml/YamlLimits;
 	public final fun getKubeconfig ()Lio/github/johnnycube/kubekmp/yaml/YamlLimits;
 	public final fun getManifests ()Lio/github/johnnycube/kubekmp/yaml/YamlLimits;
+	public final fun getSmall ()Lio/github/johnnycube/kubekmp/yaml/YamlLimits;
 }
 
 public final class io/github/johnnycube/kubekmp/yaml/YamlPosition {
@@ -79,8 +79,8 @@ public final class io/github/johnnycube/kubekmp/yaml/YamlPosition {
 }
 
 public final class io/github/johnnycube/kubekmp/yaml/YamlSchema : java/lang/Enum {
-	public static final field Core Lio/github/johnnycube/kubekmp/yaml/YamlSchema;
-	public static final field Kubernetes Lio/github/johnnycube/kubekmp/yaml/YamlSchema;
+	public static final field CORE Lio/github/johnnycube/kubekmp/yaml/YamlSchema;
+	public static final field KUBERNETES Lio/github/johnnycube/kubekmp/yaml/YamlSchema;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/johnnycube/kubekmp/yaml/YamlSchema;
 	public static fun values ()[Lio/github/johnnycube/kubekmp/yaml/YamlSchema;

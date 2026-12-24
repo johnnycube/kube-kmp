@@ -41,6 +41,7 @@ kotlin {
             kotlin.srcDir(rootProject.file("kube-kmp-client/src/liveTestSupport/kotlin"))
             dependencies {
                 implementation(project(":kube-kmp-config"))
+                implementation(libs.ktor.client.okhttp)
                 implementation(libs.okhttp.mockwebserver)
                 implementation(libs.okhttp.tls)
             }

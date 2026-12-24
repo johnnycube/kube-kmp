@@ -96,7 +96,7 @@ final class io.github.johnnycube.kubekmp.testing/FakeExecProcess { // io.github.
 }
 
 final class io.github.johnnycube.kubekmp.testing/FakeKubeClient : io.github.johnnycube.kubekmp.client/KubeClient, io.github.johnnycube.kubekmp.client/KubeWriterProvider { // io.github.johnnycube.kubekmp.testing/FakeKubeClient|null[0]
-    constructor <init>(io.github.johnnycube.kubekmp.client/DiscoveryIndex = ..., io.github.johnnycube.kubekmp.client/ServerVersion = ...) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.<init>|<init>(io.github.johnnycube.kubekmp.client.DiscoveryIndex;io.github.johnnycube.kubekmp.client.ServerVersion){}[0]
+    constructor <init>(io.github.johnnycube.kubekmp.client/DiscoveryIndex = ..., io.github.johnnycube.kubekmp.client/ServerVersion = ..., kotlin/String? = ...) // io.github.johnnycube.kubekmp.testing/FakeKubeClient.<init>|<init>(io.github.johnnycube.kubekmp.client.DiscoveryIndex;io.github.johnnycube.kubekmp.client.ServerVersion;kotlin.String?){}[0]
 
     final val calls // io.github.johnnycube.kubekmp.testing/FakeKubeClient.calls|{}calls[0]
         final fun <get-calls>(): kotlin.collections/List<io.github.johnnycube.kubekmp.testing/FakeCall> // io.github.johnnycube.kubekmp.testing/FakeKubeClient.calls.<get-calls>|<get-calls>(){}[0]

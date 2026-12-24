@@ -1,17 +1,9 @@
 # Integrating kube-kmp-transport, kube-kmp-client and kube-kmp-testing
 
-This page covers the contracts and pure logic that came out of the architecture and security reviews of
-5 December 2026: core types, the transport contracts, the client interface, discovery, the informer, the stream
-codec and the test double.
-
-Background reading:
-- `docs/reviews/2026-12-05-architecture-review.md`
-- `docs/reviews/2026-12-05-security-review.md`
-- `docs/decisions/0001-review-decisions.md`
-- `docs/decisions/0002-yaml-and-crypto.md`
-
-The KDoc of each type is authoritative. This page explains how the pieces fit together and what the Ktor
-implementation has to do.
+This page explains how the pieces fit together: core types, the transport contracts, the client, discovery, the informer,
+exec and port-forward, the writer and the fake client for tests. The signatures are shortened. The KDoc of each type is
+authoritative, and what a 1.x release may change is in the README, "What 1.x will keep". Why things are as they are is in
+`docs/decisions/`.
 
 Status:
 - `KtorKubeClient`, `KubeClients` and the engine factories exist; see "Building a client". The OkHttp engine is
@@ -25,7 +17,7 @@ Status:
 
 | Module | Depends on | Contents |
 | --- | --- | --- |
-| `kube-kmp-core` | serialization | `KubeObject`, `ResourcePaths` and its scope types, `KubeException` (with `NotSent`), the write options and results (package `io.github.johnnycube.kubekmp.client`), `KubeStatus`, watch and Table parsing, `KubeLimits` / `JsonLimits`, `ServerOrigin` / `WebUrl` (from the auth/config branch), `@InternalKubeKmpApi` |
+| `kube-kmp-core` | serialization | `KubeObject`, `ResourcePaths` and its scope types, `KubeException` (with `NotSent`), the write options and results (package `io.github.johnnycube.kubekmp.client`), `KubeStatus`, watch and Table parsing, `KubeLimits` / `JsonLimits`, `ServerOrigin` / `WebUrl`, `@InternalKubeKmpApi` |
 | `kube-kmp-transport` | core, coroutines; engines: Ktor, OkHttp, CIO, Darwin, crypto | `CredentialSource` and the 401 contract, `ServerEndpoint`, `TlsTrust` / `ClientIdentity` / `TlsConfig`, `CaPinning`, timeouts, retry, limits, `EngineFactory` / `EnginePool`, header redaction, `EngineErrors`. `commonMain` has no crypto and no Ktor; the engine factories in `jvmMain` / `iosMain` do |
 | `kube-kmp-client` | core, transport (api), stream (api), Ktor core; writes (implementation) | `KubeClient` (reads and `review`), `writer(check)` and `KubeWriterProvider`, `KtorKubeClient` and its writer, `KubeClients`, `KubeEngines`, per-verb options, request building and response decoding, discovery and its cache, informer; the `KubeWriter` extensions `serverSideApply`, `execAndCollect`, `forwardLocalPort` |
 | `kube-kmp-stream` | core, transport (api) | Channel protocol negotiation and codec for exec and attach; the exec session and the port-forward connection over the `FrameSocket` port |
@@ -54,7 +46,7 @@ interface KubeClient : AutoCloseable {
     fun watchTable(
         target: CollectionRef,
         options: WatchOptions = WatchOptions(),
-        table: TableOptions = TableOptions(IncludeObject.OBJECT),
+        table: TableOptions = TableOptions(), // metadata only, as listTable; IncludeObject.OBJECT for whole, slimmed objects
     ): Flow<TableWatchEvent>
     fun logs(pod: ObjectRef, options: LogOptions = LogOptions()): Flow<LogLine> // one container of a core v1 pod
     suspend fun review(resource: ReviewResource, body: KubeObject): KubeObject // the one POST: a self-subject review
@@ -75,8 +67,9 @@ suspend fun KubeClient.listAll(target: CollectionRef, options: ListOptions = Lis
     suspend fun delete(target: ObjectRef, options: DeleteOptions = DeleteOptions()): DeleteResult // Deleted | Object
     suspend fun deleteCollection(
         target: CollectionRef,
-        list: ListOptions = ListOptions(limit = null), // selectors only: limit and continue are never sent
+        list: ListOptions, // selectors only: limit and continue are never sent
         options: DeleteOptions = DeleteOptions(),
+        everything: Boolean = false, // needed, with ListOptions(), to delete without a selector; a blank selector is refused
     ): DeleteCollectionResult // Objects(items, resourceVersion) | Unlisted(status)
     suspend fun <R> exec(pod: ObjectRef, options: ExecOptions, block: suspend (ExecSession) -> R): R
     suspend fun <R> portForward(pod: ObjectRef, options: PortForwardOptions, block: suspend (PortForwardConnection) -> R): R
@@ -86,7 +79,8 @@ suspend fun KubeClient.listAll(target: CollectionRef, options: ListOptions = Lis
 
 `KubeClient` gets new members in minor releases, so only kube-kmp implements it: `KtorKubeClient`, and `FakeKubeClient`
 for tests. Implementing it needs `@OptIn(KubeClientImplementation::class)`, an error without; calling it needs nothing.
-A wrapper that changes one answer delegates the rest and keeps compiling when a member comes:
+A wrapper that changes one answer delegates the rest and keeps compiling when a member comes. It covers the reads only:
+`writer(check)` throws `IllegalArgumentException` on a wrapper, so take the writer from the wrapped client.
 
 ```kotlin
 @OptIn(KubeClientImplementation::class)
@@ -98,7 +92,7 @@ class CountingLists(private val client: KubeClient) : KubeClient by client {
 
 Such a wrapper keeps compiling, but one compiled against an older release lacks a new member until it is compiled again.
 The writer of `writer(check)` and the handles given to a block, `ExecSession`, `PortForwardConnection` and
-`LocalPortForward`, get members in minor releases too: implementing one needs `@OptIn(KubeHandleImplementation::class)`,
+`LocalPortForward`, and `DiscoveryCache` get members in minor releases too: implementing one needs `@OptIn(KubeHandleImplementation::class)`,
 for a writer on top of the opt-in to `KubeWriteApi`. `FakeKubeClient` hands out real ones.
 
 Per-verb options:
@@ -116,7 +110,7 @@ Per-verb options:
   - `initialEvents()`.
 - `GetOptions`.
 - `CreateOptions`, `UpdateOptions` and `PatchOptions` each carry `WriteOptions(dryRun, fieldManager, fieldValidation)`.
-- `ApplyOptions(fieldManager, force, dryRun, fieldValidation)` for `serverSideApply`; the field manager is required.
+- `ApplyOptions(fieldManager, dryRun, force, fieldValidation)` for `serverSideApply`; the field manager is required.
 - `DeleteOptions(gracePeriodSeconds, propagationPolicy, preconditions, dryRun)`, sent as the request body; a dry
   run is named in the query as well.
 - Writes, dry run and their errors are described in "Writes: server-side apply, dry run, conflicts" below.
@@ -168,7 +162,7 @@ val KubeException.Api.logUnavailableReason: LogUnavailableReason? // for a 400 o
   about 85 seconds: show "previous log not available yet" and offer a retry. An `HttpEventListener` sees the 200.
 - With `TransportLimits.maxLogLineBytes` below about 110 bytes the kubelet's error is longer than the limit and
   arrives cut, as an ordinary truncated line.
-- `LogUnavailableReason` may get new entries in any 0.x release: a `when` over it keeps an `else` branch.
+- `LogUnavailableReason` may get new entries in a minor release: a `when` over it keeps an `else` branch.
 - Other kubelet failures after the answer started are not typed. They end the answer the same way, as a last line
   without timestamp (`timestamp` is null with `timestamps = true`): for example `failed to try resolving symlinks in
   path "..."` or `failed to open log file "..."` when the log file is gone, `container status is nil`, or a runtime
@@ -188,33 +182,33 @@ class ResourceRef(resource: GroupVersionResource, namespaced: Boolean) {
     fun obj(name: String, namespace: String? = null): ObjectRef
     fun of(obj: KubeObject): ObjectRef
 }
-class ObjectRef(...) { fun subresource(subresource: String): ObjectRef }
+class ObjectRef { group; version; plural; fun subresource(subresource: String): ObjectRef } // built by the functions above only
 sealed interface Scope { Cluster; AllNamespaces; Namespace(name) }
 class InvalidPathException(component: PathComponent, reason: String)
 
 // Errors
 sealed class KubeException {
     Api(status: KubeStatus, retryAfterHeaderSeconds, warnings: List<KubeWarning> = none) // val warnings
-    Unauthenticated(reason: UnauthenticatedReason, detail)
+    Unauthenticated(reason: UnauthenticatedReason, detail, credentialsRenewed, problem: CredentialProblem)
     Transport(failure: TransportFailure)
-    Decode(message)
+    Decode(message, overLimit = false)
+    NotSent(reason: NotSentReason, attempt) // the check refused the request or failed, and nothing left
 }
 enum class UnauthenticatedReason { LOGIN_REQUIRED, CREDENTIALS_UNAVAILABLE, REJECTED }
+enum class CredentialProblem { UNSPECIFIED, NO_SESSION, SESSION_EXPIRED, REAUTHENTICATION_REQUIRED, ID_TOKEN_REJECTED, SERVER_NOT_CONFIRMED,
+    CA_CHANGED, CA_NOT_VERIFIED, NOT_HTTPS, STORE_LOCKED, PROVIDER_UNREACHABLE, MALFORMED_TOKEN }
 sealed interface TransportFailure {
-    Tls; CaChanged(pinned, presentedSpkiSha256); Timeout(phase); Unreachable; ConnectionLost
+    Tls(reason: TlsProblem); CaChanged(pinned, presentedSpkiSha256); Timeout(phase); Unreachable; ConnectionLost
     ResponseTooLarge(limit, bytes); RedirectRefused; InsecureTransportRefused; Protocol
 }
-class Sha256Fingerprint // a pin value: parse(hex or base64), hex, base64. No hashing.
+enum class TlsProblem { UNKNOWN, HOST_NAME_MISMATCH, CERTIFICATE_EXPIRED, CERTIFICATE_NOT_YET_VALID, UNTRUSTED_ISSUER }
+class Sha256Fingerprint // a pin value: parse(hex or base64), fromBytes, hex. No hashing.
 
 // Watch and Table
 sealed interface WatchEvent<out T> { Added; Modified; Deleted; Bookmark(resourceVersion, initialEventsEnd) }
-sealed interface WatchFrame { Event; Error(status); Skipped }
 class TableWatchEvent(columns: List<TableColumn>, event: WatchEvent<TableRow>, serverRendered: Boolean = true)
-class TableWatchDecoder(slim: Boolean = true, limits: JsonLimits = JsonLimits(), initialColumns: List<TableColumn> = emptyList()) {
-    fun decode(line: String): List<TableWatchEvent>
-}
-object KubeLimits { MAX_BODY_BYTES = 32 MiB; MAX_WATCH_LINE_BYTES = 8 MiB; MAX_WEBSOCKET_FRAME_BYTES = 4 MiB
-    MAX_JSON_DEPTH = 256; MAX_JSON_ELEMENTS = 2_000_000; DEFAULT_PAGE_LIMIT = 500
+object KubeLimits { MAX_BODY_BYTES = 32 MiB; MAX_WATCH_LINE_BYTES = 4 MiB; MAX_WEBSOCKET_FRAME_BYTES = 4 MiB
+    MAX_JSON_DEPTH = 256; MAX_JSON_ELEMENTS = 1_000_000; DEFAULT_PAGE_LIMIT = 500
     MAX_WARNINGS = 64; MAX_WARNING_TEXT_CHARS = 1024 }
 
 // Warnings of the server's answers (see "Warnings")
@@ -237,7 +231,10 @@ class Owner(entry: ManagedFieldsEntry, coverage: Coverage) { enum class Coverage
 ```
 
 `MAX_JSON_DEPTH` is 256 to match the YAML adapter's `maxDepth`. A tree from YAML and a tree from the API server
-obey the same limit.
+obey the same limit. A JSON document past `JsonLimits` fails with `KubeException.Decode`, a list as a whole: nothing is cut out
+of an object. `Decode.overLimit` is true then. A smaller page is the way to read a list with too many values. Against depth
+nothing helps: one object that nests too deep, which anyone who may write a free-form object can store, blocks every list
+and watch it is in until it is changed or deleted.
 
 ### Transport
 
@@ -246,13 +243,10 @@ interface CredentialSource {
     suspend fun credentials(): Credentials
     suspend fun onUnauthorized(rejected: Credentials): Credentials
 }
-sealed interface Credentials { Bearer(token: Secret); None; LoginRequired(reason: String); Unavailable(reason: String, cause: Throwable?) }
+sealed interface Credentials { Bearer(token: Secret); None; LoginRequired(reason: String, problem: CredentialProblem)
+    Unavailable(reason: String, cause: Throwable?, problem: CredentialProblem) }
 class StaticTokenCredentialSource(token: Secret) : CredentialSource
 object NoCredentialSource : CredentialSource
-class CredentialExecutor(endpoint: ServerEndpoint, source: CredentialSource) {
-    suspend fun <R> execute(attempt: suspend (Credentials) -> AttemptOutcome<R>): R
-}
-sealed interface AttemptOutcome<out R> { Done(value); Unauthorized(error: KubeException.Api) }
 
 class ServerEndpoint {
     val scheme: String
@@ -281,9 +275,9 @@ interface ClientIdentity { val id: String }
 class TlsConfig(trust: TlsTrust = SystemRoots, serverName: String? = null, clientIdentity: ClientIdentity? = null)
 object CaPinning { fun check(trust: TlsTrust.Pinned, presentedCaSpkiSha256: List<Sha256Fingerprint>): KubeException.Transport? }
 
-class Timeouts(connect = 10s, read = 30s, request = 60s, watchIdle = 3min)
+class Timeouts(connect = 10s, read = 30s, request = 60s, watchIdle = 3min, webSocketPing = 30s, http2Ping = 30s)
 class Backoff(initial = 1s, max = 30s, multiplier = 2.0, jitter = 0.2)
-class RetryPolicy(...) { fun decide(attempt: Int, method: HttpMethod, failure: KubeException, random: Random): RetryDecision }
+class RetryPolicy(maxAttempts = 3, backoff, maxRetryAfter = 30s)
 class TransportLimits(...)
 class TransportConfig(timeouts, retry, limits, userAgent, gzip = true)
 object SensitiveHeaders { fun redact(name: String, value: String): String }
@@ -308,7 +302,7 @@ class DiscoveryIndex {
     val failedGroupVersions
     val rejectedEntries
 }
-object DiscoveryDocuments { fun parse(json: JsonObject): DiscoveryDocument } // aggregated v2/v2beta1, APIVersions, APIGroupList, APIResourceList
+@SubclassOptInRequired(KubeHandleImplementation::class) // implemented by kube-kmp only
 interface DiscoveryCache {
     suspend fun index(): DiscoveryIndex
     suspend fun refresh(): DiscoveryIndex
@@ -318,40 +312,29 @@ interface DiscoveryCache {
 class DefaultDiscoveryCache(fetcher: DiscoveryFetcher, refreshOnMissInterval: Duration = 30.seconds, timeSource: TimeSource = TimeSource.Monotonic)
 ```
 
-`resolveAll` ranks matches in this order: short names, then plurals, then singulars, then kinds.
+`resolveAll` ranks matches in this order, as kubectl does: plurals, then singulars, then short names, then kinds.
 - The core group comes first.
 - `name.version.group` selects any version, including versions that are not preferred.
 
 ### Informer
 
 ```kotlin
-class InformerMachine<T>(identity: ItemIdentity<T>, options: InformerOptions, random: Random) {
-    fun start(): Command // List | Watch | Wait | Stop
-    fun onListPage(page: InformerPage<T>): Command
-    fun onWatchEvent(event: InformerEvent<T>): Boolean
-    fun onWatchOpened(): Boolean // the server accepted the watch and kept it open for WATCH_SETTLE
-    fun onWatchLasted() // the watch stayed open for LASTING_WATCH: resets the backoff
-    fun onWatchClosed(): Command
-    fun onFailure(error: KubeException, phase: Phase): Command
-    fun snapshot(): InformerSnapshot<T>
-    val state
-    val resourceVersion
-}
 class Informer<T>(source: InformerSource<T>, identity: ItemIdentity<T>, options: InformerOptions = InformerOptions(), random: Random = Random.Default) {
     val snapshots: Flow<InformerSnapshot<T>>
 }
 fun KubeClient.informer(target: CollectionRef, options: InformerOptions = InformerOptions(), random: Random = Random.Default): Informer<KubeObject>
 fun KubeClient.tableInformer(target: CollectionRef, options: InformerOptions = InformerOptions(), random: Random = Random.Default): Informer<TableRow>
 class InformerSnapshot<T>(items, state, resourceVersion, columns, hasSynced, isStale)
-sealed interface InformerState { Loading; Synced; Reconnecting(attempt, cause); Forbidden; NotFound; Unauthenticated }
+sealed interface InformerState { Loading; Synced; Reconnecting(attempt, cause); Forbidden; NotFound; OverLimit(error); Polling(error); Unauthenticated }
 class WatchOpenListener(onOpen: suspend () -> Unit) : CoroutineContext.Element // given to a watch flow with flowOn
 ```
 
-How the informer recovers. `InformerMachine`'s KDoc has the full rules; in short:
+How the informer recovers. The rules are a state machine without I/O, `InformerMachine`, plumbing marked
+`@InternalKubeKmpApi`; its KDoc has them in full. In short:
 
 - It lists in pages, then watches from the list's resource version with bookmarks and a random server timeout of 5
   to 10 minutes. With `useWatchList` it starts with a WatchList instead and takes its version only from the
-  initial-events-end bookmark; a server that refuses the WatchList with 400 or 422 gets list then watch for the
+  initial-events-end bookmark; a server that refuses the WatchList with 400, 405 or 422 gets list then watch for the
   informer's lifetime.
 - A lost connection, a watch idle timeout or a cut watch line: it watches again from the last event's or bookmark's
   version after backoff, and keeps its data. The new watch counts as synced once the server accepted it and kept it
@@ -374,6 +357,20 @@ How the informer recovers. `InformerMachine`'s KDoc has the full rules; in short
 - The backoff (1 to 30 seconds, 20 % jitter) resets only when a watch delivers an event or bookmark or lasts a
   minute, so a server that accepts every list and refuses every watch is not asked in a loop. 403 and 404 retry
   after a minute, jittered.
+- A resource that can be listed but not watched (405 on the watch): the state `Polling`, and a list again every
+  `parkedRetry`, a minute unless set, for the informer's lifetime or until the resource was gone (404).
+- A watch that ends normally is opened again at once, unless it was open for less than a second or brought nothing: then
+  the initial backoff comes first, and the state stays synced.
+- Credentials: `LOGIN_REQUIRED` and `REJECTED` end the informer with the state `Unauthenticated`. `CREDENTIALS_UNAVAILABLE`,
+  the identity provider out of reach for example, is `Reconnecting` with backoff, unless its `problem` is one that a person
+  has to solve (`MALFORMED_TOKEN`, `SERVER_NOT_CONFIRMED`, `CA_CHANGED`, `CA_NOT_VERIFIED`, `NOT_HTTPS`): that ends it too.
+- A failed list starts again at the first page. That page is tried once, so the state shows a failure when it happens; a
+  later page is tried again by the client's `RetryPolicy`, `Retry-After` included, before the list starts over.
+- Closing the client completes the snapshot flow, without an exception and without a state of its own: at once with
+  `KtorKubeClient`, also between two tries; with another client or source at the informer's next call.
+- An answer past a limit (`Decode` with `overLimit`, `ResponseTooLarge`) in a list or a watch: the state `OverLimit`, the
+  data kept, and a relist after a minute, jittered. The same request would get the same answer. An app shows the error and,
+  for all namespaces, offers a view of one: the object that is too deep blocks only the lists it is in.
 - Events are applied in the order they arrive. Duplicates change nothing (same uid and resource version), and a
   replay in order ends in the right state. The store does not compare resource versions, so an older event of an
   object that arrives after a newer one would win; a server never sends that within one watch.
@@ -401,7 +398,7 @@ enum class ChannelProtocol {
         fun negotiated(selectedHeader: String?): ChannelProtocol
     }
 }
-class ChannelCodec(protocol: ChannelProtocol) // encodeClose fails on V4
+@InternalKubeKmpApi class ChannelCodec(protocol: ChannelProtocol) // plumbing, no promise; encodeClose fails on V4
 
 class ExecOptions(
     val command: List<String>,          // one `command` query parameter per word; never printed
@@ -472,9 +469,12 @@ TransportLimits.maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES
   that does not read its input may go on running.
 - `output` is one flow of stdout and stderr in the order they arrive, so a consumer never blocks one stream by not
   reading the other. The session reads the socket on its own and keeps unread output up to
-  `TransportLimits.maxStreamBacklogBytes`; more fails the session with `ResponseTooLarge(STREAM_BACKLOG)`. So
+  `TransportLimits.maxStreamBacklogBytes`, counting 64 bytes for each frame on top of its data; more fails the session
+  with `ResponseTooLarge(STREAM_BACKLOG)` and closes the connection at once, also while the block still runs. So
   `awaitExit` never waits for the consumer, and a command that writes a lot must be read while it runs.
-- Frames larger than `TransportLimits.maxWebSocketFrameBytes` fail the session (`ResponseTooLarge`). Input is sent
+- Frames larger than `TransportLimits.maxWebSocketFrameBytes` fail the session (`ResponseTooLarge`). The engine of plain
+  http clusters refuses one by its header, also one that comes with the answer to the upgrade; a CIO engine built elsewhere
+  has no limit for that first one. OkHttp has read the frame into memory by then. Input is sent
   in frames of 32 KiB at most.
 - Backpressure towards the network: `write` waits while the engine holds more than 1 MiB of this WebSocket unsent,
   so input that the server or the command does not read makes `write` wait instead of filling memory. OkHttp queues
@@ -485,8 +485,8 @@ TransportLimits.maxStreamBacklogBytes: Int = KubeLimits.MAX_STREAM_BACKLOG_BYTES
   1 MiB of input. Writers on several coroutines may interleave their frames.
 - The initial `terminalSize` is sent first, but the server applies it asynchronously: a command that asks at once
   may see 0x0 and get the size a moment later as a resize (about one v5 session of eight on k3s 1.37).
-- `execAndCollect` with input fails at once with `PROTOCOL_NOT_SUPPORTED` when the server speaks v4 only, which
-  cannot end the input.
+- `execAndCollect` with input offers v5 alone, since v4 cannot end the input. A server that speaks v4 only refuses the
+  upgrade: the call fails with `PROTOCOL_NOT_SUPPORTED` and the command never started.
 - The exit code comes from the status on the error channel: `Success` is 0, `NonZeroExitCode` carries the code in
   its `ExitCode` cause. A status without a code is a failure of the session (`KubeException.Api`, for example a
   command that cannot start). A connection that ends without a status, or a peer that stops answering the pings of
@@ -550,7 +550,8 @@ this client does not speak SPDY.
 
 The connection (`KubeWriter.portForward`) lives while its block runs, like exec. A reader takes the frames on its
 own and keeps unread data up to `PortForwardOptions.maxBufferedBytes` (4 MiB, never more than
-`TransportLimits.maxStreamBacklogBytes`); past it the connection fails with `ResponseTooLarge(STREAM_BACKLOG)`. That
+`TransportLimits.maxStreamBacklogBytes`), counting 64 bytes for each frame on top of its data; past it the connection
+fails with `ResponseTooLarge(STREAM_BACKLOG)` and is closed at once. That
 is the only backpressure from the pod there is: OkHttp reads a WebSocket as fast as the network delivers and Ktor's
 OkHttp engine cannot pause it. Towards the pod `write` waits while more than 1 MiB is unsent, as for exec.
 
@@ -594,7 +595,8 @@ accepted connection over its own `portForward`:
   `2 * maxConnections + 1` threads, from a view of `Dispatchers.IO` of the forward's own
   (`limitedParallelism`). Such views do not count against the 64 threads of `Dispatchers.IO`, so a forward neither
   waits for the app's other blocking work nor starves it. The WebSockets block no thread.
-- `LocalBindException` when the address or port cannot be bound (in use, or no `::1` on the device).
+- `LocalBindException` when the address or port cannot be bound (in use, or no `::1` on the device), and when the
+  listener fails while the forward runs (no file descriptors left), which ends the forward.
 
 Security: any process on the device can connect to a loopback port, on Android every other app too, and reach the
 pod with the user's credentials while the forward runs. The app has to keep forwards visible (for example a foreground
@@ -670,7 +672,7 @@ suspend fun clientFor(cluster: StoredCluster): KubeClient {
     val endpoint = ServerEndpoint.of(cluster.origin, cluster.basePath)           // or ServerEndpoint.parse(url)
     val trust = TlsTrust.Pinned(cluster.caPins, base = TlsTrust.CustomCa(cluster.caPem))
     val connection = ClusterConnection(endpoint, TlsConfig(trust, serverName = cluster.tlsServerName), source)
-    return KubeClients.create(connection, engines, KubeClientConfig(defaultFieldManager = "pock8s"))
+    return KubeClients.create(connection, engines, KubeClientConfig(defaultFieldManager = "my-app"))
 }
 ```
 
@@ -757,7 +759,8 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
 - Errors: 3xx is `Transport(RedirectRefused)` and nothing is followed; any other non-2xx is
   `KubeException.Api.fromResponse` with the code of the status line and `Retry-After`; an error body larger than
   the body limit is dropped, not fatal. Engine exceptions become `Transport` failures without the engine
-  exception as cause (`EngineErrors`): TLS and certificate failures are `Tls`, a pin mismatch is `CaChanged` with
+  exception as cause (`EngineErrors`): failed handshakes and refused certificates are `Tls` with a
+  `TlsProblem` where the engine can tell, a connection that broke later is `ConnectionLost`, encrypted or not, a pin mismatch is `CaChanged` with
   the presented pins, refused or unresolvable hosts are `Unreachable`, broken streams `ConnectionLost`, Android's
   cleartext refusal `InsecureTransportRefused`.
 - Bodies are read up to `maxBodyBytes`, counted after the engine's transparent gzip decompression: the client's
@@ -767,7 +770,8 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
   `WatchLineFramer`; a plain cold flow, so a busy collector stops reading. Cancelling the collector cancels the
   HTTP call and closes the stream.
 - Logs: retried only before their answer, as watches; no request timeout; without follow the read timeout bounds
-  silence between bytes, with follow only the connect timeout applies. Lines through `LogLineFramer`; cancellation
+  silence between bytes, with follow only the connect timeout applies, to the TCP connection: a TLS handshake that stalls
+  is not bounded then. Lines through `LogLineFramer`; cancellation
   closes the stream as for watches.
 - `close()` cancels calls in flight; the pooled engine stays open. A call after it fails with
   `KubeClientClosedException` with `maybeSent` false: nothing was sent. A call it cut short fails with the same type,
@@ -792,13 +796,15 @@ val client = KubeClients.create(ClusterConnection(endpoint, TlsConfig(), NoCrede
 | Resending | `retryOnConnectionFailure` off, for requests and WebSockets, and every request body one-shot (the gate's interceptor marks it so): OkHttp follows a `503` with `Retry-After: 0` and a `421` on a coalesced HTTP/2 connection by sending the request again whatever `retryOnConnectionFailure` says, unless the body is one-shot. Ktor's OkHttp engine turns `retryOnConnectionFailure` on over a preconfigured client, so the factory turns it off in the engine's `config` too. The GET of a WebSocket upgrade has no body, and no network interceptor or event listener runs for it, so OkHttp would send it again after a `503` with `Retry-After: 0`, without the check, and the exec would start from the second upgrade; the gate's interceptor gives each write and upgrade a cookie jar of its own (`SendsOnce`), which OkHttp asks right before it writes each request, its own follow-ups included: a second asking fails the request before any byte of it is written, an upgrade as the `503` it got (`SendGatesTest`, `KtorExecTest`, `KtorPortForwardTest`). It is a second layer for REST writes too | Not controlled and not verified: whether NSURLSession sends a write again on a reused connection that broke is open |
 
 Each OkHttp engine has its own connection pool and a dispatcher allowing 256 concurrent calls per host, because
-every watch holds a call. `EnginePool.evict(spec)` after the user confirmed a new CA drops the old engine and its
-TLS sessions. Its WebSocket client keeps no idle connection: the API server closes a connection after some refused
+every watch holds a call. `EnginePool.evict(spec)` after the user confirmed a new CA forgets the old engine; it
+stops, and its connections close, once every client built on it is closed. Close those clients: until then they work on
+with the old trust. An HTTP/2 connection is pinged every `Timeouts.http2Ping`, so a watch or a followed log on a connection
+that died without a word fails with `ConnectionLost` instead of waiting. OkHttp uses the proxy of the system, if one is set
+(`SystemProxyTest`); the engine for plain http does not. The engine's WebSocket client keeps no idle connection: the API server closes a connection after some refused
 upgrades (500 "container not found") without `Connection: close`, and the next upgrade on it would fail.
 
 The CIO engine of opted-in plain http clusters (`PlainHttpEngineFactory`) has no pipelining, so it opens a
-connection per request and never sends one again after it was written; only the connect is repeated
-(`connectAttempts`), before anything was sent. `NoResendTest` checks both engines.
+connection per request and never sends one again after it was written. `NoResendTest` checks both engines.
 
 ### Tests
 
@@ -894,12 +900,13 @@ loads the identity's `ServerAllowList` before every token (and saves an `updated
 | Auth result | `credentials()` / `onUnauthorized()` returns | What the client throws |
 | --- | --- | --- |
 | `SessionResult.Valid(token)` | `Credentials.Bearer(token)` | Nothing (request sent) |
-| `SessionResult.LoginRequired(reason)` | `Credentials.LoginRequired(<user text for reason>)` | `Unauthenticated(LOGIN_REQUIRED, detail)` |
-| `SessionResult.Unavailable(cause)` | `Credentials.Unavailable(<user text>, cause)` | `Unauthenticated(CREDENTIALS_UNAVAILABLE)` |
+| `SessionResult.LoginRequired(reason)` | `Credentials.LoginRequired(<user text for reason>, problem)`: `NO_SESSION`, `SESSION_EXPIRED` for `NO_REFRESH_TOKEN` and `REFRESH_REJECTED`, `ID_TOKEN_REJECTED`, `REAUTHENTICATION_REQUIRED` for `MISSING_ID_TOKEN` and `NEEDS_REAUTHENTICATION` | `Unauthenticated(LOGIN_REQUIRED, detail, problem)` |
+| `SessionResult.Unavailable(cause)` | `Credentials.Unavailable(<user text>, cause, PROVIDER_UNREACHABLE)` | `Unauthenticated(CREDENTIALS_UNAVAILABLE)` |
 | `SessionResult.RejectedByServer` (from `onUnauthorized`) | `rejected` unchanged, so there is no retry | `Unauthenticated(REJECTED)` with the 401 as cause |
 | `ServerBinding.Allowed(updated)` | Persist `updated`, then continue with the session result | |
-| `ServerBinding.ConsentRequired` | `Credentials.LoginRequired("consent required …")` | `Unauthenticated(LOGIN_REQUIRED)` |
-| `ServerBinding.Refused` | `Credentials.Unavailable(<reason text>)` | `Unauthenticated(CREDENTIALS_UNAVAILABLE)` |
+| `ServerBinding.ConsentRequired` | `Credentials.LoginRequired("consent required …", problem)`: `SERVER_NOT_CONFIRMED` or `CA_CHANGED` | `Unauthenticated(LOGIN_REQUIRED)` |
+| `ServerBinding.Refused` | `Credentials.Unavailable(<reason text>, problem)`: `NOT_HTTPS` or `CA_NOT_VERIFIED` | `Unauthenticated(CREDENTIALS_UNAVAILABLE)` |
+| An exception of a store | `Credentials.Unavailable(<text>, exception)`, `UNSPECIFIED`: a locked store and a broken one look alike here | `Unauthenticated(CREDENTIALS_UNAVAILABLE)` |
 
 Rules for the adapter:
 - `onUnauthorized(rejected)`:
@@ -918,100 +925,8 @@ Rules for the adapter:
   webhook's 401, so a webhook cannot make the session drop a valid token. The renewed token goes out with the next
   request; the write itself is not sent again.
 
-Known gap: `Credentials.LoginRequired.reason` and `KubeException.Unauthenticated.detail` are user text, not a
-typed reason.
-- The app owns the `OidcSessionManager` and can ask it directly, for example to decide on a silent
-  re-authorization for `MISSING_ID_TOKEN` or `NEEDS_REAUTHENTICATION`.
-- If a typed reason must cross the client boundary, add an optional `code: String?` to both types. Do not parse
-  the text.
-
-## Guidance for whoever writes the Ktor implementation
-
-This guidance was written before the implementation and is kept as its specification; "Building a client"
-describes what was built.
-
-1. **Where it lives.**
-   - `KtorKubeClient` goes in `kube-kmp-client`.
-   - Engine factories implement `EngineFactory<HttpClientEngine>`: OkHttp in transport `jvmMain`, Darwin in
-     transport `iosMain`.
-   - Add Ktor to transport and client at that point. The catalog pins 3.6.2; check that it resolves on the build
-     host first (only 3.6.0 and 3.6.1 were in the local cache during this phase).
-   - Add `kube-kmp-crypto` as a dependency of the engine source sets, not of transport `commonMain`.
-2. **Request flow per call.**
-   - Build the request with `KubeRequests.*(…, config.defaultFieldManager)`.
-   - The URL is `endpoint.url(spec.pathAndQuery)`. Never resolve a path against the endpoint.
-   - Wrap the HTTP call of a read in `CredentialExecutor.execute`, of a write or an upgrade in
-     `CredentialExecutor.executeOnce` (amended in 0.5.0: never sent again after an answer):
-     - a 401 returns `AttemptOutcome.Unauthorized(KubeException.Api.fromResponse(401, body))`;
-     - write `Authorization: Bearer ${token.reveal()}` only inside the attempt.
-   - Wrap that in a retry loop driven by `RetryPolicy.decide`:
-     - transient failures are retried for GET and HEAD only;
-     - a write is retried only after a failure `EngineErrors.neverSent` proves came before anything left (amended in
-       0.5.0: no retry of a write's 429);
-     - when `spec.streaming` is set, only a `ConnectionLost` before any answer is retried (amended with the
-       transport resend fix: OkHttp used to cover a stale pooled connection itself).
-   - The engines must not resend a request on their own: OkHttp's `retryOnConnectionFailure` off, and request bodies
-     one-shot so that OkHttp does not follow a `503` with `Retry-After: 0` (amended in 0.5.0).
-3. **Errors.**
-   - Any non-2xx answer → `KubeException.Api.fromResponse(status.value, bodyTextBoundedBy(maxBodyBytes), headers["Retry-After"])`.
-   - Any 3xx → `Transport(RedirectRefused)`. Set `followRedirects = false`.
-   - Map engine exceptions to `TransportFailure`:
-
-     | Engine exception | `TransportFailure` |
-     | --- | --- |
-     | TLS handshake failure | `Tls` |
-     | Connect timeout | `Timeout(CONNECT)` |
-     | Socket timeout | `Timeout(READ)` |
-     | `HttpRequestTimeoutException` | `Timeout(REQUEST)` |
-     | `UnknownHost` / `ConnectException` | `Unreachable` |
-     | EOF while reading | `ConnectionLost` |
-
-   - Always rethrow `CancellationException` first.
-   - Never pass an engine exception as cause if its message could contain a URL with a token, or a body.
-4. **Bodies.**
-   - Decode with `KubeResponses.*(body, config.transport.limits.json)`.
-   - Stop reading at `maxBodyBytes` and throw `Transport(ResponseTooLarge(BODY, n))`.
-   - With gzip on, count the decompressed size.
-5. **Watches.**
-   - No request timeout. Fail with `Timeout(READ)` when the headers do not arrive within `Timeouts.read`.
-   - Push bytes into `WatchLineFramer(limits.maxWatchLineBytes)`.
-   - For each line call `WatchEvents.eventOrThrow(WatchEvents.parseLine(line, limits.json))`. For `watchTable`, use
-     one `TableWatchDecoder` per connection instead.
-   - Emit with a plain `flow {}`, so backpressure suspends reading.
-   - If nothing arrives for `Timeouts.watchIdle`, throw `Timeout(WATCH_IDLE)`.
-   - At a normal end of stream, process `framer.finish()` and then complete.
-6. **listTable.** Use `KubeResponses.table`; it already handles a server that answers with a plain list
-   (`serverRendered = false`).
-7. **Discovery.** Use `DefaultDiscoveryCache` with a `DiscoveryFetcher` that:
-   - sends `Accept` plus `If-None-Match`;
-   - maps 304 to `NotModified`;
-   - uses the client's credentials and limits.
-8. **TLS per engine.** Follow the numbered requirements in the `EngineFactory` KDoc.
-   - `CustomCa`: a trust manager or keystore for that engine only, never a global one.
-   - `Pinned`:
-     - After normal chain verification, compute the pin of each non-leaf certificate in the verified chain with
-       `Spki.pinSha256(der, sha256)` from `kube-kmp-crypto`.
-     - Wrap each pin in `Sha256Fingerprint` and call `CaPinning.check`.
-     - Do this on every handshake, including WebSocket upgrades.
-     - Transport defines no crypto ports and no SPKI code of its own.
-   - `serverName`: the SNI and hostname-verification override. Never disable verification.
-   - IP hosts (`endpoint.isIpAddress`) are verified against IP SANs.
-   - `InsecureAcknowledged` is the only trust-all path. It is never built from an import.
-   - One `EnginePool` per process.
-   - Reject any `ClientIdentity` that does not implement the platform interface you define, for example
-     `JvmClientIdentity { fun keyManager(): X509KeyManager }` and a Darwin equivalent around a `SecIdentity`.
-9. **Logging.**
-   - INFO at most.
-   - Every header goes through `SensitiveHeaders.redact`.
-   - Never log bodies, and never log URLs with a query.
-10. **Streams (stream module).**
-    - Offer `ChannelProtocol.OFFERED`.
-    - Abort through `ChannelProtocol.negotiated(selectedHeader)`; it throws `Transport(Protocol)` for a subprotocol
-      that was not offered.
-    - Use the same engine, TLS and `CredentialExecutor` as REST.
-    - Check `limits.maxWebSocketFrameBytes` while frames are joined: OkHttp refuses Ktor's `maxFrameSize`.
-11. **Tests.** Add MockEngine contract tests in `kube-kmp-testing` that run the same scenarios against
-    `FakeKubeClient` and the Ktor client, so the fake stays faithful.
+`Credentials.LoginRequired.reason` and `KubeException.Unauthenticated.detail` are text for people: do not parse them,
+decide on `problem`. An app that needs more, for example to tell `REFRESH_REJECTED` from `NO_REFRESH_TOKEN`, asks its `OidcSessionManager` directly.
 
 ## The writer and its send check
 
@@ -1034,7 +949,7 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   classpath's. Kotlin/Native compilations (iOS) and the shared metadata compilations of a multiplatform module
   (`commonMain`, `iosMain`) see the writes artifact transitively, through the client's `commonMain` `implementation`
   dependency, and there only the opt-in stands between a module and a write. A consumer that wants the classpath
-  fence keeps its read-only modules JVM/Android-only, as pock8s does. The marker `KubeWriteApi` makes every use an explicit opt-in:
+  fence keeps its read-only modules JVM/Android-only. The marker `KubeWriteApi` makes every use an explicit opt-in:
   `writer`, the provider's `writer`, `KubeWriter` and the writer's extensions (`serverSideApply`, `execAndCollect`,
   `forwardLocalPort`) carry it. The client itself opts in only on the two declarations of `KtorKubeClient` that
   build its writer, so a new file of the client that writes does not compile without an opt-in of its own, and
@@ -1131,7 +1046,7 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   attempt, before anything is recorded or changed; a throttled write (`throttleNext`) fails with its 429 once, and
   `unreachableNext` scripts failed connects, tried again with the failures in `OutgoingWrite.earlierFailures`, as the
   client does (`KubeWriterContract`).
-- Consumers find the writer by name: pock8s's bytecode tests look for `writer`. A future public entry that returns a
+- A consumer's bytecode test finds the writer by its name, `writer`. A future public entry that returns a
   writer must be classified GATED in `api/public-api.txt` and be named `writer`, so those tests keep seeing every way
   to one.
 
@@ -1167,7 +1082,7 @@ two types above, not their supertype, when cancellation must pass).
 ```kotlin
 sealed interface Patch { Json(body); Merge(body); StrategicMerge(body); Apply(body, fieldManager, force = false) } // toString hides body
 fun Patch.Apply.Companion.of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Patch.Apply
-class ApplyOptions(fieldManager: String, force: Boolean = false, dryRun: Boolean = false, fieldValidation: FieldValidation? = null)
+class ApplyOptions(fieldManager: String, dryRun: Boolean = false, force: Boolean = false, fieldValidation: FieldValidation? = null)
 @KubeWriteApi suspend fun KubeWriter.serverSideApply(target: ObjectRef, configuration: KubeObject, options: ApplyOptions): KubeObject
 sealed interface DeleteResult { Deleted(status); Object(obj) { val stillExists: Boolean } }
 sealed interface DeleteCollectionResult { Objects(items, resourceVersion); Unlisted(status) }
@@ -1193,9 +1108,8 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
   the apply into a compare-and-swap. An object read from the cluster can be edited and applied as a whole: a field
   that keeps its value never conflicts, it becomes shared with its owner. "Saving an edit" below says what that
   costs.
-- **A truncated object is never written.** `create`, `update`, `serverSideApply` and `Patch.Apply.of` throw
-  `IllegalArgumentException` for a `KubeObject` with `truncated = true`: the JSON limits cut parts of it when it
-  was read, and writing it back would delete them. Read it again with limits that fit.
+- **An object is whole or not there.** One that exceeds the JSON limits fails when it is read, with
+  `KubeException.Decode`, so an object with parts missing is never written back.
 - **Permissions.** An apply needs the `patch` verb, and `create` as well when the object does not exist yet. An
   app that hides actions by RBAC checks both.
 - **Field manager names.** The library refuses, before the request, a name that is blank, longer than 128 bytes of
@@ -1212,6 +1126,10 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
   that would be created has a uid and no resource version, and for an existing object it keeps the live version.
 - **Delete** answers in one of two shapes, and neither says by itself whether the object is gone:
   - `DeleteResult.Deleted` with the server's `Status` (its details carry the uid): the object is gone.
+    An answer past the JSON limits is neither shape: it fails with `Decode` and `overLimit`, although the server accepted
+    the delete, because it may be the object, still there.
+    An answer of 2xx that is no JSON object is a `Deleted` whose `status.details` is null. It confirms nothing: it may be
+    the login page of a proxy, and the API server may never have seen the request. Read the object.
   - `DeleteResult.Object` with the object as the server sent it. It may be gone already, or still there.
     `stillExists` reads the answer, and says "gone" only when the answer leaves no doubt: there is no deletion
     timestamp, or there is one with a grace period of 0 and no finalizers, neither in the metadata nor in the
@@ -1231,16 +1149,17 @@ object StatusCauseReasons { FIELD_MANAGER_CONFLICT; FIELD_VALUE_INVALID; FIELD_V
       contents are gone, which took 4 to 6 seconds for an almost empty one. Meanwhile a create in it fails with a
       403 whose cause is `NamespaceTerminating`; what is in it can still be changed and deleted.
     - A dry run answers in the same shapes.
-- **Always pass a propagation policy**, as kubectl does (`Background`). Without one each resource applies its own
-  default, and that default is not always background: a `batch/v1` Job deleted without a policy leaves its pods
+- **Dependents are deleted in the background** unless `DeleteOptions.propagationPolicy` says otherwise, as kubectl does
+  it. With `propagationPolicy = null` each resource applies its own default, and that default is not always background: a `batch/v1` Job deleted without a policy leaves its pods
   behind, orphaned (observed on Kubernetes 1.37; the server says so in a `Warning` header, see "Warnings" below).
 - **Delete collection** deletes every object the selectors of its `ListOptions` match. `limit` and `continue` are
   never sent: a server that got a page size would delete one page and stop. It answers
   `DeleteCollectionResult.Objects` with what it deleted, or would delete, which is an empty list when nothing
   matched; a 1.37 server always answers so for its built-in resources. `Unlisted` is an answer without a list, as an
-  aggregated API may give, or one the client cannot read: the request succeeded, and what was deleted, or would be,
-  is not known. A `ResponseTooLarge` on this
-  call arrives after the delete has happened.
+  aggregated API may give, or one the client cannot read: what was deleted, or would be, is not known. With a
+  null `status` it may be the login page of a proxy, and then nothing was deleted. A `ResponseTooLarge` on this call
+  most likely arrives after the delete has happened. The server deletes one object after the other and answers with the first
+  error, such as a webhook's 403: a failed call, also one with a 4xx, may have deleted a part of the matches. List again.
 
 ### Errors
 
@@ -1359,9 +1278,7 @@ entries[0].fields?.members()?.map { FieldSet.format(it) } // .spec.template.spec
   longer than `MAX_ELEMENT_CHARS` (8 Ki characters), or past the object's `MAX_NODES` (100,000) is `fields = null`
   with `fieldsUnreadable`; such an entry is never an owner, so check the flag before telling the user nobody else owns
   a field. A set is read whole or not at all.
-- An object the JSON limits cut (`KubeObject.truncated`) reads no set at all: every entry is unreadable, a
-  `managedFields` that is no array is one unreadable entry, and a cut object without `managedFields` answers one
-  unreadable entry too, because the cut may have taken the entries or the items their keys name.
+- A `managedFields` that is no array is one unreadable entry, and so is an item of it that is no object.
 
 A manager name is untrusted text, like every string from the cluster. A write without `fieldManager` is recorded
 under the `User-Agent` up to its first `/` (observed on Kubernetes 1.37), `kube-kmp` by default;
@@ -1397,7 +1314,7 @@ drops. In turn nothing warns the user that a field belongs to a controller that 
 Sending only the fields the user changed as the apply configuration avoids rule 3, and keeps rule 1: such an apply
 cannot remove a field either.
 
-**One way to split it**, the one pock8s's editor uses, offered as an example and not built into
+**One way to split it**, offered as an example and not built into
 the library:
 
 - Edit an existing object with `update`, sending the edited object with the `metadata.resourceVersion` and the
@@ -1435,7 +1352,7 @@ a real cluster, as far as this goes:
 | Rollout undo | `list` the ReplicaSets of the Deployment, take `spec.template` of the one with the wanted `deployment.kubernetes.io/revision`, remove its `pod-template-hash` label, and `patch(ref, Patch.Json("""[{"op":"replace","path":"/spec/template","value":...}]"""))`. StatefulSets and DaemonSets keep their history in ControllerRevisions, whose `data` is the patch to send |
 | Pause, resume | `patch(ref, Patch.Merge("""{"spec":{"paused":true}}"""))`, and `null` to resume |
 | Cordon, uncordon | `patch(node, Patch.StrategicMerge("""{"spec":{"unschedulable":true}}"""))`, and `null` to uncordon |
-| Delete | `delete(ref, DeleteOptions(propagationPolicy = PropagationPolicy.BACKGROUND, gracePeriodSeconds, preconditions))`. Always pass a policy: without one a Job leaves its pods behind. `Preconditions(uid)` keeps a recreated object safe. With `dryRun` for the preview; `deleteCollection` for a selection. The answer does not say that the object is gone: see "Delete" above |
+| Delete | `delete(ref, DeleteOptions(propagationPolicy = PropagationPolicy.BACKGROUND, gracePeriodSeconds, preconditions))`. `BACKGROUND` is the default; with null a Job leaves its pods behind. `Preconditions(uid)` keeps a recreated object safe. With `dryRun` for the preview; `deleteCollection` for a selection. The answer does not say that the object is gone: see "Delete" above |
 | Trigger a CronJob | `get` the CronJob, then `create` a Job in its namespace from `spec.jobTemplate` (its labels, annotations and `spec`), with the annotation `cronjob.kubernetes.io/instantiate: manual` and an owner reference to the CronJob |
 | Apply an edit | `serverSideApply` with `dryRun`, compare, then without; on a conflict show `fieldManagerConflicts` and offer `force`. Or `update` with the resource version. The two differ in what they do to the fields of others: see "Saving an edit" |
 
@@ -1486,12 +1403,12 @@ val answer = client.serviceProxyGet(
   API server's refusal: the workload can send that too. The next ordinary call renews them.
 - With a scheme and no port the target is `scheme:name:` (the API server reads `scheme:name` as Service `scheme`, port
   `name`).
-- `serviceProxyFailure` reads the API server's failures: `SERVICE_NOT_FOUND` (404; only when a port number is given,
-  since only then does the API server read the Service), `PORT_NOT_FOUND` (503, a port number the Service lacks),
-  `NO_ENDPOINTS` (503: no ready endpoint, a port name no endpoint has, no port given for a Service whose ports have
-  names, or a missing Service without port number), `UNREACHABLE` (the endpoint refused or did not answer). Measured
-  on k3s 1.37. The workload can send the same text: show it as the likely cause, and read the Service to tell a missing
-  one from one without endpoints.
+- `serviceProxyFailure` reads the API server's failures: `SERVICE_NOT_FOUND` (404; on Kubernetes 1.37 only when a port
+  number is given, since only then does it read the Service, on 1.34 to 1.36 always), `PORT_NOT_FOUND` (503, a port
+  number the Service lacks), `NO_ENDPOINTS` (503: no ready endpoint, a port name no endpoint has, no port given for a
+  Service whose ports have names, or, on 1.37, a missing Service without port number), `UNREACHABLE` (the endpoint
+  refused or did not answer). Measured on k3s 1.34 to 1.37. The workload can send the same text: show it as the likely
+  cause, and read the Service to tell a missing one from one without endpoints.
 - Name the port. Without one the API server asks for the Service's unnamed port, which only a Service with one
   unnamed port has.
 - `RawGet` and `get` keep refusing `proxy`; on the OkHttp engines only a request of this call carries the mark that
@@ -1550,8 +1467,8 @@ What the fake models:
   - a server-side apply creates a missing object, updates and removes the fields its manager applied before, shares
     fields it leaves at their value, and fails with the server's 409 and `FieldManagerConflict` causes when it
     changes a field of another manager, unless it forces;
-  - create, update and the other patches take the fields they change, under `WriteOptions.fieldManager` or
-    `FakeKubeClient.DEFAULT_FIELD_MANAGER`;
+  - create, update and the other patches take the fields they change, under `WriteOptions.fieldManager`, else the
+    `defaultFieldManager` the fake was made with, else `FakeKubeClient.DEFAULT_FIELD_MANAGER`;
   - an object seeded with `put` keeps the owners its `managedFields` name, so a manifest copied from a cluster
     conflicts with its real managers;
   - there is no schema: ownership is per leaf field and a list is one leaf, where the server tracks the items of
@@ -1596,7 +1513,7 @@ What the fake models:
   - `setRaw(path, response)` answers `getRaw`.
 - Watches are cold flows the test drives:
   - `awaitWatch()` / `awaitTableWatch()` return the next one opened; a `WatchOpenListener` in the watch's context
-    is called when it opens, unless `failNext` failed it; the informer heeds it after `InformerMachine.WATCH_SETTLE`;
+    is called when it opens, unless `failNext` failed it; the informer heeds it after `InformerOptions.WATCH_SETTLE`;
   - `send`, `sendError(status)`, `fail(error)` and `close()` control it;
   - `options` shows the resource version it was opened with.
 - Logs:
@@ -1633,30 +1550,8 @@ What the fake models:
     `FakePortForwardErrors` builds the server's errors with its own wording, so `portForwardFailureReason` works on
     them;
   - `forwardLocalPort` runs against the fake as against a server, with real loopback sockets on the JVM.
-- After `close()` every call throws `KubeClientClosedException` with `maybeSent` false, as the client does.
+- After `close()` every call throws `KubeClientClosedException` with `maybeSent` false, as the client does; open watches and
+  log streams fail with `maybeSent` true.
 
 Use `runTest`, `runCurrent()` and `testScheduler.advanceTimeBy(...)` to drive informer backoff on virtual time.
 Inject a seeded `Random`, and use `Backoff(jitter = 0.0)` when the test needs exact delays.
-
-## Spec drift (pock8s spec, library section; not edited)
-
-- Module names are `kube-kmp-*`, not `kube-*`.
-- `kube-kmp-stream` depends on `kube-kmp-transport`.
-- The informer and its store live in `kube-kmp-client` (`KeyedStore`, `InformerMachine`, `Informer`), not in core.
-- Transport is the `EngineFactory` / `EnginePool` / `ClusterConnection` / `CredentialSource` contract, not a
-  `Transport` port with `DirectTransport`.
-- Credentials go through `CredentialSource` with exactly one `onUnauthorized` call and one retry per request.
-- There is one URL parser (`WebUrl`) and one origin type (`ServerOrigin`) in core. `ServerEndpoint` is built
-  from them.
-- Live lists are Table watches with `includeObject=Object`, slimmed on receipt. When the server sends a plain
-  list, a Name/Age table is synthesized.
-- An in-stream `ERROR` fails the watch flow; the informer relists on 410.
-- Pins are SHA-256 hashes of CA SPKIs. Several are allowed, for rotation. They are computed by
-  `kube-kmp-crypto`'s `Spki`, never in transport.
-- The JSON depth limit is 256, the same as the YAML adapter. The other limits are in `KubeLimits`.
-- The discovery cache uses ETag plus refresh-on-miss, and records failed and stale groups.
-- Logs are part of `kube-kmp-client` (`KubeClient.logs`), not of the stream module: they are plain HTTP streaming.
-- Still missing, and should be noted in the spec:
-  - access reviews (`SelfSubjectAccessReview` / `SelfSubjectRulesReview`);
-  - OpenAPI by hash (only the `getRaw` escape hatch so far).
-- New, and worth adding to the spec: `kube-kmp-testing`'s `FakeKubeClient`, and `@InternalKubeKmpApi`.

@@ -6,6 +6,7 @@ import io.github.johnnycube.kubekmp.crypto.CertificateFormatException
 import io.github.johnnycube.kubekmp.crypto.PlatformCrypto
 import io.github.johnnycube.kubekmp.crypto.Spki
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.net.InetAddress
 import java.net.Socket
 import java.security.GeneralSecurityException
@@ -83,7 +84,7 @@ internal class JvmTlsSetup private constructor(
 
         /**
          * The platform trust manager over [keyStore], or over the system roots when null. On Android the system
-         * variant honours the app's network security config, which trusts system CAs only (requirement 3).
+         * variant honours the app's network security config, which decides about CAs the user installed (requirement 3).
          */
         private fun platformTrustManager(keyStore: KeyStore?): X509TrustManager {
             val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
@@ -197,13 +198,15 @@ internal object CaChain {
 
     /**
      * The CA certificates on the path from the leaf `presented[0]` to a trust anchor, closest to the leaf first.
-     * A self-signed leaf is its own CA and is returned alone.
+     * A self-signed leaf is its own CA and is returned alone. So is a leaf that is itself a trust anchor, with the CAs
+     * above it where they are known: verification needs none of them, and often none is there to pin.
      */
     fun verifiedCas(presented: List<X509Certificate>, anchorsBySubject: Map<X500Principal, List<X509Certificate>>): List<X509Certificate> {
         val leaf = presented.firstOrNull() ?: return emptyList()
         if (isSelfSigned(leaf)) return listOf(leaf)
         val intermediates = presented.drop(1).groupBy { it.subjectX500Principal }
         val result = ArrayList<X509Certificate>()
+        if (anchorsBySubject[leaf.subjectX500Principal].orEmpty().any { it.encoded.contentEquals(leaf.encoded) }) result += leaf
         var current = leaf
         repeat(MAX_DEPTH) {
             val issuerName = current.issuerX500Principal
@@ -257,6 +260,9 @@ internal object RefuseAllTrustManager : X509TrustManager {
  * Sends [serverName] as SNI instead of the URL host. Creating the TLS socket with [serverName] as its peer
  * host makes both JSSE and Conscrypt use it for SNI; the SNI parameter is set explicitly as well. Hostname
  * verification against [serverName] is the job of the hostname verifier of [JvmTlsSetup].
+ *
+ * A name the platform refuses fails as an [IOException]: OkHttp reports only those to its caller, and rethrows anything else
+ * on its own thread, which ends an Android app. `TlsConfig` refuses such names already.
  */
 internal class ServerNameSocketFactory(
     private val delegate: SSLSocketFactory,
@@ -284,7 +290,12 @@ internal class ServerNameSocketFactory(
     private fun withServerName(socket: Socket): Socket {
         if (socket is SSLSocket) {
             val parameters = socket.sslParameters
-            parameters.serverNames = listOf(SNIHostName(serverName))
+            parameters.serverNames = try {
+                listOf(SNIHostName(serverName))
+            } catch (e: IllegalArgumentException) {
+                socket.close()
+                throw IOException("The platform refuses the server name for SNI", e)
+            }
             socket.sslParameters = parameters
         }
         return socket

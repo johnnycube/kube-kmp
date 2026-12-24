@@ -30,6 +30,10 @@ public final class {P}client/Disk {{
 	public final fun getSize ()J
 }}
 
+public abstract interface class {P}client/Check {{
+	public abstract fun allows (I)Z
+}}
+
 public abstract class {P}core/KubeException : java/lang/Exception {{
 }}
 
@@ -125,6 +129,13 @@ class CommonCodeTest(unittest.TestCase):
     def test_const_and_fun_interface(self):
         self.refused("no longer const", ("const val PORT", "val PORT"))
         self.refused("Check: now interface", ("abstract fun interface", "abstract interface"))
+
+    def test_a_type_that_turns_sealed_is_refused_and_one_that_opens_passes(self):
+        # The JVM dump prints a sealed interface like an open one, and the JVM refuses who implements it.
+        self.refused("KubeClient: now sealed", (f"abstract interface {K}client/KubeClient", f"sealed interface {K}client/KubeClient"))
+        opened = api.parse_klib(KLIB, "k")
+        closed = api.parse_klib(KLIB.replace(f"abstract interface {K}client/KubeClient", f"sealed interface {K}client/KubeClient"), "k")
+        self.assertEqual([], api.compare_common({"c": closed}, {"c": opened}))
 
     def test_a_member_may_move_up_and_a_constructor_may_not(self):
         names = KLIB[KLIB.index("    final val names"):KLIB.index("    final fun each")]
@@ -300,6 +311,8 @@ package io.github.johnnycube.kubekmp.client
 public interface KubeClient : AutoCloseable
 @SubclassOptInRequired(KubeHandleImplementation::class)
 public interface LocalPortForward
+@SubclassOptInRequired(KubeHandleImplementation::class)
+public interface DiscoveryCache
 @RequiresOptIn(
     message = "x",
 )
@@ -522,10 +535,34 @@ class RepositoryTest(unittest.TestCase):
         self.assertIn("suspend fun version", KLIB)
         self.passes("check", "--release")
         # A patch may change what is experimental.
-        start, end = CLIENT.index(f"public final class {P}client/Disk"), CLIENT.index(f"public abstract class {P}core/KubeException")
+        start, end = CLIENT.index(f"public final class {P}client/Disk"), CLIENT.index(f"public abstract interface class {P}client/Check")
         self.dump("kube-kmp-client", CLIENT[:start] + CLIENT[end:])
         self.version("1.0.1")
         self.passes("check")
+
+    def test_what_only_ios_has_goes_into_experimental_and_never_into_a_baseline(self):
+        darwin = f"final class {K}client/Darwin {{ // {K}client/Darwin|null[0]\n    constructor <init>() // {K}client/Darwin.<init>|<init>(){{}}[0]\n}}\n"
+        self.klib("kube-kmp-client", KLIB + darwin)
+        self.fails(f"kube-kmp-client: {P}client/Darwin is in no JVM dump", "take", "0.5.0")
+        self.experimental(f"{P}client/Darwin\n")
+        self.passes("take", "0.5.0")
+        self.assertNotIn("Darwin", (self.baselines / "0.5.0/kube-kmp-client.klib.api").read_text())
+        self.passes("check")
+        # A later one, and one that goes, are no matter of the promise.
+        self.klib("kube-kmp-client", KLIB)
+        self.experimental("")
+        self.passes("check")
+        self.klib("kube-kmp-client", KLIB + darwin)
+        self.fails(f"kube-kmp-client: {P}client/Darwin is in no JVM dump", "check")
+
+    def test_a_kind_nested_in_an_internal_class_is_no_promise_by_accident(self):
+        kind = f"\npublic final class {P}client/Frame$Kind {{\n\tpublic fun <init> ()V\n}}\n"
+        self.dump("kube-kmp-client", CLIENT + kind)
+        self.fails(f"kube-kmp-client: {P}client/Frame$Kind is there without the class around it", "take", "0.5.0")
+        self.dump("kube-kmp-client", CLIENT)
+        self.passes("take", "0.5.0")
+        self.dump("kube-kmp-client", CLIENT + kind)
+        self.fails(f"kube-kmp-client: {P}client/Frame$Kind is there without the class around it", "check")
 
     def test_experimental_later_frees_nothing(self):
         self.release("1.0.0")

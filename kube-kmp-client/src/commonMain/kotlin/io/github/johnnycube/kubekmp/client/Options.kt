@@ -111,7 +111,7 @@ public class WatchOptions(
     }
 }
 
-/** Options of Table requests. */
+/** Options of Table requests; the same default for a list and for a watch. */
 public class TableOptions(
     /** How much of each object the rows carry. */
     public val includeObject: IncludeObject = IncludeObject.METADATA,
@@ -143,7 +143,10 @@ public class GetOptions(
     override fun toString(): String = "GetOptions(resourceVersion=$resourceVersion)"
 }
 
-/** Options of [serverSideApply]. */
+/**
+ * Options of [serverSideApply]. The dry run comes before `force`, as in every other options class of a write; pass both
+ * by name.
+ */
 public class ApplyOptions(
     /**
      * Name of this client in `managedFields`. Use one name per actor, for example the app's name. Not empty, at most
@@ -151,10 +154,10 @@ public class ApplyOptions(
      * [IllegalArgumentException] before any request.
      */
     public val fieldManager: String,
-    /** Take over fields that other managers own instead of failing with a conflict. */
-    public val force: Boolean = false,
     /** Validate, admit and report conflicts, but do not persist (`dryRun=All`). */
     public val dryRun: Boolean = false,
+    /** Take over fields that other managers own instead of failing with a conflict. */
+    public val force: Boolean = false,
     /** Server-side field validation, see [WriteOptions.fieldValidation]. */
     public val fieldValidation: FieldValidation? = null,
 ) {
@@ -164,18 +167,18 @@ public class ApplyOptions(
 
     override fun equals(other: Any?): Boolean = other is ApplyOptions &&
         other.fieldManager == fieldManager &&
-        other.force == force &&
         other.dryRun == dryRun &&
+        other.force == force &&
         other.fieldValidation == fieldValidation
 
     override fun hashCode(): Int {
         var result = fieldManager.hashCode()
-        result = 31 * result + force.hashCode()
         result = 31 * result + dryRun.hashCode()
+        result = 31 * result + force.hashCode()
         result = 31 * result + fieldValidation.hashCode()
         return result
     }
 
-    override fun toString(): String = "ApplyOptions(fieldManager=$fieldManager, force=$force, dryRun=$dryRun, " +
+    override fun toString(): String = "ApplyOptions(fieldManager=$fieldManager, dryRun=$dryRun, force=$force, " +
         "fieldValidation=$fieldValidation)"
 }

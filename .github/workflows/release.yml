@@ -1,10 +1,10 @@
 name: Release
 
-# Uploads the JVM artifacts of a release tag to Maven Central, as a deployment that waits in the Central Portal, and then
-# drafts the GitHub release with the notes of the tag. Nothing is published until the maintainer presses Publish in the
-# portal, which cannot be undone, and publishes the draft; see "The upload to Maven Central" in CONTRIBUTING.md. Again by
-# hand, for a tag that is already pushed: Run workflow, "Use workflow from" the tag, and the same tag as input; the
-# environment `release` takes no other ref.
+# Runs the live tests of compatibility.yml for a release tag, then uploads its JVM artifacts to Maven Central, as a deployment
+# that waits in the Central Portal, and then drafts the GitHub release with the notes of the tag. Nothing is published until
+# the maintainer presses Publish in the portal, which cannot be undone, and publishes the draft; see "The upload to Maven
+# Central" in CONTRIBUTING.md. Again by hand, for a tag that is already pushed: Run workflow, "Use workflow from" the tag, and
+# the same tag as input; the environment `release` takes no other ref.
 on:
   push:
     tags: ["v*"]
@@ -30,12 +30,21 @@ defaults:
   run:
     shell: bash
 
-# Actions are pinned by commit, with the same pins as ci.yml. Nothing is read from or written to a cache: a release builds
-# from the tag and from what gradle/verification-metadata.xml and mise.lock allow, and nothing else.
+# Actions are pinned by commit, with the same pins as ci.yml. The upload job reads and writes no cache: what is uploaded is
+# built from the tag and from what gradle/verification-metadata.xml and mise.lock allow, and nothing else. The compatibility job
+# before it reads the caches that ci.yml writes on main, as every run of compatibility.yml does; it writes none, and nothing it
+# builds is uploaded. The upload job builds and runs the JVM tests again without them.
 
 jobs:
+  # The four Kubernetes minors of the README's rule 8, on the commit of the tag. The upload waits for it: a flaky minor is run
+  # again with "Re-run failed jobs". It gets no secret.
+  compatibility:
+    name: Compatibility
+    uses: ./.github/workflows/compatibility.yml # zizmor: ignore[self-repository] actionlint 1.7.12 knows no $/
+
   maven-central:
     name: Upload to Maven Central
+    needs: compatibility
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: release
@@ -84,8 +93,8 @@ jobs:
           done
           python3 -B compatibility/api_baseline.py check --release
 
-      # The JDK of mise.toml, checked against its sum in mise.lock.
-      - name: Set up the JDK
+      # The JDKs of mise.toml, checked against their sums in mise.lock.
+      - name: Set up the JDKs
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.0
@@ -114,11 +123,25 @@ jobs:
           export ORG_GRADLE_PROJECT_signingInMemoryKey
           ./gradlew -Pkubekmp.publication checkPublication rehearsalConsumer --stacktrace
           ./gradlew -Pkubekmp.publication -Pkubekmp.next publishAllPublicationsToRehearsalRepository --stacktrace
-          ./gradlew -p build/publication/consumer check --stacktrace
+          # The consumer runs on Java 17, the second JDK of mise.toml.
+          java17="$(mise where java@temurin-17)"
+          ./gradlew -p build/publication/consumer "-Porg.gradle.java.installations.paths=$java17" check --stacktrace
           # checkPublication sees that every signature is there; this, that each is good. The key is the only one here.
           find build/publication/repository -name '*.asc' -print0 | while IFS= read -r -d '' signature; do
             gpg --batch --verify "$signature" "${signature%.asc}" 2>/dev/null || { echo "::error::$signature is no good signature"; exit 1; }
           done
+
+      # The key in the secret is the one SECURITY.md tells everybody to check the files with: what is published stays signed as
+      # it is. gpg only reads the key here and keeps nothing. The first fingerprint is that of the primary key.
+      - name: Check the release key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          keys="$(gpg --batch --quiet --with-colons --show-keys <<< "$SIGNING_KEY")"
+          [ "$(grep -c '^sec:' <<< "$keys")" = 1 ] || { echo "::error::SIGNING_KEY is not one secret key"; exit 1; }
+          python3 -B compatibility/release_docs.py --signing-key "$(awk -F: '$1 == "fpr" { print $10; exit }' <<< "$keys")"
 
       # A deployment in the Central Portal, validated and waiting for Publish (automaticRelease = false,
       # publication/publication.gradle.kts). A build of its own, after every check: the plugin uploads when a build ends and

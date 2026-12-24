@@ -10,12 +10,16 @@ runs it again on the tag before the upload.
                                       and it has the notes docs/releases/v<version>.md or no longer has unreleased.md. A
                                       commit between releases, whose version may already be the next minor (CONTRIBUTING.md,
                                       "The public API"), still has unreleased.md and no notes of its version, and passes
+  release_docs.py --signing-key FPR   checks only that FPR, the fingerprint of the key that release.yml is about to sign with,
+                                      is the one SECURITY.md tells everybody to check the files with
 
 What it checks, on the text with its line breaks and runs of blanks made one blank, so that a rewrap hides nothing:
 
   - docs/releases/v<version>.md is there and is no draft: it does not say "before the tag", "to be filled in" or DRAFT;
   - docs/releases/unreleased.md is gone, taken into the notes;
   - the README's "Status" names the version and its tag;
+  - docs/COMPATIBILITY.md has a row of the version in its matrix;
+  - the README names no other signing key than SECURITY.md;
   - from 1.0.0 on, every coordinate io.github.johnnycube:kube-kmp-...:<version> in the README has the version, and the
     README, SECURITY.md and docs/ROADMAP.md no longer say what is true only before the release (STALE).
 
@@ -32,6 +36,7 @@ VERSION = re.compile(r'^    version = "(.*)"$', re.M)
 NOTES_DRAFT = (re.compile(r"before the tag", re.I), re.compile(r"to be filled in", re.I), re.compile(r"\bDRAFT\b"))
 COORDINATE = re.compile(r"io\.github\.johnnycube:kube-kmp-[\w-]+:([\w.+-]+)")
 STATUS_FILES = ("README.md", "SECURITY.md", "docs/ROADMAP.md")
+FINGERPRINT = re.compile(r"\b[0-9A-F]{40}\b")
 
 
 def stale(version: str) -> list:
@@ -46,6 +51,8 @@ def stale(version: str) -> list:
             r"not tagged yet",
             rf"The next release is {escaped}\b",
             r"notes are drafted",
+            r"have not been made yet",
+            r"## Before the tag",
             rf"v{escaped}\.md`?\)?,? a draft",
         )
     ]
@@ -67,6 +74,18 @@ def tagged(root: Path, version: str) -> bool:
     return subprocess.run(tag, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
+def signing_keys(root: Path, name: str) -> list:
+    file = root / name
+    return sorted(set(FINGERPRINT.findall(file.read_text()))) if file.is_file() else []
+
+
+def key_problems(root: Path, fingerprint: str) -> list:
+    documented = signing_keys(root, "SECURITY.md")
+    if fingerprint and documented == [fingerprint]:
+        return []
+    return [f"the signing key is {fingerprint or 'none'}, and SECURITY.md names {', '.join(documented) or 'none'}"]
+
+
 def problems(root: Path, version: str) -> list:
     found = []
     notes = root / f"docs/releases/v{version}.md"
@@ -83,6 +102,14 @@ def problems(root: Path, version: str) -> list:
     readme = flat((root / "README.md").read_text())
     if f"Version {version} (tag `v{version}`)" not in readme:
         found.append(f"README.md, \"Status\", does not say \"Version {version} (tag `v{version}`)\"")
+    compatibility = root / "docs/COMPATIBILITY.md"
+    if not compatibility.is_file() or not re.search(rf"^\| {re.escape(version)} \|", compatibility.read_text(), re.M):
+        found.append(f"docs/COMPATIBILITY.md has no row of {version} in its matrix")
+    documented = signing_keys(root, "SECURITY.md")
+    found += [
+        f"README.md names the signing key {key}, SECURITY.md {', '.join(documented) or 'none'}"
+        for key in signing_keys(root, "README.md") if key not in documented
+    ]
     if int(version.split(".")[0]) >= 1:
         found += [
             f"README.md has the coordinate {match[0]}, not of {version}"
@@ -101,7 +128,13 @@ def problems(root: Path, version: str) -> list:
 def main(arguments: list, root: Path) -> int:
     parser = argparse.ArgumentParser(description="Checks that the docs of the build's version are ready for its tag.")
     parser.add_argument("--if-release-commit", action="store_true", help="check only a commit that prepares a release")
+    parser.add_argument("--signing-key", metavar="FPR", help="check only that this is the key SECURITY.md names")
     options = parser.parse_args(arguments)
+    if options.signing_key is not None:
+        found = key_problems(root, options.signing_key)
+        for problem in found:
+            print(f"release_docs.py: {problem}", file=sys.stderr)
+        return 1 if found else 0
     version = version_of(root)
     if options.if_release_commit:
         if tagged(root, version):

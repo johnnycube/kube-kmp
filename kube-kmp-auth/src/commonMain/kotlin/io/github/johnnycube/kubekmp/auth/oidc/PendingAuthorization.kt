@@ -12,8 +12,9 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  *
  * Exists because the checks that make the code flow safe are easy to get subtly wrong when every consumer writes
  * them: `state` compared in constant time, the RFC 9207 `iss` parameter, an `error` response, a missing code,
- * replay of the same callback, and a callback arriving long after the request. Keep the instance in memory or in
- * the vault, never in a saved-state bundle: it holds the PKCE verifier and the nonce.
+ * replay of the same callback, and a callback arriving long after the request. Keep the instance in
+ * memory only, never in a saved-state bundle: it holds the PKCE verifier and the nonce, and there is no way to store and
+ * restore one. A login does not survive the end of the process: start it again.
  */
 @OptIn(ExperimentalAtomicApi::class)
 public class PendingAuthorization private constructor(

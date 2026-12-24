@@ -1,5 +1,6 @@
 package io.github.johnnycube.kubekmp.transport
 
+import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.JsonLimits
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeLimits
@@ -17,7 +18,11 @@ import kotlin.time.Duration.Companion.seconds
  * naming the phase.
  */
 public class Timeouts(
-    /** TCP plus TLS setup. */
+    /**
+     * The TCP connection. With the OkHttp engine the TLS handshake that follows counts against the read timeout of the call,
+     * and one that does not go on is reported as a timeout of `TimeoutPhase.READ`. A followed log has no read timeout, so
+     * nothing bounds a stalled handshake there.
+     */
     public val connect: Duration = 10.seconds,
     /**
      * Longest silence between two reads of a response, including a pod log without follow. Applied to a watch only
@@ -38,12 +43,26 @@ public class Timeouts(
      * it. Zero sends no pings. Applied by the OkHttp engine; the CIO and Darwin engines send none.
      */
     public val webSocketPing: Duration = 30.seconds,
+    /**
+     * Interval of the pings on HTTP/2 connections, which carry the requests, the watches and the followed logs. A
+     * connection that died without a word (a phone back from sleep, a VPN or a firewall that dropped it) is found by a
+     * ping that is not answered within the interval: what runs on it fails with `ConnectionLost`, and the next request
+     * takes a new connection. Without it a followed log waits on such a connection for as long as the system keeps
+     * the connection, about 15 minutes. Pings start after the TLS handshake: they do not find a server that accepts the
+     * connection and never answers the handshake (see [connect]).
+     *
+     * Zero sends no pings. A connection is pinged also while it is idle in the pool, which wakes the radio of a phone: a
+     * longer interval costs less battery and finds a dead connection later. Applied by the OkHttp engine, and only
+     * where the server speaks HTTP/2, as a Kubernetes API server does.
+     */
+    public val http2Ping: Duration = 30.seconds,
 ) {
     init {
         require(connect.isPositive() && read.isPositive() && request.isPositive() && watchIdle.isPositive()) {
             "timeouts must be positive"
         }
         require(!webSocketPing.isNegative()) { "webSocketPing must not be negative" }
+        require(!http2Ping.isNegative()) { "http2Ping must not be negative" }
     }
 
     override fun equals(other: Any?): Boolean = other is Timeouts &&
@@ -51,7 +70,8 @@ public class Timeouts(
         other.read == read &&
         other.request == request &&
         other.watchIdle == watchIdle &&
-        other.webSocketPing == webSocketPing
+        other.webSocketPing == webSocketPing &&
+        other.http2Ping == http2Ping
 
     override fun hashCode(): Int {
         var result = connect.hashCode()
@@ -59,11 +79,12 @@ public class Timeouts(
         result = 31 * result + request.hashCode()
         result = 31 * result + watchIdle.hashCode()
         result = 31 * result + webSocketPing.hashCode()
+        result = 31 * result + http2Ping.hashCode()
         return result
     }
 
     override fun toString(): String = "Timeouts(connect=$connect, read=$read, request=$request, watchIdle=$watchIdle, " +
-        "webSocketPing=$webSocketPing)"
+        "webSocketPing=$webSocketPing, http2Ping=$http2Ping)"
 }
 
 /**
@@ -118,7 +139,7 @@ public class Backoff(
     }
 }
 
-/** HTTP methods the client uses. */
+/** HTTP methods the client uses. New methods may be added; keep an `else` branch. */
 public enum class HttpMethod(
     /** GET and HEAD can be repeated without side effects. */
     public val idempotent: Boolean,
@@ -143,8 +164,10 @@ public enum class HttpMethod(
 }
 
 /** What [RetryPolicy.decide] concluded. */
+@InternalKubeKmpApi
 public sealed interface RetryDecision {
     /** Retry after [delay]. */
+    @InternalKubeKmpApi
     public class Retry(public val delay: Duration) : RetryDecision {
         override fun equals(other: Any?): Boolean = other is Retry && other.delay == delay
 
@@ -154,6 +177,7 @@ public sealed interface RetryDecision {
     }
 
     /** Give up and throw the failure. */
+    @InternalKubeKmpApi
     public data object GiveUp : RetryDecision
 }
 
@@ -166,7 +190,7 @@ public sealed interface RetryDecision {
  * the connect failed), and then only for the number of attempts and the wait. A 429 or a 401 of a write is its
  * failure: an admission webhook may refuse with either, and runs again on a resend.
  *
- * Rules, all applied by [decide], for the reads (GET, and the POST of a self-subject review) and the writes the client
+ * Rules, for the reads (GET, and the POST of a self-subject review) and the writes the client
  * asks about:
  * - At most [maxAttempts] attempts in total.
  * - A connection that was never established ([TransportFailure.Unreachable], connect timeout) is retried for
@@ -192,7 +216,8 @@ public class RetryPolicy(
         require(maxAttempts >= 1) { "maxAttempts must be at least 1" }
     }
 
-    /** Whether attempt number [attempt] (from 1) of a [method] request that failed with [failure] is retried. */
+    /** Whether attempt number [attempt] (from 1) of a [method] request that failed with [failure] is retried. Shared plumbing. */
+    @InternalKubeKmpApi
     public fun decide(attempt: Int, method: HttpMethod, failure: KubeException, random: Random): RetryDecision {
         if (attempt >= maxAttempts) return RetryDecision.GiveUp
         val retryable = when (failure) {
@@ -230,18 +255,23 @@ public class RetryPolicy(
     override fun toString(): String = "RetryPolicy(maxAttempts=$maxAttempts, backoff=$backoff, maxRetryAfter=$maxRetryAfter)"
 }
 
-/** Size limits per client. Exceeding one fails with [TransportFailure.ResponseTooLarge]; JSON limits truncate. */
+/**
+ * Size limits per client. A response past [maxBodyBytes], [maxWatchLineBytes], [maxWebSocketFrameBytes] or
+ * [maxStreamBacklogBytes] fails with [TransportFailure.ResponseTooLarge], one past [json] with [KubeException.Decode]. A log
+ * line past [maxLogLineBytes] is cut. Any positive value is accepted.
+ */
 public class TransportLimits(
     /** Largest response body read into memory. */
     public val maxBodyBytes: Long = KubeLimits.MAX_BODY_BYTES,
     /** Longest watch line. */
     public val maxWatchLineBytes: Int = KubeLimits.MAX_WATCH_LINE_BYTES,
     /**
-     * Largest WebSocket frame. The exec session checks every frame it receives against it; the OkHttp engine has no
-     * frame limit of its own and has read the frame into memory by then.
+     * Largest WebSocket message. The exec session checks every one it receives against it. The OkHttp engine has no limit
+     * of its own and has read the message into memory by then; it takes no compressed ones, so a server has to send every
+     * byte that it makes the client hold. The engine of plain http clusters refuses a larger frame by its header.
      */
     public val maxWebSocketFrameBytes: Int = KubeLimits.MAX_WEBSOCKET_FRAME_BYTES,
-    /** Depth and element limits applied before any `KubeObject` is built. */
+    /** Depth and element limits of every JSON document. One past them fails, it is never cut. */
     public val json: JsonLimits = JsonLimits(),
     /** Longest pod log line kept. Longer lines are cut and flagged as truncated instead of failing the stream. */
     public val maxLogLineBytes: Int = KubeLimits.MAX_LOG_LINE_BYTES,
@@ -290,8 +320,8 @@ public class TransportConfig(
     public val retry: RetryPolicy = RetryPolicy(),
     /** Size limits. */
     public val limits: TransportLimits = TransportLimits(),
-    /** `User-Agent` header. Printable ASCII, at most 256 characters. */
-    public val userAgent: String = DEFAULT_USER_AGENT,
+    /** `User-Agent` header, `kube-kmp/<version>` by default. Printable ASCII, at most 256 characters. */
+    public val userAgent: String = "kube-kmp/$KUBE_KMP_VERSION",
     /** Ask for gzip responses. Decompressed size still counts against [TransportLimits.maxBodyBytes]. */
     public val gzip: Boolean = true,
 ) {
@@ -319,25 +349,30 @@ public class TransportConfig(
 
     override fun toString(): String = "TransportConfig(timeouts=$timeouts, retry=$retry, limits=$limits, userAgent=$userAgent, gzip=$gzip)"
 
-    public companion object {
-        /** Default `User-Agent`. */
-        public const val DEFAULT_USER_AGENT: String = "kube-kmp/0.1.0"
-        private const val MAX_USER_AGENT = 256
+    private companion object {
+        const val MAX_USER_AGENT = 256
     }
 }
 
 /**
  * Header redaction for logs (transport requirements 16 and 20). Engines pass every logged header through
  * [redact]; bodies are never logged.
+ *
+ * The rule goes by the name of a header alone. It cannot know a secret that a server sends under a name of its own.
  */
 public object SensitiveHeaders {
     private val EXACT = setOf("authorization", "proxy-authorization", "cookie", "set-cookie")
+    private val PARTS = listOf("token", "secret", "password", "api-key", "apikey")
     private const val BEARER_SUBPROTOCOL = "base64url.bearer.authorization.k8s.io."
 
-    /** True for headers whose value must never be logged. */
+    /**
+     * True for headers whose value must never be logged: the authorization and cookie headers, those of an authenticating
+     * proxy (`X-Remote-*`) and of impersonation (`Impersonate-*`), and every header whose name contains `token`, `secret`,
+     * `password` or `api-key`.
+     */
     public fun isSensitive(name: String): Boolean {
         val lower = name.lowercase()
-        return lower in EXACT || lower.startsWith("x-remote-") || lower.startsWith("impersonate-")
+        return lower in EXACT || lower.startsWith("x-remote-") || lower.startsWith("impersonate-") || PARTS.any { it in lower }
     }
 
     /**

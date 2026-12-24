@@ -13,7 +13,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class DecodeTest {
-    private fun obj(text: String, schema: YamlSchema = YamlSchema.Kubernetes): JsonObject =
+    private fun obj(text: String, schema: YamlSchema = YamlSchema.KUBERNETES): JsonObject =
         KubeYaml.decode(text, YamlLimits.Manifests, schema).jsonObject
 
     @Test
@@ -51,7 +51,7 @@ class DecodeTest {
 
     @Test
     fun coreSchemaFollowsYaml12() {
-        val value = obj("a: yes\nb: 0644\nc: 0o17\nd: 1_000\n<<: {e: 1}\nf: 0x1F\ng: True\n", YamlSchema.Core)
+        val value = obj("a: yes\nb: 0644\nc: 0o17\nd: 1_000\n<<: {e: 1}\nf: 0x1F\ng: True\n", YamlSchema.CORE)
         assertEquals(JsonPrimitive("yes"), value["a"])
         assertEquals(JsonPrimitive(644), value["b"])
         assertEquals(JsonPrimitive(15), value["c"])
@@ -71,7 +71,7 @@ class DecodeTest {
     @Test
     fun aMergeKeyNeedsMappings() {
         val error = assertFailsWith<YamlDecodeException> { obj("x:\n  <<: 1\n") }
-        assertEquals(YamlDecodeException.Kind.InvalidValue, error.kind)
+        assertEquals(YamlDecodeException.Kind.INVALID_VALUE, error.kind)
         assertFailsWith<YamlDecodeException> { obj("x:\n  <<: [1]\n") }
     }
 
@@ -99,7 +99,7 @@ class DecodeTest {
         assertEquals(JsonNull, KubeYaml.decode(""))
         assertEquals(JsonPrimitive(1), KubeYaml.decode("--- 1\n"))
         val error = assertFailsWith<YamlDecodeException> { KubeYaml.decode("a: 1\n---\nb: 2\n") }
-        assertEquals(YamlDecodeException.Kind.Unsupported, error.kind)
+        assertEquals(YamlDecodeException.Kind.UNSUPPORTED, error.kind)
     }
 
     @Test
@@ -112,7 +112,7 @@ class DecodeTest {
         assertEquals(JsonArray(listOf(JsonPrimitive(1))), value["s"])
         assertEquals(JsonPrimitive("12"), value["x"])
         for (text in listOf("a: !!int abc\n", "a: !!bool 1\n", "a: !!float yes\n", "a: !!null 0\n")) {
-            assertEquals(YamlDecodeException.Kind.InvalidValue, assertFailsWith<YamlDecodeException>(text) { obj(text) }.kind)
+            assertEquals(YamlDecodeException.Kind.INVALID_VALUE, assertFailsWith<YamlDecodeException>(text) { obj(text) }.kind)
         }
     }
 
@@ -120,7 +120,7 @@ class DecodeTest {
     fun rejectsNumbersJsonCannotHold() {
         for (text in listOf("x: .inf\n", "x: -.Inf\n", "x: .nan\n")) {
             val error = assertFailsWith<YamlDecodeException>(text) { obj(text) }
-            assertEquals(YamlDecodeException.Kind.InvalidValue, error.kind)
+            assertEquals(YamlDecodeException.Kind.INVALID_VALUE, error.kind)
             assertEquals(1, error.line)
             assertEquals(4, error.column)
         }
@@ -147,7 +147,7 @@ class DecodeTest {
             ---
             kind: Second
         """.trimIndent()
-        val documents = KubeYaml.decodeAllWithPositions(descriptor, YamlLimits.Descriptor)
+        val documents = KubeYaml.decodeAllWithPositions(descriptor, YamlLimits.Small)
         val positions = documents[0].positions
         assertEquals(YamlPosition(1, 1), positions[""])
         assertEquals(YamlPosition(5, 7), positions["/spec/columns/0"])
@@ -155,19 +155,19 @@ class DecodeTest {
         assertEquals(YamlPosition(7, 13), positions["/spec/columns/1/path"])
         assertEquals(YamlPosition(8, 12), positions["/spec/a~1b~0c"])
         assertEquals(YamlPosition(10, 7), documents[1].positions["/kind"])
-        assertEquals(KubeYaml.decodeAll(descriptor, YamlLimits.Descriptor), documents.map { it.element })
+        assertEquals(KubeYaml.decodeAll(descriptor, YamlLimits.Small), documents.map { it.element })
     }
 
     @Test
     fun limitsPresetsAreOrdered() {
         assertTrue(YamlLimits.Kubeconfig.maxInputChars < YamlLimits.Manifests.maxInputChars)
-        assertTrue(YamlLimits.Descriptor.maxInputChars < YamlLimits.Kubeconfig.maxInputChars)
+        assertTrue(YamlLimits.Small.maxInputChars < YamlLimits.Kubeconfig.maxInputChars)
         assertEquals(256, YamlLimits.Manifests.maxDepth)
         assertEquals(64, YamlLimits.Kubeconfig.maxDepth)
         assertFailsWith<IllegalArgumentException> { YamlLimits.Manifests.changed(maxDepth = 0) }
         val shallow = YamlLimits.Manifests.changed(maxDepth = 2)
         assertEquals(JsonArray(listOf(JsonArray(listOf(JsonPrimitive(1))))), KubeYaml.decodeAll("[[1]]\n", shallow).single())
-        assertEquals(YamlDecodeException.Kind.Limit, assertFailsWith<YamlDecodeException> { KubeYaml.decodeAll("[[[1]]]\n", shallow) }.kind)
+        assertEquals(YamlDecodeException.Kind.LIMIT, assertFailsWith<YamlDecodeException> { KubeYaml.decodeAll("[[[1]]]\n", shallow) }.kind)
     }
 }
 

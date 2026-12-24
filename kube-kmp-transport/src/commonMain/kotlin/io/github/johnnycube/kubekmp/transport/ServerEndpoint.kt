@@ -7,13 +7,13 @@ import io.github.johnnycube.kubekmp.core.WebUrl
 
 /**
  * Thrown when a server URL is not acceptable as an API server endpoint. The URL itself is not echoed, because
- * it may carry userinfo. When core's `WebUrl` parser rejected the text, [urlProblem] says why and the
- * [InvalidUrlException] is the cause.
+ * it may carry userinfo. When core's `WebUrl` parser rejected the text, [urlProblem] is its code and the
+ * [InvalidUrlException] is the cause. A rule of the transport may get a code later.
  */
 public class InvalidServerUrlException(
     /** Why the URL was rejected. */
     public val reason: String,
-    /** The syntax problem found by `WebUrl.parse`, or null when a transport rule rejected the URL. */
+    /** The problem as a code, or null when there is none for it; [reason] says it in words in any case. */
     public val urlProblem: UrlProblem? = null,
     cause: Throwable? = null,
 ) : IllegalArgumentException("Invalid server URL: $reason", cause)
@@ -30,9 +30,9 @@ public class InvalidServerUrlException(
  *
  * Rules (security review, findings 15 and transport requirements 10, 11 and 13), on top of `WebUrl`'s syntax:
  * - `https` only. `http` needs `allowInsecureHttp = true`, an explicit consumer opt-in per cluster, and such
- *   an endpoint never receives credentials ([CredentialExecutor] refuses them).
- * - No userinfo, no query, no fragment. Host names are ASCII DNS names (IDN must be punycode, no `_`) or IP
- *   addresses; port 1 to 65535.
+ *   an endpoint never receives credentials.
+ * - No userinfo, no query, no fragment. Host names are ASCII DNS names (IDN must be punycode, no `_`,
+ *   no dot at the end) or IP addresses; port 1 to 65535.
  * - A base path such as `/k8s/clusters/c-1` (Rancher) is kept. Request paths are appended to it with
  *   [url], never resolved against it, so `..` or an absolute URL cannot escape it. Base path segments may
  *   only use `[A-Za-z0-9-._~]`, must not be empty and must not be dot segments.
@@ -154,7 +154,8 @@ public class ServerEndpoint private constructor(
                 if (host.split('.').any { it.toInt() > 255 }) throw InvalidServerUrlException("malformed IPv4 address")
                 return
             }
-            val labels = host.removeSuffix(".").split('.')
+            // A dot at the end is refused, as `WebUrl` and `ServerOrigin` always did: `origin` would throw for such a host.
+            val labels = host.split('.')
             if (host.length > 253 || labels.any { it.length > 63 || !HOST_LABEL.matches(it) }) {
                 throw InvalidServerUrlException("host must be an ASCII DNS name or an IP address")
             }

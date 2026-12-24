@@ -25,8 +25,15 @@ private class PortForwardSocket(override val subprotocol: String? = "v4.channel.
     var closed = false
         private set
 
+    /** Frames the server sent that nobody took: what an engine with an unbounded queue would hold. */
+    var held = 0
+        private set
+    var aborted = false
+        private set
+
     override suspend fun receive(): ByteArray? {
         val next = toClient.receiveCatching().getOrNull() ?: return null
+        held--
         if (next is Throwable) throw next
         return next as ByteArray
     }
@@ -41,8 +48,13 @@ private class PortForwardSocket(override val subprotocol: String? = "v4.channel.
         toClient.close()
     }
 
+    /** The server keeps sending all the same: the worst an engine can do after an abort. */
+    override fun abort() {
+        aborted = true
+    }
+
     fun frame(channel: Int, payload: ByteArray) {
-        toClient.trySend(byteArrayOf(channel.toByte()) + payload)
+        if (toClient.trySend(byteArrayOf(channel.toByte()) + payload).isSuccess) held++
     }
 
     /** The two port frames the server sends first, data channel then error channel. */
@@ -61,6 +73,7 @@ private class PortForwardSocket(override val subprotocol: String? = "v4.channel.
     }
 
     fun breakWith(error: Throwable) {
+        held++
         toClient.trySend(error)
     }
 }
@@ -210,18 +223,52 @@ class PortForwardSessionTest {
         val socket = PortForwardSocket()
         socket.open(80)
         repeat(5) { socket.frame(0, ByteArray(1000)) }
-        val error = PortForwardSessions.run(socket, PortForwardOptions(80, maxBufferedBytes = 4000), limits) { connection ->
-            // The reader fails the connection at the fifth frame; the four before it are still read.
+        val error = PortForwardSessions.run(socket, PortForwardOptions(80, maxBufferedBytes = 4300), limits) { connection ->
+            // Each frame counts 64 bytes more than its data. The reader fails the connection at the fifth frame; the
+            // four before it are still read.
             repeat(4) { assertEquals(1000, connection.read()?.size) }
             assertFailsWith<KubeException.Transport> { connection.read() }
         }
-        assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.STREAM_BACKLOG, 4000), error.failure)
+        assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.STREAM_BACKLOG, 4300), error.failure)
 
         // The client's own limit caps the option.
         val capped = PortForwardSocket()
         capped.open(80)
         capped.frame(0, ByteArray(200))
         PortForwardSessions.run(capped, PortForwardOptions(80), TransportLimits(maxStreamBacklogBytes = 100)) { connection ->
+            assertIs<TransportFailure.ResponseTooLarge>(assertFailsWith<KubeException.Transport> { connection.read() }.failure)
+        }
+    }
+
+    @Test
+    fun aServerThatKeepsSendingAfterTheFailureFillsNothing() = runTest {
+        val overflow = PortForwardSocket()
+        overflow.open(80)
+        PortForwardSessions.run(overflow, PortForwardOptions(80, maxBufferedBytes = 1000), limits) {
+            // Nobody reads, as when the local client of a forward paused its download.
+            repeat(100) { overflow.frame(0, ByteArray(500)) }
+            testScheduler.advanceUntilIdle()
+            assertEquals(0, overflow.held, "frames nobody takes stay in the engine's queue")
+            assertTrue(overflow.aborted, "a connection that failed here is ended at once")
+        }
+        val refused = PortForwardSocket()
+        refused.open(81)
+        PortForwardSessions.run(refused, PortForwardOptions(81), limits) {
+            refused.error(REFUSED)
+            repeat(100) { refused.frame(0, ByteArray(500)) }
+            testScheduler.advanceUntilIdle()
+            assertEquals(0, refused.held)
+        }
+    }
+
+    @Test
+    fun smallFramesCountWithTheirOverhead() = runTest {
+        val socket = PortForwardSocket()
+        socket.open(80)
+        repeat(100) { socket.data("x") }
+        PortForwardSessions.run(socket, PortForwardOptions(80, maxBufferedBytes = 1000), limits) { connection ->
+            testScheduler.advanceUntilIdle()
+            repeat(15) { assertEquals("x", connection.read()?.decodeToString()) }
             assertIs<TransportFailure.ResponseTooLarge>(assertFailsWith<KubeException.Transport> { connection.read() }.failure)
         }
     }

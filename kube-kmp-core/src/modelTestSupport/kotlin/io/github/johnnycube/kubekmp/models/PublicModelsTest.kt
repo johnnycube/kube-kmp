@@ -254,6 +254,8 @@ private object Samples {
     const val SENTINEL = "s3ntinel"
     const val SECRET = "io.github.johnnycube.kubekmp.core.Secret"
     private const val KUBE_OBJECT = "io.github.johnnycube.kubekmp.core.KubeObject"
+    private const val OBJECT_REF = "io.github.johnnycube.kubekmp.core.ObjectRef"
+    private const val RESOURCE_REF = "io.github.johnnycube.kubekmp.core.ResourceRef"
     private const val LIBRARY = "io.github.johnnycube.kubekmp."
 
     /**
@@ -363,6 +365,7 @@ private object Samples {
             raw == Map::class.java -> listOf(emptyMap<String, Any?>()) + elements(argument(type, 1)).map { mapOf("k1" to it) }
             raw.name == "kotlinx.serialization.json.JsonObject" || raw.name == "kotlinx.serialization.json.JsonElement" -> json()
             raw.name == SECRET -> secrets(raw)
+            raw.name == OBJECT_REF -> objectRefs(raw)
             raw.isInterface || Modifier.isAbstract(raw.modifiers) -> subclasses(raw).ifEmpty {
                 if (raw.isInterface) proxies(raw) else emptyList()
             }
@@ -371,6 +374,23 @@ private object Samples {
     }
 
     private fun elements(type: Type): List<Any> = of(type).filterNotNull().take(ELEMENTS)
+
+    /** An ObjectRef is built by a ResourceRef: objects of a namespaced resource first, and one that differs in each property. */
+    private fun objectRefs(raw: Class<*>): List<Any?> {
+        val resource = Class.forName(RESOURCE_REF)
+        val obj = resource.getMethod("obj", String::class.java, String::class.java)
+        val subresource = raw.getMethod("subresource", String::class.java)
+        val (namespaced, clusterWide) = of(resource).filterNotNull().partition { resource.getMethod("getNamespaced").invoke(it) == true }
+        fun text(value: String) = copyOf(value)
+        val makers: List<() -> Any?> = listOf(
+            { obj.invoke(copyOf(namespaced.first()), text("a1"), text("b2")) },
+            { obj.invoke(copyOf(namespaced.first()), text("a2"), text("b2")) },
+            { obj.invoke(copyOf(namespaced.first()), text("a1"), text("b3")) },
+            { subresource.invoke(obj.invoke(copyOf(namespaced.first()), text("a1"), text("b2")), text("status")) },
+            { obj.invoke(copyOf(clusterWide.first()), text("a1"), null) },
+        ) + namespaced.drop(1).take(1).map { other -> { obj.invoke(copyOf(other), text("a1"), text("b2")) } }
+        return makers.map { make -> make().also { recipes[it] = make } }
+    }
 
     private fun secrets(raw: Class<*>): List<Any?> {
         val constructor = raw.getConstructor(String::class.java)

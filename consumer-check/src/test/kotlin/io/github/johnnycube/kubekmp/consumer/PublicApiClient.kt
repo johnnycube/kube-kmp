@@ -11,8 +11,6 @@ import io.github.johnnycube.kubekmp.client.DeleteCollectionResult
 import io.github.johnnycube.kubekmp.client.DeleteOptions
 import io.github.johnnycube.kubekmp.client.DeleteResult
 import io.github.johnnycube.kubekmp.client.DiscoveryCache
-import io.github.johnnycube.kubekmp.client.DiscoveryDocument
-import io.github.johnnycube.kubekmp.client.DiscoveryDocuments
 import io.github.johnnycube.kubekmp.client.DiscoveryFetch
 import io.github.johnnycube.kubekmp.client.DiscoveryFetcher
 import io.github.johnnycube.kubekmp.client.DiscoveryIndex
@@ -28,7 +26,6 @@ import io.github.johnnycube.kubekmp.client.KubeClientConfig
 import io.github.johnnycube.kubekmp.client.KubeClients
 import io.github.johnnycube.kubekmp.client.KubeEngines
 import io.github.johnnycube.kubekmp.client.KubeList
-import io.github.johnnycube.kubekmp.client.LegacyApiGroup
 import io.github.johnnycube.kubekmp.client.ListOptions
 import io.github.johnnycube.kubekmp.client.LocalBindException
 import io.github.johnnycube.kubekmp.client.LocalPortForward
@@ -55,14 +52,12 @@ import io.github.johnnycube.kubekmp.client.execAndCollect
 import io.github.johnnycube.kubekmp.client.forwardLocalPort
 import io.github.johnnycube.kubekmp.client.informer.Informer
 import io.github.johnnycube.kubekmp.client.informer.InformerEvent
-import io.github.johnnycube.kubekmp.client.informer.InformerMachine
 import io.github.johnnycube.kubekmp.client.informer.InformerOptions
 import io.github.johnnycube.kubekmp.client.informer.InformerPage
 import io.github.johnnycube.kubekmp.client.informer.InformerSnapshot
 import io.github.johnnycube.kubekmp.client.informer.InformerSource
 import io.github.johnnycube.kubekmp.client.informer.InformerState
 import io.github.johnnycube.kubekmp.client.informer.ItemIdentity
-import io.github.johnnycube.kubekmp.client.informer.KeyedStore
 import io.github.johnnycube.kubekmp.client.informer.KubeObjectIdentity
 import io.github.johnnycube.kubekmp.client.informer.ObjectSource
 import io.github.johnnycube.kubekmp.client.informer.TableRowIdentity
@@ -88,7 +83,6 @@ import io.github.johnnycube.kubekmp.core.TableRow
 import io.github.johnnycube.kubekmp.core.TableWatchEvent
 import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.core.WatchEvent
-import io.github.johnnycube.kubekmp.stream.ChannelCodec
 import io.github.johnnycube.kubekmp.stream.ChannelProtocol
 import io.github.johnnycube.kubekmp.stream.ExecExit
 import io.github.johnnycube.kubekmp.stream.ExecFailureReason
@@ -99,7 +93,6 @@ import io.github.johnnycube.kubekmp.stream.PortForwardConnection
 import io.github.johnnycube.kubekmp.stream.PortForwardFailureReason
 import io.github.johnnycube.kubekmp.stream.PortForwardOptions
 import io.github.johnnycube.kubekmp.stream.StreamChannel
-import io.github.johnnycube.kubekmp.stream.StreamFrame
 import io.github.johnnycube.kubekmp.stream.TerminalSize
 import io.github.johnnycube.kubekmp.stream.execFailureReason
 import io.github.johnnycube.kubekmp.stream.portForwardFailureReason
@@ -135,7 +128,7 @@ private const val FORWARD_CONNECTIONS: Int = LocalPortForwardOptions.DEFAULT_MAX
 private const val FORWARD_MAX_CONNECTIONS: Int = LocalPortForwardOptions.MAX_CONNECTIONS
 
 private class StreamApi {
-    fun codec(status: KubeStatus) {
+    fun protocols() {
         val channels: List<StreamChannel> = listOf(
             StreamChannel.CLOSE,
             StreamChannel.ERROR,
@@ -149,28 +142,6 @@ private class StreamApi {
         val protocolParts: List<Any> = listOf(ChannelProtocol.V5.header, ChannelProtocol.V5.supportsClose)
         val offered: List<ChannelProtocol> = ChannelProtocol.OFFERED
         val negotiated: ChannelProtocol = ChannelProtocol.negotiated(selected = "v5.channel.k8s.io")
-        val codec = ChannelCodec(protocol = ChannelProtocol.V5)
-        val protocol: ChannelProtocol = codec.protocol
-        val stdin: ByteArray = codec.encodeStdin(data = ByteArray(1))
-        val resize: ByteArray = codec.encodeResize(columns = 80, rows = 24)
-        val close: ByteArray = codec.encodeClose(channel = StreamChannel.STDIN)
-        val closeByDefault: ByteArray = codec.encodeClose()
-        val frame: StreamFrame = codec.decode(frame = ByteArray(1))
-        val frames: List<StreamFrame> = listOf(
-            StreamFrame.Stdout(data = ByteArray(0)),
-            StreamFrame.Stderr(data = ByteArray(0)),
-            StreamFrame.Exit(exitCode = 0, status = status),
-            StreamFrame.Unknown(channel = 9),
-            StreamFrame.Empty,
-        )
-        val exit = StreamFrame.Exit(exitCode = 1, status = status)
-        val frameParts: List<Any?> = listOf(
-            StreamFrame.Stdout(data = ByteArray(0)).data,
-            StreamFrame.Stderr(data = ByteArray(0)).data,
-            exit.exitCode,
-            exit.status,
-            StreamFrame.Unknown(channel = 9).channel,
-        )
     }
 
     suspend fun exec(session: ExecSession, status: KubeStatus, failure: KubeException) {
@@ -320,8 +291,13 @@ private class WritesApi {
         val patchedByDefault: KubeObject = writer.patch(target = item, patch = Patch.Merge(body = "{}"))
         val deleted: DeleteResult = writer.delete(target = item, options = DeleteOptions())
         val deletedByDefault: DeleteResult = writer.delete(target = item)
-        val all: DeleteCollectionResult = writer.deleteCollection(target = collection, list = ListOptions(), options = DeleteOptions())
-        val allByDefault: DeleteCollectionResult = writer.deleteCollection(target = collection)
+        val all: DeleteCollectionResult = writer.deleteCollection(
+            target = collection,
+            list = ListOptions(),
+            options = DeleteOptions(),
+            everything = true,
+        )
+        val selected: DeleteCollectionResult = writer.deleteCollection(target = collection, list = ListOptions(labelSelector = "app=web"))
         val code: Int = writer.exec(pod = item, options = ExecOptions(command = listOf("true"))) { session -> session.awaitExit().code }
         val port: Int = writer.portForward(pod = item, options = PortForwardOptions(port = 80)) { connection -> connection.port }
         val applied: KubeObject = writer.serverSideApply(target = item, configuration = obj, options = ApplyOptions(fieldManager = "app"))
@@ -509,9 +485,9 @@ private class ClientApi {
         val table = TableOptions(includeObject = IncludeObject.OBJECT)
         val tableShort = TableOptions()
         val include: IncludeObject = table.includeObject
-        val apply = ApplyOptions(fieldManager = "app", force = true, dryRun = false, fieldValidation = FieldValidation.STRICT)
+        val apply = ApplyOptions(fieldManager = "app", dryRun = false, force = true, fieldValidation = FieldValidation.STRICT)
         val applyShort = ApplyOptions(fieldManager = "app")
-        val applyParts: List<Any?> = listOf(apply.fieldManager, apply.force, apply.dryRun, apply.fieldValidation)
+        val applyParts: List<Any?> = listOf(apply.fieldManager, apply.dryRun, apply.force, apply.fieldValidation)
         val logs = LogOptions(
             container = "app",
             follow = true,
@@ -627,35 +603,6 @@ private class ClientApi {
         val found: ApiResourceInfo? = index.find(resource = ref.resource)
         val versions: List<ApiResourceInfo> = index.versionsOf(group = "apps", resource = "deployments")
         val aggregated: DiscoveryIndex = DiscoveryIndex.fromAggregated(json, json)
-        val group = LegacyApiGroup(name = "apps", versions = listOf("v1"), preferredVersion = "v1")
-        val groupParts: List<Any?> = listOf(group.name, group.versions, group.preferredVersion)
-        val documents: List<DiscoveryDocument> = listOf(
-            DiscoveryDocument.Aggregated(resources = listOf(info), stale = emptySet(), rejected = 0),
-            DiscoveryDocument.LegacyVersions(versions = listOf("v1")),
-            DiscoveryDocument.LegacyGroups(groups = listOf(group)),
-            DiscoveryDocument.ResourceList(
-                groupVersion = GroupVersion(group = "apps", version = "v1"),
-                resources = listOf(info),
-                rejected = 0,
-            ),
-        )
-        val aggregatedDocument = DiscoveryDocument.Aggregated(resources = listOf(info), stale = emptySet(), rejected = 0)
-        val resourceList = DiscoveryDocument.ResourceList(
-            groupVersion = GroupVersion(group = "", version = "v1"),
-            resources = emptyList(),
-            rejected = 1,
-        )
-        val documentParts: List<Any> = listOf(
-            aggregatedDocument.resources,
-            aggregatedDocument.stale,
-            aggregatedDocument.rejected,
-            DiscoveryDocument.LegacyVersions(versions = emptyList()).versions,
-            DiscoveryDocument.LegacyGroups(groups = emptyList()).groups,
-            resourceList.groupVersion,
-            resourceList.resources,
-            resourceList.rejected,
-        )
-        val parsed: DiscoveryDocument = DiscoveryDocuments.parse(json = json)
         val fetches: List<DiscoveryFetch> = listOf(DiscoveryFetch.Fetched(document = json, etag = "e"), DiscoveryFetch.NotModified)
         val fetched = DiscoveryFetch.Fetched(document = json, etag = null)
         val fetchedParts: List<Any?> = listOf(fetched.document, fetched.etag)
@@ -683,6 +630,7 @@ private class ClientApi {
             options.parkedRetry,
             options.watchTimeoutSeconds,
         )
+        val settle: Duration = InformerOptions.WATCH_SETTLE
         val informer: Informer<KubeObject> = client.informer(target = collection, options = options, random = Random(1))
         val informerByDefault: Informer<KubeObject> = client.informer(target = collection)
         val tables: Informer<TableRow> = client.tableInformer(target = collection, options = options, random = Random(1))
@@ -709,6 +657,8 @@ private class ClientApi {
         val api = KubeException.Api(status = KubeStatus(code = 403))
         val unauthenticated = KubeException.Unauthenticated(reason = UnauthenticatedReason.REJECTED)
         val errors: List<Any> = listOf(
+            InformerState.OverLimit(error = failure).error,
+            InformerState.Polling(error = api).error,
             InformerState.Forbidden(error = api).error,
             InformerState.NotFound(error = api).error,
             InformerState.Unauthenticated(error = unauthenticated).error,
@@ -737,41 +687,7 @@ private class ClientApi {
         val eventParts: List<Any> = listOf(event.event, event.columns)
     }
 
-    fun machine(obj: KubeObject, row: TableRow, failure: KubeException) {
-        val machine = InformerMachine(identity = KubeObjectIdentity, options = InformerOptions(), random = Random(1))
-        val machineByDefault = InformerMachine(identity = KubeObjectIdentity)
-        val start: InformerMachine.Command = machine.start()
-        val afterPage: InformerMachine.Command = machine.onListPage(
-            page = InformerPage(items = listOf(obj), resourceVersion = "1", continueToken = null),
-        )
-        val changed: Boolean = machine.onWatchEvent(event = InformerEvent(event = WatchEvent.Added(obj = obj)))
-        val opened: Boolean = machine.onWatchOpened()
-        machine.onWatchLasted()
-        val closed: InformerMachine.Command = machine.onWatchClosed()
-        val failed: InformerMachine.Command = machine.onFailure(error = failure, phase = InformerMachine.Phase.WATCH)
-        val phases: List<InformerMachine.Phase> = listOf(InformerMachine.Phase.LIST, InformerMachine.Phase.WATCH)
-        val snapshot: InformerSnapshot<KubeObject> = machine.snapshot()
-        val parts: List<Any?> = listOf(
-            machine.state,
-            machine.resourceVersion,
-            machine.columns,
-            machine.hasSynced,
-            machine.version,
-            machine.lastRemovedKeys,
-        )
-        val commands: List<InformerMachine.Command> = listOf(
-            InformerMachine.Command.List(options = ListOptions()),
-            InformerMachine.Command.Watch(options = WatchOptions()),
-            InformerMachine.Command.Stop,
-        )
-        val listOptions: ListOptions = InformerMachine.Command.List(options = ListOptions()).options
-        val watchOptions: WatchOptions = InformerMachine.Command.Watch(options = WatchOptions()).options
-        val wait = failed as? InformerMachine.Command.Wait
-        val waitParts: List<Any?> = listOf(wait?.delay, wait?.then)
-        val timing: List<Duration> = listOf(InformerMachine.WATCH_SETTLE, InformerMachine.LASTING_WATCH)
-    }
-
-    fun stores(obj: KubeObject, row: TableRow, identity: ItemIdentity<KubeObject>) {
+    fun identities(obj: KubeObject, row: TableRow, identity: ItemIdentity<KubeObject>) {
         val key: ObjectKey? = identity.key(item = obj)
         val uid: String? = identity.uid(item = obj)
         val version: String? = identity.resourceVersion(item = obj)
@@ -785,11 +701,6 @@ private class ClientApi {
             TableRowIdentity.uid(item = row),
             TableRowIdentity.resourceVersion(item = row),
         )
-        val store = KeyedStore(identity = KubeObjectIdentity)
-        val removed: Set<ObjectKey> = store.replace(newItems = listOf(obj))
-        val applied: Boolean = store.apply(event = WatchEvent.Added(obj = obj))
-        val one: KubeObject? = store[ObjectKey(namespace = "shop", name = "web")]
-        val parts: List<Any> = listOf(store.dropped, store.size, store.keys, store.snapshot())
     }
 }
 

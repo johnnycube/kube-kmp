@@ -57,6 +57,15 @@ class ResourcePathsTest {
     @Test
     fun rejectsDangerousSubresourcesAndResourceSegments() {
         assertFailsWith<InvalidPathException> { nodes.obj("a").subresource("..") }
+        // The API server reads this as every pod of the namespace, and a delete of it deletes them.
+        val shop = ResourceRef(GroupVersionResource("", "v1", "namespaces"), namespaced = false).obj("shop")
+        for (collection in listOf("pods", "secrets", "Status")) {
+            val error = assertFailsWith<InvalidPathException> { shop.subresource(collection) }
+            assertEquals(PathComponent.SUBRESOURCE, error.component)
+        }
+        assertEquals("/api/v1/namespaces/shop/finalize", ResourcePaths.item(shop.subresource("finalize")))
+        assertEquals("/api/v1/namespaces/shop/status", ResourcePaths.item(shop.subresource("status")))
+        assertEquals(listOf("", "v1", "namespaces"), listOf(shop.group, shop.version, shop.plural))
         assertFailsWith<InvalidPathException> { nodes.obj("a").subresource("status/../x") }
         for (bad in listOf(
             GroupVersionResource("..", "v1", "x"),

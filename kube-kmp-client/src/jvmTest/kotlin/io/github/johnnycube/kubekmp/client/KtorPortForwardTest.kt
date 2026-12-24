@@ -483,6 +483,15 @@ class KtorPortForwardTest {
     }
 
     @Test
+    fun aListenerThatFailsLaterIsALocalBindExceptionToo() = forwardTest {
+        val listener = JvmLoopbackListener.bind(LoopbackAddress.IPV4, 0, backlog = 1, Dispatchers.IO)
+        listener.close()
+        val error = assertFailsWith<LocalBindException> { listener.accept() }
+        assertEquals(listener.localPort, error.port)
+        assertEquals(null, error.cause, "the system's exception is not kept")
+    }
+
+    @Test
     fun aChosenLocalPortIsUsed() = forwardTest {
         val free = ServerSocket(0, 1, LOOPBACK).use { it.localPort }
         val server = tlsServer()

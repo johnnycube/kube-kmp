@@ -19,6 +19,8 @@ kotlin {
             implementation(project(":kube-kmp-yaml"))
         }
         commonTest.dependencies {
+            // Only for ReadyContextTest: what the report calls ready is what the transport's types take.
+            implementation(project(":kube-kmp-transport"))
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }

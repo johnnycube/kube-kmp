@@ -19,15 +19,22 @@ public annotation class InsecureTlsApi
 
 /**
  * Which server certificates a cluster connection accepts. Verification is always on except for
- * [InsecureAcknowledged].
+ * [InsecureAcknowledged]. New kinds may be added; keep an `else` branch.
  */
 public sealed interface TlsTrust {
-    /** The platform's system roots. User-installed CAs are not trusted (Android network security config default). */
+    /**
+     * What the platform trusts by default. On a JVM that is its default trust store. On Android it is what the network
+     * security config of the app allows: the system's CAs, and the ones the user installed only if the app's config trusts
+     * them, which it does not by default.
+     */
     public data object SystemRoots : TlsTrust
 
     /**
      * The certificates in [pemBundle] replace the system roots for this cluster only, never globally. This is
      * what `certificate-authority-data` of a kubeconfig becomes.
+     *
+     * The constructor looks only for a PEM block. The certificates are read when an engine is built for them, so a bundle
+     * that no platform can read fails there, in `KubeClients.create`, with [IllegalArgumentException].
      */
     public class CustomCa(
         /** One or more PEM `CERTIFICATE` blocks. Private keys are rejected. */
@@ -60,13 +67,15 @@ public sealed interface TlsTrust {
      * reconnects (see [CaPinning]).
      */
     public class Pinned(
-        /** Accepted CA SPKI digests. Not empty. */
-        public val caSpkiSha256: Set<Sha256Fingerprint>,
+        caSpkiSha256: Set<Sha256Fingerprint>,
         /** The verification the pin is added to: [SystemRoots] or [CustomCa]. */
         public val base: TlsTrust = SystemRoots,
     ) : TlsTrust {
+        /** Accepted CA SPKI digests. Not empty. A copy: a change of the set given to the constructor does not reach it. */
+        public val caSpkiSha256: Set<Sha256Fingerprint> = caSpkiSha256.toSet()
+
         init {
-            require(caSpkiSha256.isNotEmpty()) { "A pinned trust needs at least one pin" }
+            require(this.caSpkiSha256.isNotEmpty()) { "A pinned trust needs at least one pin" }
             require(base is SystemRoots || base is CustomCa) { "A pin is added to SystemRoots or CustomCa only" }
         }
 
@@ -107,7 +116,14 @@ public sealed interface TlsTrust {
  * The identity is presented only to the cluster it belongs to: engines are created per identity.
  */
 public interface ClientIdentity {
-    /** Stable, non-secret identifier, for example the keystore alias. Part of the engine key and of logs. */
+    /**
+     * Non-secret identifier of exactly one private key with one certificate chain, for example the keystore alias and the
+     * certificate's fingerprint. Part of the engine key and of logs.
+     *
+     * Identities of one id share an engine, and the engine keeps the identity it was built with. After a certificate was
+     * renewed under the same id, the old one stays in use until the engine is evicted (`EnginePool.evict`): give the
+     * renewed certificate an id of its own, or evict.
+     */
     public val id: String
 }
 
@@ -117,14 +133,15 @@ public class TlsConfig(
     public val trust: TlsTrust = TlsTrust.SystemRoots,
     /**
      * `tls-server-name` of a kubeconfig: the name used for SNI and for hostname verification instead of the
-     * URL host. Never implemented by disabling hostname verification.
+     * URL host. An ASCII DNS name: at most 253 characters, 63 per label, no dot at the end. Never implemented by disabling
+     * hostname verification.
      */
     public val serverName: String? = null,
     /** Client certificate for mTLS, or null. */
     public val clientIdentity: ClientIdentity? = null,
 ) {
     init {
-        require(serverName == null || SERVER_NAME.matches(serverName.lowercase())) { "serverName must be an ASCII DNS name" }
+        require(serverName == null || isDnsName(serverName.lowercase())) { "serverName must be an ASCII DNS name" }
     }
 
     override fun equals(other: Any?): Boolean = other is TlsConfig &&
@@ -142,7 +159,13 @@ public class TlsConfig(
     override fun toString(): String = "TlsConfig(trust=$trust, serverName=$serverName, clientIdentity=$clientIdentity)"
 
     private companion object {
-        val SERVER_NAME = Regex("[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")
+        const val MAX_NAME = 253
+        const val MAX_LABEL = 63
+        val LABEL = Regex("[a-z0-9]([-a-z0-9]*[a-z0-9])?")
+
+        // The lengths first: what SNI refuses must not get as far as a handshake, nor a long text to the expression.
+        fun isDnsName(name: String): Boolean =
+            name.length <= MAX_NAME && name.split('.').all { it.length <= MAX_LABEL && LABEL.matches(it) }
     }
 }
 
@@ -155,8 +178,10 @@ public class TlsConfig(
 public object CaPinning {
     /**
      * Returns null when [presentedCaSpkiSha256] (CA certificates of the verified chain, closest to the leaf
-     * first, leaf excluded) contains a pin of [trust], else the exception to fail the connection with.
-     * An empty chain never matches.
+     * first) contains a pin of [trust], else the exception to fail the connection with. An empty chain never matches.
+     *
+     * The leaf is not among them, with one exception: a serving certificate that is self-signed, or is itself what the
+     * trust holds, has no CA to pin and counts as its own.
      */
     public fun check(trust: TlsTrust.Pinned, presentedCaSpkiSha256: List<Sha256Fingerprint>): KubeException.Transport? {
         if (presentedCaSpkiSha256.any { it in trust.caSpkiSha256 }) return null

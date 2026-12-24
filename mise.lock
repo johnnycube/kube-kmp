@@ -44,6 +44,15 @@ specifiers = ["temurin-27.0.1.1+4"]
 checksum = "sha256:005e57ee860978acfeeff1be2b30f770664fe2b941e9b803c61c76992086d107"
 url = "https://github.com/adoptium/temurin27-binaries/releases/download/jdk-27.0.1.1%2B4/OpenJDK27U-jdk_x64_linux_hotspot_27.0.1.1_4.tar.gz"
 
+[[tools.java]]
+version = "temurin-17.0.21.1+2"
+backend = "core:java"
+specifiers = ["temurin-17.0.21.1+2"]
+
+[tools.java."platforms.linux-x64"]
+checksum = "sha256:0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4"
+url = "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz"
+
 [[tools.ktlint]]
 version = "1.8.0"
 backend = "aqua:ktlint/ktlint"

@@ -7,6 +7,7 @@ import io.github.johnnycube.kubekmp.auth.oidc.ServerAllowList
 import io.github.johnnycube.kubekmp.auth.oidc.TokenEndpoint
 import io.github.johnnycube.kubekmp.auth.oidc.TokenResponse
 import io.github.johnnycube.kubekmp.auth.oidc.TokenSet
+import io.github.johnnycube.kubekmp.core.CredentialProblem
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.ServerOrigin
@@ -15,8 +16,12 @@ import io.github.johnnycube.kubekmp.transport.AttemptOutcome
 import io.github.johnnycube.kubekmp.transport.CredentialExecutor
 import io.github.johnnycube.kubekmp.transport.Credentials
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -97,9 +102,10 @@ class OidcCredentialSourceTest {
     fun refusedBindingsAreUnavailable() = runTest {
         session(TestJwt.token(exp = now + 3000))
         val unverified = source(allowed(server), origin = server.withCaSpkiSha256(null)).credentials()
-        assertIs<Credentials.Unavailable>(unverified)
+        assertEquals(CredentialProblem.CA_NOT_VERIFIED, assertIs<Credentials.Unavailable>(unverified).problem)
         val http = ServerOrigin.of("http", "kube.example", 6443)
-        assertIs<Credentials.Unavailable>(source(allowed(http), origin = http).credentials())
+        val plain = assertIs<Credentials.Unavailable>(source(allowed(http), origin = http).credentials())
+        assertEquals(CredentialProblem.NOT_HTTPS, plain.problem)
     }
 
     @Test
@@ -201,6 +207,68 @@ class OidcCredentialSourceTest {
         refreshAnswer = { RefreshResult.TransientFailure(IllegalStateException("offline")) }
         val second = source(allowed(server))
         assertIs<Credentials.Unavailable>(second.onUnauthorized(second.credentials()))
+    }
+
+    /** An app decides on the problem what to offer; the text is for people. */
+    @Test
+    fun everyStopNamesItsProblem() = runTest {
+        suspend fun problemOf(lists: ServerAllowListStore = allowed(server), after401: Boolean = false): CredentialProblem {
+            val source = source(lists)
+            val first = source.credentials()
+            return when (val last = if (after401) source.onUnauthorized(first) else first) {
+                is Credentials.LoginRequired -> last.problem
+                is Credentials.Unavailable -> last.problem
+                else -> error("not stopped: $last")
+            }
+        }
+        assertEquals(CredentialProblem.NO_SESSION, problemOf())
+
+        session(TestJwt.token(exp = now + 3000))
+        assertEquals(CredentialProblem.SERVER_NOT_CONFIRMED, problemOf(allowed()))
+        assertEquals(CredentialProblem.CA_CHANGED, problemOf(allowed(server.withCaSpkiSha256(OTHER_CA))))
+
+        refreshAnswer = { RefreshResult.TransientFailure(IllegalStateException("offline")) }
+        assertEquals(CredentialProblem.PROVIDER_UNREACHABLE, problemOf(after401 = true))
+        refreshAnswer = { RefreshResult.InvalidGrant("expired") }
+        assertEquals(CredentialProblem.SESSION_EXPIRED, problemOf(after401 = true))
+
+        session(TestJwt.token(exp = now + 3000))
+        // No ID token is not a wrong identity, and the first call says the same as every later one.
+        refreshAnswer = { RefreshResult.Success(TokenResponse(null, Secret("refresh-2"))) }
+        assertEquals(CredentialProblem.REAUTHENTICATION_REQUIRED, problemOf(after401 = true))
+        assertEquals(CredentialProblem.REAUTHENTICATION_REQUIRED, problemOf())
+
+        session(TestJwt.token(exp = now + 3000))
+        refreshAnswer = { RefreshResult.Success(TokenResponse(TestJwt.token(exp = now + 4000, sub = "mallory"), null)) }
+        assertEquals(CredentialProblem.ID_TOKEN_REJECTED, problemOf(after401 = true))
+
+        store.tokens[IDENTITY.key] = TokenSet(
+            idToken = TestJwt.token(exp = now - 10),
+            refreshToken = null,
+            expiresAtEpochSeconds = now - 10,
+            obtainedAtEpochSeconds = now - 600,
+        )
+        assertEquals(CredentialProblem.SESSION_EXPIRED, problemOf())
+
+        store.failLoads = true
+        assertEquals(CredentialProblem.UNSPECIFIED, problemOf())
+    }
+
+    /** Neither a store's own cancellation nor a cancelled registry may end the caller's coroutine as if it was cancelled. */
+    @Test
+    fun aCancellationThatIsNotTheCallersIsUnavailable() = runTest {
+        session(TestJwt.token(exp = now + 3000))
+        val lists = object : ServerAllowListStore {
+            override suspend fun load(identityKey: String): ServerAllowList = throw CancellationException("the vault was closed")
+
+            override suspend fun save(list: ServerAllowList) = Unit
+        }
+        assertIs<Credentials.Unavailable>(source(lists).credentials())
+
+        val scope = CoroutineScope(backgroundScope.coroutineContext + Job())
+        val registry = OidcSessionRegistry(store, endpoint, clock, scope)
+        scope.cancel()
+        assertIs<Credentials.Unavailable>(OidcCredentialSource(registry.session(IDENTITY), server, allowed(server)).credentials())
     }
 
     @Test

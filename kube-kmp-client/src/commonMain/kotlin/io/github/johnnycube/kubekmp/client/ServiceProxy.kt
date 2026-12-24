@@ -181,10 +181,9 @@ public class ServiceProxyGet private constructor(
  */
 public enum class ServiceProxyFailure {
     /**
-     * The Service does not exist (404, `services "<name>" not found`). Only when the request names a port number: the
-     * API server then reads the Service. Without one it looks up endpoints only, and a missing Service is
-     * [NO_ENDPOINTS] (seen on Kubernetes 1.37); an older server may answer 404 `endpoints "<name>" not found`, read as
-     * this too.
+     * The Service does not exist (404, `services "<name>" not found`). Kubernetes 1.34 to 1.37 answer so when the
+     * request names a port number. Without one 1.34 to 1.36 do too, but 1.37 looks up endpoints only, and a missing Service
+     * is [NO_ENDPOINTS] (seen on k3s). An older server may answer 404 `endpoints "<name>" not found`, read as this too.
      */
     SERVICE_NOT_FOUND,
 
@@ -196,8 +195,8 @@ public enum class ServiceProxyFailure {
 
     /**
      * No ready endpoint to forward to (503, `no endpoints available for service ...`): none is ready, or none has the
-     * port name, or the Service is missing and the request named no port number. Without a port the API server looks
-     * for an unnamed port, so a Service whose ports all have names answers so too.
+     * port name, or, on Kubernetes 1.37, the Service is missing and the request named no port number. Without a port the
+     * API server looks for an unnamed port, so a Service whose ports all have names answers so too.
      */
     NO_ENDPOINTS,
 
@@ -228,5 +227,5 @@ public val KubeException.Api.serviceProxyFailure: ServiceProxyFailure?
 
 private const val NOT_FOUND = 404
 
-/** The API server's 404 for a Service, or for its endpoints, which it looks up without the Service unless a port number is given. */
+/** The API server's 404 for a Service, or for its endpoints, which it may look up without the Service unless a port number is given. */
 private val MISSING_SERVICE = Regex("""(services|endpoints) "[a-z]([-a-z0-9]*[a-z0-9])?" not found""")

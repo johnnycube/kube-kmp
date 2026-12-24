@@ -44,7 +44,10 @@ public enum class LoopbackAddress(
     IPV6("::1"),
 }
 
-/** What a local port-forward listens on and forwards to. */
+/**
+ * What a local port-forward listens on and forwards to. The port in the pod comes first, because it is the one that is
+ * always needed; `kubectl port-forward` writes the pair the other way round (`local:pod`), so pass both ports by name.
+ */
 public class LocalPortForwardOptions(
     /** The port in the pod, 1 to 65535. */
     public val podPort: Int,
@@ -267,7 +270,7 @@ internal object LocalPortForwards {
             else -> false
         }
         is KubeException.Transport -> when (error.failure) {
-            is TransportFailure.Protocol, TransportFailure.Tls, is TransportFailure.CaChanged, TransportFailure.RedirectRefused,
+            is TransportFailure.Protocol, is TransportFailure.Tls, is TransportFailure.CaChanged, TransportFailure.RedirectRefused,
             TransportFailure.InsecureTransportRefused,
             -> true
             else -> false

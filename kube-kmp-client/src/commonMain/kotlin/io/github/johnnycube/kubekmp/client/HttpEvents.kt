@@ -8,9 +8,11 @@ import kotlin.time.Duration
  * One HTTP exchange of a [KtorKubeClient], for diagnostics. The library logs nothing by itself; a consumer that
  * wants a request log installs an [HttpEventListener] and decides where it goes.
  *
- * What an event can never contain (security review, requirements 16, 17 and 20): bodies, the query string
- * (it can carry selectors and continue tokens), and the values of sensitive headers. Every header value has
- * passed through [SensitiveHeaders.redact], so `Authorization` reads `***`.
+ * What an event never contains: bodies, the query string (it can carry selectors and continue tokens), and the values of
+ * the headers that [SensitiveHeaders] knows as sensitive, by their name. Every header value has passed through
+ * [SensitiveHeaders.redact], so `Authorization` reads `***`. An API server or a proxy in front of it that sends a secret
+ * under a name of its own is not known here. The answer of a read through a Service proxy is the workload's, which can
+ * name its headers as it likes: there only the headers that describe the body keep their value.
  */
 public class HttpEvent(
     /** Method. */
@@ -36,6 +38,12 @@ public class HttpEvent(
     internal companion object {
         fun redacted(headers: List<Pair<String, String>>): List<Pair<String, String>> =
             headers.map { (name, value) -> name to SensitiveHeaders.redact(name, value) }
+
+        /** Response headers of a workload behind a Service proxy: only what [DESCRIBES_BODY] names keeps its value. */
+        fun redactedOfWorkload(headers: List<Pair<String, String>>): List<Pair<String, String>> =
+            headers.map { (name, value) -> name to if (name.lowercase() in DESCRIBES_BODY) value else "***" }
+
+        private val DESCRIBES_BODY = setOf("content-type", "content-length", "content-encoding", "transfer-encoding", "date")
     }
 }
 

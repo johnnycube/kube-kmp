@@ -1,5 +1,6 @@
 package io.github.johnnycube.kubekmp.testing
 
+import io.github.johnnycube.kubekmp.client.KubeClientConfig
 import io.github.johnnycube.kubekmp.client.KubeClients
 import io.github.johnnycube.kubekmp.client.KubeEngines
 import io.github.johnnycube.kubekmp.core.Secret
@@ -33,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class KtorWriterContractTest : KubeWriterContract() {
     private val root = HeldCertificate.Builder().certificateAuthority(0).commonName("cluster-ca").ecdsa256().build()
 
-    override fun subject(throttled: Int, unreachable: Boolean): Subject {
+    override fun subject(throttled: Int, unreachable: Boolean, fieldManager: String?): Subject {
         val received = CopyOnWriteArrayList<RecordedRequest>()
         val throttle = AtomicInteger(throttled)
         val server = MockWebServer()
@@ -70,6 +71,7 @@ class KtorWriterContractTest : KubeWriterContract() {
                     StaticTokenCredentialSource(Secret("token-1")),
                 ),
                 engines,
+                KubeClientConfig(defaultFieldManager = fieldManager),
             )
         }
         return object : Subject {

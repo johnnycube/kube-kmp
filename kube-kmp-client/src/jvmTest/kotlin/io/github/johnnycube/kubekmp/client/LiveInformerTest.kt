@@ -106,6 +106,23 @@ class LiveInformerTest {
         consistentThroughKills(useWatchList = true, table = true, seed = 2)
     }
 
+    @Test
+    fun aResourceThatCanOnlyBeListedIsPolledUntilTheClientIsClosed() = runBlocking<Unit> {
+        // The API server lists componentstatuses and answers a watch of them with 405.
+        val statuses = ResourceRef(GroupVersionResource("", "v1", "componentstatuses"), namespaced = false).clusterWide()
+        val client = admin()
+        val options = InformerOptions(parkedRetry = 1.seconds)
+        val snapshots = ArrayList<InformerState>()
+        withTimeout(30.seconds) {
+            client.informer(statuses, options).snapshots.collect { snapshot ->
+                snapshots += snapshot.state
+                // The flow completes when the client is closed, or this test times out.
+                if (snapshots.count { it is InformerState.Polling } == 3) client.close()
+            }
+        }
+        assertTrue(snapshots.filterIsInstance<InformerState.Polling>().first().error.isMethodNotAllowed, "$snapshots")
+    }
+
     /** Whether the server answers a WatchList with its initial-events-end bookmark, rather than refusing it. */
     private suspend fun watchListSupported(): Boolean = try {
         withTimeout(30.seconds) {

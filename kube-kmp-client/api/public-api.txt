@@ -109,7 +109,8 @@ INERT  KubeRequests.INSTANCE Lio/github/johnnycube/kubekmp/client/KubeRequests;
 INERT  KubeRequests.create (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 INERT  KubeRequests.create$default (Lio/github/johnnycube/kubekmp/client/KubeRequests;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 INERT  KubeRequests.delete (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/DeleteOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
-INERT  KubeRequests.deleteCollection (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
+INERT  KubeRequests.deleteCollection (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Z)Lio/github/johnnycube/kubekmp/client/RequestSpec;
+INERT  KubeRequests.deleteCollection$default (Lio/github/johnnycube/kubekmp/client/KubeRequests;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;ZILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 INERT  KubeRequests.exec (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/ExecOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 INERT  KubeRequests.get (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/GetOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 INERT  KubeRequests.list (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
@@ -198,9 +199,9 @@ INERT  informer/InformerMachine$Command$Stop.toString ()Ljava/lang/String;
 INERT  class informer/InformerMachine$Command$Wait
 INERT  class informer/InformerMachine$Command$Watch
 INERT  informer/InformerMachine$Companion.getLASTING_WATCH-UwyO8pc ()J
-INERT  informer/InformerMachine$Companion.getWATCH_SETTLE-UwyO8pc ()J
 INERT  class informer/InformerMachine$Phase
 INERT  class informer/InformerOptions
+INERT  informer/InformerOptions$Companion.getWATCH_SETTLE-UwyO8pc ()J
 INERT  class informer/InformerPage
 INERT  class informer/InformerSnapshot
 READ   informer/InformerSource.list (Lio/github/johnnycube/kubekmp/client/ListOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -212,6 +213,8 @@ INERT  informer/InformerState$Loading.equals (Ljava/lang/Object;)Z
 INERT  informer/InformerState$Loading.hashCode ()I
 INERT  informer/InformerState$Loading.toString ()Ljava/lang/String;
 INERT  class informer/InformerState$NotFound
+INERT  class informer/InformerState$OverLimit
+INERT  class informer/InformerState$Polling
 INERT  class informer/InformerState$Reconnecting
 INERT  informer/InformerState$Synced.INSTANCE Lio/github/johnnycube/kubekmp/client/informer/InformerState$Synced;
 INERT  informer/InformerState$Synced.equals (Ljava/lang/Object;)Z

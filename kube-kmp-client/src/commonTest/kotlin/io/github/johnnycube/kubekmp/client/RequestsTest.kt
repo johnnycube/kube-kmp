@@ -161,6 +161,64 @@ class RequestsTest {
     }
 
     @Test
+    fun deletingEverythingHasToBeSaid() {
+        val shop = pods.inNamespace("shop")
+        val refused = listOf(
+            ListOptions(),
+            ListOptions(labelSelector = ""),
+            ListOptions(labelSelector = " "),
+            ListOptions(fieldSelector = "\t"),
+            ListOptions(fieldSelector = " , "),
+            ListOptions(labelSelector = "app=x", fieldSelector = ""),
+        )
+        for (list in refused) {
+            assertFailsWith<IllegalArgumentException>("$list") { KubeRequests.deleteCollection(shop, list, DeleteOptions()) }
+        }
+        for (list in refused.drop(1) + ListOptions(labelSelector = "app=x")) {
+            assertFailsWith<IllegalArgumentException>("$list") {
+                KubeRequests.deleteCollection(shop, list, DeleteOptions(), everything = true)
+            }
+        }
+        val all = KubeRequests.deleteCollection(shop, ListOptions(), DeleteOptions(), everything = true)
+        assertEquals("/api/v1/namespaces/shop/pods", all.pathAndQuery)
+        val byField = KubeRequests.deleteCollection(shop, ListOptions(fieldSelector = "status.phase=Failed"), DeleteOptions())
+        assertEquals("/api/v1/namespaces/shop/pods?fieldSelector=status.phase%3DFailed", byField.pathAndQuery)
+    }
+
+    @Test
+    fun anObjectWriteNeverReachesIntoAPodOrANode() {
+        for (name in listOf("exec", "attach", "portforward", "proxy")) {
+            val target = pods.obj("a", "shop").subresource(name)
+            assertFailsWith<IllegalArgumentException>(name) { KubeRequests.update(target, pod, UpdateOptions()) }
+            assertFailsWith<IllegalArgumentException>(name) { KubeRequests.patch(target, Patch.Merge("{}"), PatchOptions()) }
+            assertFailsWith<IllegalArgumentException>(name) { KubeRequests.delete(target, DeleteOptions()) }
+        }
+        assertEquals("/api/v1/namespaces/shop/pods/proxy", KubeRequests.delete(pods.obj("proxy", "shop"), DeleteOptions()).path)
+    }
+
+    @Test
+    fun aDeleteAnswerWithoutAnObjectIsStillADelete() {
+        for ((code, body) in listOf(204 to "", 200 to " \n", 202 to "OK", 200 to """["a"]""")) {
+            val deleted = assertIs<DeleteResult.Deleted>(KubeResponses.delete(code, body, JsonLimits()))
+            assertEquals(code, deleted.status.code)
+            assertTrue(deleted.status.isSuccess)
+            assertNull(deleted.status.details)
+        }
+    }
+
+    @Test
+    fun aDeleteAnswerPastTheLimitsIsNoObjectThatIsGone() {
+        // The object has a finalizer, so it is still there: Deleted would say the opposite.
+        val terminating = """{"kind":"ConfigMap","metadata":{"name":"a","deletionTimestamp":"2026-01-01T00:00:00Z",""" +
+            """"finalizers":["example.com/hold"]},"data":{"a":"1","b":"2","c":"3"}}"""
+        assertIs<DeleteResult.Object>(KubeResponses.delete(200, terminating, JsonLimits()))
+        for (limits in listOf(JsonLimits(maxElements = 5), JsonLimits(maxDepth = 1))) {
+            val error = assertFailsWith<KubeException.Decode> { KubeResponses.delete(200, terminating, limits) }
+            assertTrue(error.overLimit)
+        }
+    }
+
+    @Test
     fun patchesCarryTheirContentType() {
         val scale = deployments.obj("api", "shop").subresource("scale")
         val merge = KubeRequests.patch(scale, Patch.Merge("""{"spec":{"replicas":3}}"""), PatchOptions(), defaultFieldManager = "pock8s")
@@ -297,7 +355,7 @@ class ResponsesTest {
         assertEquals(200, status.status?.code)
         assertEquals(DeleteCollectionResult.Unlisted(), KubeResponses.deletedCollection(200, "", limits))
         assertEquals(DeleteCollectionResult.Unlisted(), KubeResponses.deletedCollection(200, """{"kind":"Something"}""", limits))
-        // Not even JSON: the delete has happened all the same, so this is no failure either.
+        // Not even JSON: the delete has likely happened all the same, so this is no failure either.
         assertEquals(DeleteCollectionResult.Unlisted(), KubeResponses.deletedCollection(200, "not json", limits))
         assertEquals(DeleteCollectionResult.Unlisted(), KubeResponses.deletedCollection(200, """["a"]""", limits))
     }

@@ -7,7 +7,9 @@ package io.github.johnnycube.kubekmp.client
  *
  * A class that wraps a client with delegation (`class Logged(c: KubeClient) : KubeClient by c`) keeps compiling when a
  * member is added, as long as it overrides only some members: opt in with `@OptIn(KubeClientImplementation::class)` on
- * the class. A class that implements every member itself takes on the risk the marker names.
+ * the class. Such a wrapper covers the reads: `writer(check)` is no member of [KubeClient] and throws
+ * [IllegalArgumentException] on the wrapper, so take the writer from the wrapped client. A class that implements every
+ * member itself takes on the risk the marker names.
  */
 @RequiresOptIn(
     level = RequiresOptIn.Level.ERROR,

@@ -44,6 +44,65 @@ The public classes are no data classes any more, so that 1.x can add properties 
   opt-in of its own (a writer still needs `KubeWriteApi`); `FakeKubeClient` hands out real ones for tests. The opt-in to
   `KubeWriteApi` does not cover implementing a writer.
 
+- **A token that no header can carry is never sent**: one that is empty or has a character outside visible ASCII, a line
+  break at its end for example, fails the call with `CREDENTIALS_UNAVAILABLE` and `CredentialProblem.MALFORMED_TOKEN`. OkHttp
+  put such a token into the message of its exception.
+- **Failures say what is wrong as a value**: `TransportFailure.Tls` has a `reason` (`TlsProblem`: the host name, the dates, the
+  issuer), and `KubeException.Unauthenticated`, `Credentials.LoginRequired` and `Credentials.Unavailable` a `problem`
+  (`CredentialProblem`).
+- **An informer whose answer is past a limit waits in a state of its own**, `InformerState.OverLimit`: it keeps its data and lists
+  again after `parkedRetry`, a minute, instead of asking for the same answer for ever. **Breaking for an exhaustive `when` over
+  `InformerState`.** `KubeException.Decode.overLimit` tells such an answer from one that is no JSON.
+- **A connection that breaks after the TLS handshake is `ConnectionLost`**, not `Tls`, so a read is tried again.
+- **A watch or a followed log on a connection that died without a word ends**: `Timeouts.http2Ping`, 30 seconds unless set, zero
+  for none, sends HTTP/2 pings and fails the connection whose answer does not come. The JVM engine only. It does not cover a
+  new connection whose TLS handshake stalls: a followed log still waits there.
+- Open streams no longer share the 64 threads of `Dispatchers.IO` with every other call, a WebSocket is never compressed,
+  and a pin may name a serving certificate that the trust itself holds.
+- `group`, `version` and `plural` on `ResourceRef`, `CollectionRef` and `ObjectRef`.
+
+- **An exec or a port-forward that fell behind ends its connection at once.** Past `maxStreamBacklogBytes` (or
+  `maxBufferedBytes`) the session failed, but the engine went on taking in what the server sent for as long as the block ran.
+  Each unread frame now counts 64 bytes more than its data, so that tiny frames are bounded too.
+- The engine of plain http clusters refuses a WebSocket frame over `maxWebSocketFrameBytes` by its header, before it takes
+  memory for it, also when the frame comes together with the answer to the upgrade.
+- **No Ktor exception with the request in it leaves the client.** A request that could not be built fails with
+  `TransportFailure.Protocol` and a fixed message; one on a closed engine with `KubeClientClosedException`; a request that the
+  engine cancelled by itself with `ConnectionLost`, not as a cancellation of the caller.
+- An error answer whose body does not end is given up after the read timeout; the failure still has the code.
+- **An informer tells more ends apart.** `InformerState.Polling`: the resource can be listed but not watched (405), and the
+  informer lists it every `parkedRetry`. `KubeException.Api.isMethodNotAllowed` is new. **Breaking for an exhaustive `when` over
+  `InformerState`.** Without credentials for the moment it reconnects instead of ending, but it ends for a
+  `CredentialProblem` that a person has to solve, such as a malformed token or a CA that is not verified. Closing the client
+  completes the snapshots, at once also between two tries. A page after the first one is tried again before the list
+  starts over. A watch that a server ends within a second is opened again after the backoff, no longer in a loop.
+- The discovery cache reads at most 1,000 group versions, drops the documents of APIs that are gone, and shares one failure
+  among the callers that wait for one load.
+- The headers of a workload's answer (`serviceProxyGet`) are no warnings of the API server, and the request log names only a few
+  harmless ones.
+
+- **Every stop of `OidcCredentialSource` names its `CredentialProblem`**: no session, session expired, ID token rejected, login
+  to be confirmed again, server not confirmed, CA changed, provider unreachable. An app need not read the text.
+- **A session does not stop working after a slow failure or a clock change.** The cooldown after a failed refresh counts from
+  its end, so callers that waited for it share it; a clock set back neither stretches it nor makes an old token look fresh.
+  Lifetimes at the ends of a `Long` no longer wrap to 24 hours.
+- **Only a cancelled caller sees a `CancellationException` from a session.** A cancelled registry throws
+  `IllegalStateException`, and a cancellation that the token endpoint or a store threw by itself is a failure like any other.
+- **The loopback redirect listens on `::1` too**, on the same port, because `localhost` is both; a port that another program holds
+  on one of them counts as taken. It serves connections side by side: one that sends nothing no longer holds up the callback
+  for ten seconds.
+- `KtorOidcClient` no longer answers from its cache for another spelling of the issuer than the document names.
+- **The import report calls a context ready only when the transport takes it**: a host with `_`, an odd path, a server name that is
+  no DNS name and a CA bundle with a private key are blocked with their finding, instead of a throw when the client is built.
+- Reading and writing YAML, and the import report, take time in proportion to the text also for hostile text: a long
+  `1:1:1:...` overflowed the stack of the encoder, and a long argument full of `eyJ` held the import for many minutes.
+- The lists and sets that the whole process shares (`AuthorizationRequest.RESERVED_PARAMETERS`, `LoopbackPort.KUBELOGIN`,
+  `ChannelProtocol.OFFERED`, `KubeTable.SYNTHESIZED_COLUMNS`) cannot be changed through a cast.
+- `FakeKubeClient(defaultFieldManager = ...)` stands for a client with `KubeClientConfig.defaultFieldManager`. The fake is a
+  Kubernetes 1.37 unless a test says otherwise; it said 1.31.
+- The KDoc of `KubeWriter` has a table of what each failure says about the cluster: not sent, refused, unknown but likely
+  applied, unknown.
+
 ## Migration
 
 | 0.5.0 | Now |
@@ -55,6 +114,35 @@ The public classes are no data classes any more, so that 1.x can add properties 
 | `ExecConfig.hashCode` left out `env` and `apiVersion`, and `toString` left out `apiVersion` | Both take them in |
 | A class that implements `KubeClient`, also with `by` (`object : KubeClient by fake { ... }`) | The same, with `@OptIn(KubeClientImplementation::class)` on it or on the function around it |
 | A class that implements `KubeWriter`, `ExecSession`, `PortForwardConnection` or `LocalPortForward`, also with `by` (`class Hooked(w: KubeWriter) : KubeWriter by w`) | The same, with `@OptIn(KubeHandleImplementation::class)`; or take the handle `FakeKubeClient` gives |
+| An object or a Table row past `JsonLimits` came with placeholders and `truncated = true` | The read fails with `KubeException.Decode` and `overLimit`, a list as a whole. Too many values: read it in smaller pages. Too deep: one such object blocks every list, watch and informer of its collection until it is changed or deleted. `KubeObject.truncated`, the parameters `truncated` and `JsonLimits.PLACEHOLDER_KEY` are gone, `KubeJson` returns the tree itself |
+| `JsonLimits` allowed 2,000,000 values, a watch line 8 MiB | 1,000,000 values and 4 MiB; both can be set |
+| `TransportFailure.Tls`, an object | A class: `is TransportFailure.Tls`, and `Tls()` to build one |
+| `ObjectRef(resource, namespace, name, subresource)` | `resource.obj(name, namespace)` and `.subresource(...)`; a Namespace has only `status` and `finalize` |
+| `DeleteOptions()` left the propagation policy to the server | `propagationPolicy` is `BACKGROUND`, as with kubectl; null leaves it to the server |
+| `TransportConfig.DEFAULT_USER_AGENT` | Gone; `TransportConfig().userAgent` is `kube-kmp/` and the version of the build |
+| `writer.deleteCollection(target)` and `ListOptions()` or a blank selector there: every object was deleted | `list` has no default. Name a selector, or say it: `deleteCollection(target, ListOptions(), everything = true)`. A blank selector is refused with `IllegalArgumentException` |
+| `TokenSet(idToken, refreshToken, expiresAtEpochSeconds, obtainedAtEpochSeconds, ...)` | `TokenSet(idToken, refreshToken, obtainedAtEpochSeconds, expiresAtEpochSeconds, ...)`. **Code that passes them by position compiles and means something else: name them.** An expiry before the issue time is an `IllegalArgumentException`, so swapped times fail at once |
+| `OidcLoginFlow.login(identity, receivers, openBrowser, extraParameters, beforeExchange)`, two functions | One: `login(identity, receivers, beforeExchange, extraParameters, openBrowser)`; `beforeExchange` and `extraParameters` have defaults. **The lambda after the parentheses is now `openBrowser`**. Named arguments stay as they are |
+| `YamlSchema.Kubernetes`, `Core`; `YamlDecodeException.Kind.Syntax`, `Limit`, `DuplicateKey`, `Unsupported`, `InvalidValue` | `KUBERNETES`, `CORE`; `SYNTAX`, `LIMIT`, `DUPLICATE_KEY`, `UNSUPPORTED`, `INVALID_VALUE`, as the other enums |
+| `YamlLimits.Descriptor` | `YamlLimits.Small`, the same limits |
+| `KubeYaml.decode(text)` held the text to `YamlLimits.Kubeconfig` | To `YamlLimits.Manifests`, as `decodeAll` does. For a kubeconfig pass `YamlLimits.Kubeconfig`, or use `Kubeconfig.fromYaml`, which does |
+| `Kubeconfig.parseJson` had no limit, took the last of two equal keys and named an `offset` | The same as `fromYaml`: 1 MiB, `DUPLICATE_KEY`, `line L, column C` |
+| `FakeKubeClient().serverVersion()` was 1.31 | 1.37. A test that compares it names it: `FakeKubeClient(version = ServerVersion("1", "31", "v1.31.0"))` |
+| `ApplyOptions(fieldManager, force, dryRun, fieldValidation)` | `ApplyOptions(fieldManager, dryRun, force, fieldValidation)`: the dry run first, as in the other options. **Code that passes them by position compiles and means something else: name them** |
+| `watchTable(target)` asked for whole objects | For their metadata, as `listTable`. Pass `TableOptions(IncludeObject.OBJECT)` for whole ones |
+| `update`, `patch` and `delete` on the subresource `exec`, `attach`, `portforward` or `proxy` | Refused with `IllegalArgumentException`, as `get` does |
+| `delete` answered with 204 or without JSON failed with `KubeException.Decode` | `DeleteResult.Deleted`, with a status made from the HTTP code and without details. It may be the answer of a proxy: read the object to be sure. An answer past `JsonLimits` still fails |
+| `execAndCollect` with input on a v4 server started the command, then failed | Only v5 is offered: the upgrade is refused and nothing starts. `protocols` without `V5` is an `IllegalArgumentException` |
+| `DiscoveryIndex.resolveAll` ranked short names first | Plurals, singulars, short names, kinds, as kubectl |
+| A class that implements `DiscoveryCache` | The same, with `@OptIn(KubeHandleImplementation::class)` |
+| `forwardLocalPort` ended with an `IOException` when its listener failed | `LocalBindException` |
+| `InformerMachine`, `KeyedStore`, `ChannelCodec`, `StreamFrame`, `DiscoveryDocuments`, `DiscoveryDocument`, `LegacyApiGroup` | `@InternalKubeKmpApi`: plumbing without a promise. `InformerMachine.WATCH_SETTLE` is `InformerOptions.WATCH_SETTLE` |
+| `InformerState.Unauthenticated` for `CREDENTIALS_UNAVAILABLE` | `InformerState.Reconnecting`, with the error as `cause`; still `Unauthenticated` for the problems that a person has to solve |
+| `KubeObject.long(...)` and `boolean(...)` from Java, which no Java code could call | `longAt` and `booleanAt` in Java, the same names as before in Kotlin |
+| A host with a dot at the end in `ServerEndpoint.of(scheme, host, ...)` | Refused there, as `ServerEndpoint.parse` and the kubeconfig import refused it before; its `origin` failed. Leave the dot out |
+| A `serverName` with a dot at the end | Refused when it is set: no TLS server name may end in one, and each handshake failed |
+| OkHttp and Ktor's OkHttp engine on the compile class path of a user | At run time only; an app that uses them itself names them |
+| `CredentialExecutor`, `AttemptOutcome`, `RetryDecision` and `RetryPolicy.decide`, `TableWatchDecoder`, `WatchFrame`, `WatchEvents` | `@InternalKubeKmpApi`: plumbing without a promise |
 | Code compiled against 0.5.0 that calls the `ListOptions` constructor or `RawGet.of` | Compile again: both have a new last parameter, `maxBodyBytes`; the source stays as it is |
 
 ## Build
@@ -76,7 +164,7 @@ The public classes are no data classes any more, so that 1.x can add properties 
   `com.vanniktech.maven.publish` makes each module as `io.github.johnnycube:kube-kmp-<module>` and, for Maven,
   `kube-kmp-<module>-jvm`: JVM only, all at one version through constraints, with sources, a documentation jar, a full POM,
   `LICENSE` and `NOTICE` in every jar and a CycloneDX SBOM beside each JVM artifact. `checkPublication` checks what it made,
-  and `publication/consumer`, a build of its own, compiles and runs against it. CI makes it on every commit, signed with a key
+  and `publication/consumer`, a build of its own, compiles against it and runs on Java 17. CI makes it on every commit, signed with a key
   made for the run, and uploads nothing. An ordinary build is unchanged; the iOS targets are now added by the root build.
   `-Pkubekmp.publication` and `-Pkubekmp.next` take no value or `true`; `=false` leaves them out, and any other value fails.
 - `NOTICE` names the repository, and in the jars the tag of the version.
@@ -96,6 +184,14 @@ The public classes are no data classes any more, so that 1.x can add properties 
 - `compatibility/release_docs.py` checks, ahead of the tag, that the notes of a release are no draft and that the README,
   `SECURITY.md` and the roadmap say nothing that is true only before it, such as "Nothing is on Maven Central yet". CI runs
   it on a commit that prepares a release, and `release.yml` on the tag.
+- `release.yml` runs the live suite of `compatibility.yml` on the tagged commit before the upload, and compares the fingerprint
+  of the release key with `SECURITY.md`. `release_docs.py` also wants a row for the release in the matrix of
+  `docs/COMPATIBILITY.md`.
+- `api_baseline.py` refuses an interface or class of a baseline that turns sealed, and a baseline holds nothing that only iOS has.
+- `checkPublication` refuses OkHttp in the compile scope of a POM: no signature names it.
+- `LiveServiceProxyTest` is part of the live suite in `compatibility.yml`. It takes either answer to a missing Service without
+  a port number: 404 on Kubernetes 1.34 to 1.36, no endpoints on 1.37.
+- The rehearsal of the publication runs `publication/consumer` on Java 17, which `mise.toml` now names beside JDK 27.
 - `compatibility.yml` tests only the commit a run starts from; it no longer takes a `ref`. CodeQL can be started by hand.
 - `mise.toml` names the JDK and the tools of a developer and of CI. `.pre-commit-config.yaml` has the checks of a commit.
 

@@ -1,5 +1,7 @@
 package io.github.johnnycube.kubekmp.transport
 
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.okhttp.OkHttpConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import okhttp3.Request
@@ -10,6 +12,14 @@ import okio.ByteString
 import java.util.concurrent.ConcurrentHashMap
 
 internal actual fun platformQueuedBytes(call: Job): Long? = OkHttpWebSockets.open[call]?.queueSize()
+
+internal actual fun platformAbort(call: Job): Boolean {
+    val webSocket = OkHttpWebSockets.open[call] ?: return false
+    webSocket.cancel()
+    return true
+}
+
+internal actual fun platformTakesFrameLimit(engine: Any): Boolean = (engine as? HttpClientEngine)?.config !is OkHttpConfig
 
 /**
  * The WebSocket factory of the engines of [OkHttpEngineFactory]. It makes OkHttp's send queue visible and keeps it
@@ -22,6 +32,8 @@ internal actual fun platformQueuedBytes(call: Job): Long? = OkHttpWebSockets.ope
  * - Past [OKHTTP_MAX_QUEUE_BYTES] OkHttp refuses a message and starts a normal close (1001), and Ktor ignores the
  *   refusal: the rest of the data would be lost while the session ends like a clean one. A message that would not
  *   fit fails the WebSocket instead ([WebSocket.cancel]), which the client reports as a lost connection.
+ * - A normal close leaves OkHttp receiving until the server answers it, for up to a minute, and Ktor's session would
+ *   queue all of that. What arrives after the call ended is dropped here.
  */
 internal class OkHttpWebSockets(internal val delegate: WebSocket.Factory) : WebSocket.Factory {
     override fun newWebSocket(request: Request, listener: WebSocketListener): WebSocket {
@@ -48,13 +60,20 @@ internal class OkHttpWebSockets(internal val delegate: WebSocket.Factory) : WebS
         }
     }
 
-    /** Forgets the WebSocket of [call] once it is closed or failed, so nobody waits on its queue any more. */
+    /**
+     * Forgets the WebSocket of [call] once it is closed or failed, so nobody waits on its queue any more, and drops the
+     * messages that arrive after the call ended, which nobody reads.
+     */
     private class Forgetting(private val call: Job, private val listener: WebSocketListener) : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) = listener.onOpen(webSocket, response)
 
-        override fun onMessage(webSocket: WebSocket, text: String) = listener.onMessage(webSocket, text)
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            if (call.isActive) listener.onMessage(webSocket, text)
+        }
 
-        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = listener.onMessage(webSocket, bytes)
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+            if (call.isActive) listener.onMessage(webSocket, bytes)
+        }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = listener.onClosing(webSocket, code, reason)
 

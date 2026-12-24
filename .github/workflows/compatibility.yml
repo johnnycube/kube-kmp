@@ -30,7 +30,7 @@ on:
       - 'compatibility/**'
       - .github/workflows/compatibility.yml
   workflow_dispatch:
-  # For a future release workflow: the gate before a tag is a green run for the commit that gets the tag.
+  # From release.yml: nothing is uploaded unless every minor was tested on the commit of the tag.
   workflow_call:
 
 # Every job only reads the repository. Nothing here needs a secret.
@@ -139,7 +139,7 @@ jobs:
 
       # A standard runner of a private repository has 2 cores, about 7 GB of memory and a small disk. Here the kind
       # node (API server, etcd, kubelet, the sample pods: about 1 GB) runs beside the Gradle daemon and the test JVM, so
-      # the daemon gets 3 GB instead of the 4 GB of pock8s's CI. Kotlin compiles inside the Gradle daemon (no separate
+      # the daemon gets 3 GB. Kotlin compiles inside the Gradle daemon (no separate
       # Kotlin daemon sits idle with its own heap), a JVM that runs out of memory exits instead of thrashing, and the
       # preinstalled toolchains this run never uses make room on the disk for the node image. The user home's
       # gradle.properties takes precedence over the repository's.
@@ -212,6 +212,7 @@ jobs:
           ./gradlew --no-build-cache --continue --stacktrace \
             :kube-kmp-client:jvmTest --rerun --tests '*.LiveConformanceTest' --tests '*.LiveApplyTest' \
             --tests '*.LiveExecTest' --tests '*.LivePortForwardTest' --tests '*.LiveInformerTest' \
+            --tests '*.LiveServiceProxyTest' \
             :kube-kmp-testing:jvmTest --rerun --tests '*.LiveWriteContractTest'
 
       # Fails unless every test class ran and every test passed: a skipped test, for example a log test without its
@@ -223,7 +224,7 @@ jobs:
         run: |
           python3 -B compatibility/results.py record --minor "$MINOR" --out "build/compatibility/$MINOR.json" \
             --expect LiveConformanceTest --expect LiveApplyTest --expect LiveExecTest --expect LivePortForwardTest \
-            --expect LiveInformerTest --expect LiveWriteContractTest \
+            --expect LiveInformerTest --expect LiveServiceProxyTest --expect LiveWriteContractTest \
             --set "commit=$COMMIT" --set "kind=$KIND_VERSION" --set "nodeImage=$NODE_IMAGE" --set "server=$SERVER_VERSION" \
             kube-kmp-client/build/test-results/jvmTest kube-kmp-testing/build/test-results/jvmTest
 

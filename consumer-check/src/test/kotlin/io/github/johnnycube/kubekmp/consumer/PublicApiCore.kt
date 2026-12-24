@@ -17,6 +17,7 @@ import io.github.johnnycube.kubekmp.client.UpdateOptions
 import io.github.johnnycube.kubekmp.client.WriteOptions
 import io.github.johnnycube.kubekmp.core.CollectionRef
 import io.github.johnnycube.kubekmp.core.Condition
+import io.github.johnnycube.kubekmp.core.CredentialProblem
 import io.github.johnnycube.kubekmp.core.FieldManagerConflict
 import io.github.johnnycube.kubekmp.core.FieldSet
 import io.github.johnnycube.kubekmp.core.GroupVersion
@@ -55,16 +56,14 @@ import io.github.johnnycube.kubekmp.core.StatusDetails
 import io.github.johnnycube.kubekmp.core.StatusReasons
 import io.github.johnnycube.kubekmp.core.TableColumn
 import io.github.johnnycube.kubekmp.core.TableRow
-import io.github.johnnycube.kubekmp.core.TableWatchDecoder
 import io.github.johnnycube.kubekmp.core.TableWatchEvent
 import io.github.johnnycube.kubekmp.core.TimeoutPhase
+import io.github.johnnycube.kubekmp.core.TlsProblem
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.core.UrlProblem
 import io.github.johnnycube.kubekmp.core.WarningsCollected
 import io.github.johnnycube.kubekmp.core.WatchEvent
-import io.github.johnnycube.kubekmp.core.WatchEvents
-import io.github.johnnycube.kubekmp.core.WatchFrame
 import io.github.johnnycube.kubekmp.core.WebUrl
 import io.github.johnnycube.kubekmp.core.collectWarnings
 import kotlinx.serialization.json.JsonArray
@@ -99,7 +98,7 @@ private class CoreApi {
     fun references(obj: KubeObject) {
         val gvr = GroupVersionResource(group = "", version = "v1", resource = "pods")
         val ref = ResourceRef(resource = gvr, namespaced = true)
-        val parts: List<Any> = listOf(ref.resource, ref.namespaced)
+        val parts: List<Any> = listOf(ref.resource, ref.namespaced, ref.group, ref.version, ref.plural)
         val inNamespace: CollectionRef = ref.inNamespace(namespace = "shop")
         val all: CollectionRef = ref.allNamespaces()
         val cluster: CollectionRef = ref.clusterWide()
@@ -107,14 +106,29 @@ private class CoreApi {
         val unnamespaced: ObjectRef = ref.obj(name = "node-1")
         val of: ObjectRef = ref.of(obj = obj)
         val collection = CollectionRef(resource = ref, scope = Scope.Namespace(name = "shop"))
-        val collectionParts: List<Any?> = listOf(collection.resource, collection.scope, collection.namespace)
+        val collectionParts: List<Any?> = listOf(
+            collection.resource,
+            collection.scope,
+            collection.namespace,
+            collection.group,
+            collection.version,
+            collection.plural,
+        )
         val item: ObjectRef = collection.obj(name = "api-1")
         val scopes: List<Scope> = listOf(Scope.Cluster, Scope.AllNamespaces, Scope.Namespace(name = "shop"))
         val namespaceName: String = Scope.Namespace(name = "shop").name
-        val full = ObjectRef(resource = ref, namespace = "shop", name = "api-1", subresource = "log")
-        val short = ObjectRef(resource = ref, namespace = null, name = "api-1")
-        val objectParts: List<Any?> = listOf(full.resource, full.namespace, full.name, full.subresource, full.collection, full.key)
-        val sub: ObjectRef = full.subresource(subresource = "status")
+        val objectParts: List<Any?> = listOf(
+            named.resource,
+            named.namespace,
+            named.name,
+            named.subresource,
+            named.collection,
+            named.key,
+            named.group,
+            named.version,
+            named.plural,
+        )
+        val sub: ObjectRef = named.subresource(subresource = "status")
         val key = ObjectKey(namespace = "shop", name = "api-1")
         val keyParts: List<String?> = listOf(key.namespace, key.name)
     }
@@ -142,13 +156,11 @@ private class CoreApi {
     }
 
     fun objects(raw: JsonObject, other: KubeObject) {
-        val obj = KubeObject(raw = raw, truncated = false)
-        val plain = KubeObject(raw = raw)
+        val obj = KubeObject(raw = raw)
         val parsed: KubeObject = KubeObject.parse(text = "{}", limits = JsonLimits(maxDepth = 64, maxElements = 1000))
         val byDefault: KubeObject = KubeObject.parse(text = "{}")
         val annotation: String = KubeObject.LAST_APPLIED_ANNOTATION
         val tree: JsonObject = obj.raw
-        val truncated: Boolean = obj.truncated
         val identity: List<String?> = listOf(obj.apiVersion, obj.kind, obj.name, obj.namespace, obj.uid, obj.resourceVersion)
         val parts: List<JsonObject?> = listOf(obj.metadata, obj.spec, obj.status)
         val numbers: List<Long?> = listOf(obj.generation, obj.observedGeneration)
@@ -288,7 +300,7 @@ private class CoreApi {
         val apiFlags: List<Boolean> = listOf(
             api.isUnauthorized, api.isCredentialRejection, api.isForbidden, api.isNotFound, api.isFieldManagerConflict,
             api.isConflict, api.isStaleConflict, api.isAlreadyExists, api.isGone, api.isInvalid, api.isBadRequest,
-            api.isTooManyRequests, api.isServerTimeout, api.isApplySchemaError, api.isRetryable,
+            api.isMethodNotAllowed, api.isTooManyRequests, api.isServerTimeout, api.isApplySchemaError, api.isRetryable,
         )
         val cause = IllegalStateException("cause")
         val unauthenticated = KubeException.Unauthenticated(
@@ -302,12 +314,30 @@ private class CoreApi {
             detail = null,
             cause = null,
             credentialsRenewed = true,
+            problem = CredentialProblem.SESSION_EXPIRED,
         )
-        val unauthenticatedParts: List<Any?> = listOf(unauthenticated.reason, unauthenticated.detail, renewed.credentialsRenewed)
-        val transport = KubeException.Transport(failure = TransportFailure.Tls, message = "tls", cause = cause)
+        val unauthenticatedParts: List<Any?> =
+            listOf(unauthenticated.reason, unauthenticated.detail, renewed.credentialsRenewed, renewed.problem)
+        val problems: List<CredentialProblem> = listOf(
+            CredentialProblem.CA_CHANGED,
+            CredentialProblem.CA_NOT_VERIFIED,
+            CredentialProblem.ID_TOKEN_REJECTED,
+            CredentialProblem.MALFORMED_TOKEN,
+            CredentialProblem.NOT_HTTPS,
+            CredentialProblem.NO_SESSION,
+            CredentialProblem.PROVIDER_UNREACHABLE,
+            CredentialProblem.REAUTHENTICATION_REQUIRED,
+            CredentialProblem.SERVER_NOT_CONFIRMED,
+            CredentialProblem.SESSION_EXPIRED,
+            CredentialProblem.STORE_LOCKED,
+            CredentialProblem.UNSPECIFIED,
+        )
+        val transport = KubeException.Transport(failure = TransportFailure.Tls(), message = "tls", cause = cause)
         val transportShort = KubeException.Transport(failure = TransportFailure.Unreachable)
         val failure: TransportFailure = transport.failure
-        val decode = KubeException.Decode(message = "bad json")
+        val decode = KubeException.Decode(message = "too many values", overLimit = true)
+        val decodeShort = KubeException.Decode(message = "bad json")
+        val overLimit: Boolean = decode.overLimit
         val notSent = KubeException.NotSent(reason = NotSentReason.CHECK_FAILED, attempt = 1, cause = cause)
         val notSentShort = KubeException.NotSent(reason = NotSentReason.REFUSED, attempt = 2)
         val notSentParts: List<Any> = listOf(notSent.reason, notSent.attempt)
@@ -319,7 +349,7 @@ private class CoreApi {
             is KubeException.NotSent -> "not sent"
         }
         val failures: List<TransportFailure> = listOf(
-            TransportFailure.Tls,
+            TransportFailure.Tls(reason = TlsProblem.HOST_NAME_MISMATCH),
             TransportFailure.CaChanged(pinnedSpkiSha256 = setOf(fingerprint), presentedSpkiSha256 = listOf(fingerprint)),
             TransportFailure.Timeout(phase = TimeoutPhase.CONNECT),
             TransportFailure.Unreachable,
@@ -328,6 +358,14 @@ private class CoreApi {
             TransportFailure.RedirectRefused,
             TransportFailure.InsecureTransportRefused,
             TransportFailure.Protocol(detail = "bad frame"),
+        )
+        val tlsProblem: TlsProblem = TransportFailure.Tls(reason = TlsProblem.UNKNOWN).reason
+        val tlsProblems: List<TlsProblem> = listOf(
+            TlsProblem.CERTIFICATE_EXPIRED,
+            TlsProblem.CERTIFICATE_NOT_YET_VALID,
+            TlsProblem.HOST_NAME_MISMATCH,
+            TlsProblem.UNKNOWN,
+            TlsProblem.UNTRUSTED_ISSUER,
         )
         val caChanged = TransportFailure.CaChanged(pinnedSpkiSha256 = setOf(fingerprint), presentedSpkiSha256 = emptyList())
         val caParts: List<Any> = listOf(caChanged.pinnedSpkiSha256, caChanged.presentedSpkiSha256)
@@ -396,7 +434,6 @@ private class CoreApi {
         val json = JsonLimits(maxDepth = 64, maxElements = 1000)
         val short = JsonLimits(maxDepth = 64)
         val parts: List<Int> = listOf(json.maxDepth, json.maxElements)
-        val placeholder: String = JsonLimits.PLACEHOLDER_KEY
     }
 
     fun managedFields(obj: KubeObject, entry: ManagedFieldsEntry, set: FieldSet) {
@@ -471,18 +508,12 @@ private class CoreApi {
         )
         val synthesized: List<TableColumn> = KubeTable.SYNTHESIZED_COLUMNS
         val isTable: Boolean = KubeTable.isTable(json = json)
-        val fromJson: KubeTable = KubeTable.fromJson(json = json, truncated = false)
-        val fromJsonByDefault: KubeTable = KubeTable.fromJson(json = json)
-        val fromTableOrList: KubeTable = KubeTable.fromTableOrList(json = json, truncated = false)
-        val fromTableOrListByDefault: KubeTable = KubeTable.fromTableOrList(json = json)
+        val fromJson: KubeTable = KubeTable.fromJson(json = json)
+        val fromTableOrList: KubeTable = KubeTable.fromTableOrList(json = json)
         val synthesizedRow: TableRow = KubeTable.synthesizeRow(obj = obj)
         val watchEvent = TableWatchEvent(columns = listOf(column), event = event, serverRendered = false)
         val shortWatchEvent = TableWatchEvent(columns = listOf(column), event = event)
         val watchParts: List<Any> = listOf(watchEvent.columns, watchEvent.event, watchEvent.serverRendered)
-        val decoder = TableWatchDecoder(slim = true, limits = JsonLimits(), initialColumns = emptyList())
-        val shortDecoder = TableWatchDecoder()
-        val decoded: List<TableWatchEvent> = decoder.decode(line = "{}")
-        val columns: List<TableColumn> = decoder.columns
     }
 
     fun watches(obj: KubeObject, status: KubeStatus) {
@@ -500,20 +531,6 @@ private class CoreApi {
         )
         val bookmark = WatchEvent.Bookmark(resourceVersion = "1")
         val bookmarkParts: List<Any> = listOf(bookmark.resourceVersion, bookmark.initialEventsEnd)
-        val frames: List<WatchFrame<KubeObject>> = listOf(
-            WatchFrame.Event(event = WatchEvent.Added(obj = obj)),
-            WatchFrame.Error(status = status),
-            WatchFrame.Skipped(type = "UNKNOWN"),
-        )
-        val frameParts: List<Any?> = listOf(
-            WatchFrame.Event(event = bookmark).event,
-            WatchFrame.Error(status = status).status,
-            WatchFrame.Skipped(type = null).type,
-        )
-        val annotation: String = WatchEvents.INITIAL_EVENTS_END_ANNOTATION
-        val frame: WatchFrame<KubeObject> = WatchEvents.parseLine(line = "{}", limits = JsonLimits())
-        val frameByDefault: WatchFrame<KubeObject> = WatchEvents.parseLine(line = "{}")
-        val event: WatchEvent<KubeObject>? = WatchEvents.eventOrThrow(frame = frame)
     }
 
     suspend fun warnings() {
@@ -605,5 +622,5 @@ private class CoreApi {
     }
 }
 
-// A companion that holds only constants is never named by a call: these name it.
-private val coreCompanions: List<Any> = listOf(JsonLimits.Companion, KubeException.Api.Companion)
+// A companion that holds only constants is never named by a call: this names it.
+private val coreCompanions: List<Any> = listOf(KubeException.Api.Companion)

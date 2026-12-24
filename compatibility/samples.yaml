@@ -1,7 +1,7 @@
 # The workloads the log tests of LiveConformanceTest read: a pod that runs (shop/web) and one that no node can take
-# (payments/batch-worker). The crash-looping payments/api of the pock8s workspace is left out: the previous log test
-# creates its own pod. The compatibility workflow applies this file to every fresh cluster with samples.sh; by hand,
-# apply it to a throwaway cluster before a live run. Images are pinned by digest.
+# (payments/batch-worker). There is no crash-looping pod: the previous log test creates its own pod. The compatibility
+# workflow applies this file to every fresh cluster with samples.sh; by hand, apply it to a throwaway cluster before a
+# live run. Images are pinned by digest.
 apiVersion: v1
 kind: Namespace
 metadata: {name: shop}
@@ -31,7 +31,7 @@ kind: Pod
 metadata: {name: batch-worker, namespace: payments, labels: {app: batch}}
 spec:
   # Pending on purpose: no node carries this label.
-  nodeSelector: {pock8s.example/gpu: "true"}
+  nodeSelector: {kube-kmp.example/gpu: "true"}
   containers:
     - name: worker
       image: docker.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec

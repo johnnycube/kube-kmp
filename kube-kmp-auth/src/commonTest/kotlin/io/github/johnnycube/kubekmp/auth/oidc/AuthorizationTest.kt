@@ -321,10 +321,46 @@ class TokenExpiryTest {
         assertEquals(now + 86_400, TokenExpiry.expiresAt(idTokenExpiresAt = now + 999_999, expiresInSeconds = null, nowEpochSeconds = now))
     }
 
+    /** Both numbers come from the provider's answer. At the ends of a Long the sums wrapped: an `exp` in the far past gave 24 hours. */
+    @Test
+    fun theLifetimeDoesNotOverflow() {
+        for (exp in listOf(Long.MIN_VALUE, Long.MIN_VALUE + now, -1L, 0L)) {
+            assertEquals(
+                now + 30,
+                TokenExpiry.expiresAt(idTokenExpiresAt = exp, expiresInSeconds = null, nowEpochSeconds = now),
+                "exp $exp",
+            )
+            assertEquals(
+                now + 30,
+                TokenExpiry.expiresAt(idTokenExpiresAt = exp, expiresInSeconds = 3_600, nowEpochSeconds = now),
+                "exp $exp",
+            )
+        }
+        assertEquals(now + 86_400, TokenExpiry.expiresAt(idTokenExpiresAt = Long.MAX_VALUE, expiresInSeconds = null, nowEpochSeconds = now))
+        assertEquals(now + 86_400, TokenExpiry.expiresAt(idTokenExpiresAt = null, expiresInSeconds = Long.MAX_VALUE, nowEpochSeconds = now))
+        assertEquals(
+            now + 300,
+            TokenExpiry.expiresAt(idTokenExpiresAt = now + 300, expiresInSeconds = Long.MAX_VALUE, nowEpochSeconds = now),
+        )
+        assertEquals(
+            now + 30,
+            TokenExpiry.expiresAt(idTokenExpiresAt = now + 300, expiresInSeconds = Long.MIN_VALUE, nowEpochSeconds = now),
+        )
+    }
+
     @Test
     fun skewIsAtMostHalfTheLifetime() {
-        assertEquals(60, TokenExpiry.refreshSkew(TokenSet(null, null, now + 3_600, now)))
-        assertEquals(20, TokenExpiry.refreshSkew(TokenSet(null, null, now + 40, now)))
+        assertEquals(60, TokenExpiry.refreshSkew(TokenSet(null, null, now, now + 3_600)))
+        assertEquals(20, TokenExpiry.refreshSkew(TokenSet(null, null, now, now + 40)))
+    }
+
+    /** By position, two swapped times would make a session that counts as expired at once and as issued in the future. */
+    @Test
+    fun swappedTimesAreRefused() {
+        val tokens = TokenSet(null, null, now, now + 40)
+        assertEquals(listOf(now, now + 40), listOf(tokens.obtainedAtEpochSeconds, tokens.expiresAtEpochSeconds))
+        assertFailsWith<IllegalArgumentException> { TokenSet(null, null, now + 40, now) }
+        TokenSet(null, null, now, now)
     }
 
     @Test

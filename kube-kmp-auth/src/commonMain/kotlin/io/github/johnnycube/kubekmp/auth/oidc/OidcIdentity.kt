@@ -101,8 +101,12 @@ public class ServerAllowList(
     public val servers: List<ServerOrigin> = servers.reversed().distinctBy { it.endpoint }.reversed()
 
     /**
-     * Decides whether [identity] may send its token to [server]. [server] should carry the CA fingerprint the
-     * transport verified for this connection; no token is sent before TLS verification and pinning succeed.
+     * Decides whether [identity] may send its token to [server], by the address and the CA fingerprint of [server].
+     *
+     * It knows nothing of the connection: the caller must see to it that the server's certificate is verified. A
+     * [server] without fingerprint is allowed when the entry has none either, which is right for a server verified
+     * against the system roots without a pin, and wrong for one that is not verified at all: never ask for a connection
+     * with `TlsTrust.InsecureAcknowledged`, and never send it a token. With a pin, pass the fingerprint the transport verified.
      */
     public fun check(identity: OidcIdentity, server: ServerOrigin): ServerBinding {
         require(identity.key == identityKey) { "The allow-list belongs to another identity" }

@@ -1,7 +1,8 @@
 # The tools of this repository beside Gradle, for CI and for your machine: `mise install` (https://mise.jdx.dev). mise.lock has
 # the checksum of each download; after a change here run `mise lock --platform linux-x64`.
 [tools]
-java = "temurin-27.0.1.1+4"
+# The first builds and tests. On the second, the oldest Java that the README promises, publication/consumer runs.
+java = ["temurin-27.0.1.1+4", "temurin-17.0.21.1+2"]
 actionlint = "1.7.12"
 "github:fleetlint/fleetlint" = "0.11.1"
 gitleaks = "8.30.1"

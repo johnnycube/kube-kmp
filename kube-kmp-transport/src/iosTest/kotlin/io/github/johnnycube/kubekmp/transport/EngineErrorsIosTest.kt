@@ -1,6 +1,7 @@
 package io.github.johnnycube.kubekmp.transport
 
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.TlsProblem
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.ktor.client.engine.darwin.DarwinHttpRequestException
 import platform.Foundation.NSError
@@ -29,5 +30,19 @@ class EngineErrorsIosTest {
         // A read is told Unreachable; the client tells a write ConnectionLost, since neverSent does not hold.
         assertEquals(TransportFailure.Unreachable, (EngineErrors.classify(darwin(-1009L)) as KubeException.Transport).failure)
         assertFalse(EngineErrors.neverSent(darwin(-1009L)))
+    }
+
+    @Test
+    fun aRefusedCertificateSaysWhyWhereTheCodeDoes() {
+        val reasons = mapOf(
+            -1200L to TlsProblem.UNKNOWN,
+            -1201L to TlsProblem.CERTIFICATE_EXPIRED,
+            -1202L to TlsProblem.UNKNOWN,
+            -1203L to TlsProblem.UNTRUSTED_ISSUER,
+            -1204L to TlsProblem.CERTIFICATE_NOT_YET_VALID,
+        )
+        for ((code, reason) in reasons) {
+            assertEquals(TransportFailure.Tls(reason), (EngineErrors.classify(darwin(code)) as KubeException.Transport).failure, "$code")
+        }
     }
 }

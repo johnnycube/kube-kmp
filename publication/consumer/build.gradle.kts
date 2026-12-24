@@ -58,9 +58,12 @@ subprojects {
         }
     }
 
-    // OlderKotlinUse.kt compiles with what the artifacts export, and Main.kt runs with what they bring along.
+    // OlderKotlinUse.kt compiles with what the artifacts export, and Main.kt runs with what they bring along, on the oldest Java
+    // that the README promises. Without a Java 17 the build fails; it never runs on another.
+    val java17 = extensions.getByType<JavaToolchainService>().launcherFor { languageVersion = JavaLanguageVersion.of(17) }
     val main = extensions.getByType<SourceSetContainer>()["main"]
     val runs = tasks.register<JavaExec>("runs") {
+        javaLauncher = java17
         classpath = main.runtimeClasspath
         mainClass = "MainKt"
         maxHeapSize = "256m"

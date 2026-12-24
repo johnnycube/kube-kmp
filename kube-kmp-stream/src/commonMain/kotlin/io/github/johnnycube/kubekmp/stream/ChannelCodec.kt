@@ -1,10 +1,11 @@
 package io.github.johnnycube.kubekmp.stream
 
+import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
+import io.github.johnnycube.kubekmp.core.JsonLimits
 import io.github.johnnycube.kubekmp.core.KubeException
+import io.github.johnnycube.kubekmp.core.KubeJson
 import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.TransportFailure
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /** Channels of the remote command protocol. The first byte of every WebSocket frame names one. */
@@ -32,14 +33,18 @@ public enum class StreamChannel(
 }
 
 /** A decoded frame received from the server. */
+@InternalKubeKmpApi
 public sealed interface StreamFrame {
     /** Output of the command. */
+    @InternalKubeKmpApi
     public class Stdout(public val data: ByteArray) : StreamFrame
 
     /** Error output of the command. */
+    @InternalKubeKmpApi
     public class Stderr(public val data: ByteArray) : StreamFrame
 
     /** The command ended. [exitCode] is 0 on success and null when the server gave none. */
+    @InternalKubeKmpApi
     public class Exit(public val exitCode: Int?, public val status: KubeStatus) : StreamFrame {
         override fun equals(other: Any?): Boolean = other is Exit && other.exitCode == exitCode && other.status == status
 
@@ -53,6 +58,7 @@ public sealed interface StreamFrame {
     }
 
     /** A frame on a channel this client does not know. It is ignored, never fatal. */
+    @InternalKubeKmpApi
     public class Unknown(public val channel: Int) : StreamFrame {
         override fun equals(other: Any?): Boolean = other is Unknown && other.channel == channel
 
@@ -62,6 +68,7 @@ public sealed interface StreamFrame {
     }
 
     /** An empty frame. Servers send these as channel openers. */
+    @InternalKubeKmpApi
     public data object Empty : StreamFrame
 }
 
@@ -83,8 +90,14 @@ public enum class ChannelProtocol(
     ;
 
     public companion object {
-        /** Subprotocols to offer, in order of preference. */
-        public val OFFERED: List<ChannelProtocol> = listOf(V5, V4)
+        /** Subprotocols to offer, in order of preference. One list for the whole process: read-only, also through a cast. */
+        public val OFFERED: List<ChannelProtocol> = object : AbstractList<ChannelProtocol>() {
+            private val offered = listOf(V5, V4)
+
+            override val size: Int get() = offered.size
+
+            override fun get(index: Int): ChannelProtocol = offered[index]
+        }
 
         /**
          * The protocol the server selected, from its `Sec-WebSocket-Protocol` answer. Throws
@@ -106,20 +119,19 @@ public enum class ChannelProtocol(
  * Encodes and decodes frames of the negotiated `channel.k8s.io` WebSocket subprotocol used by exec and attach.
  * Pure byte work without I/O, so it is tested without a server.
  *
- * Contract for the WebSocket session built on it (next phase):
- * - Offer [ChannelProtocol.OFFERED]; build the codec from [ChannelProtocol.negotiated] and abort the session
- *   when that throws.
- * - Use the same TLS configuration, engine and credentials as REST calls of the cluster, and set the
- *   engine's maximum frame size to `TransportLimits.maxWebSocketFrameBytes`.
+ * Contract for the WebSocket session built on it ([ExecSessions]):
+ * - Offer the protocols of [ExecOptions.protocols]; build the codec from [ChannelProtocol.negotiated] and end the
+ *   session when that throws.
+ * - Use the same TLS configuration, engine and credentials as REST calls of the cluster, and check the size of a
+ *   message against `TransportLimits.maxWebSocketFrameBytes` before it is decoded.
  * - A bearer token in `Sec-WebSocket-Protocol` (`base64url.bearer.authorization.k8s.io.`) is a secret; log
  *   headers only through `SensitiveHeaders.redact`.
  */
+@InternalKubeKmpApi
 public class ChannelCodec(
     /** The protocol the server selected. */
     public val protocol: ChannelProtocol,
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
-
     /** A stdin frame. */
     public fun encodeStdin(data: ByteArray): ByteArray = frame(StreamChannel.STDIN, data)
 
@@ -154,10 +166,8 @@ public class ChannelCodec(
     private fun decodeExit(payload: ByteArray): StreamFrame {
         val text = payload.decodeToString()
         val parsed = try {
-            json.parseToJsonElement(text) as? JsonObject
-        } catch (e: SerializationException) {
-            null
-        } catch (e: IllegalArgumentException) {
+            KubeJson.parse(text, STATUS_LIMITS) as? JsonObject
+        } catch (_: KubeException.Decode) {
             null
         } ?: return StreamFrame.Exit(exitCode = null, status = KubeStatus(code = 0, status = "Failure", message = text))
         val status = KubeStatus.fromJson(parsed)
@@ -174,5 +184,10 @@ public class ChannelCodec(
         result[0] = channel.id.toByte()
         payload.copyInto(result, destinationOffset = 1)
         return result
+    }
+
+    private companion object {
+        /** A `Status` is small; the limits are those of an error answer's. */
+        val STATUS_LIMITS = JsonLimits(maxDepth = 16, maxElements = 10_000)
     }
 }

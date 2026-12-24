@@ -235,7 +235,7 @@ for (event in Parse(settings).parse(text)) builder.accept(event)   // iterative 
 
 // 3. Map library exceptions to our own, keeping only line, column and a sanitised reason; never attach the cause.
 catch (e: MarkedYamlEngineException) {
-    throw YamlDecodeException(Syntax, e.problemMark.line1(), e.problemMark.column1(), sanitizeReason(e.problem))
+    throw YamlDecodeException(Kind.SYNTAX, e.problemMark.line1(), e.problemMark.column1(), sanitizeReason(e.problem))
 }
 ```
 
@@ -243,8 +243,9 @@ The builder (iterative, one explicit stack) enforces: `maxDepth` (256 for manife
 (2,000,000 / 200,000, counted after alias expansion), `maxAliasExpandedNodes` (100,000 / 10,000), `maxDocuments`
 (10,000 / 100), `maxKeyChars` (4,096), duplicate keys, scalar keys only, core tags only (`str`, `int`, `float`,
 `bool`, `null`, `binary` and `timestamp` as strings, `map`, `seq`), anchors only to closed nodes of the same document,
-non-finite floats rejected. Presets: `YamlLimits.MANIFESTS` (8 MiB) and `YamlLimits.KUBECONFIG` (1 MiB, fits any
-QR code and real kubeconfig); descriptors should get their own (256 KiB, depth 64). `maxDepth` should be the same
+non-finite floats rejected. Presets: `YamlLimits.Manifests` (8 MiB) and `YamlLimits.Kubeconfig` (1 MiB, fits any
+QR code and real kubeconfig); small files of a known shape get `YamlLimits.Small` (256 KiB, depth 64).
+`maxDepth` should be the same
 constant as the transport's JSON depth limit (finding 12), so a tree from YAML and a tree from the API server are
 equally safe for recursive consumers.
 
@@ -255,9 +256,9 @@ the dependency already publishes wasmJs). Package `io.github.johnnycube.kubekmp.
 
 ```kotlin
 public object KubeYaml {
-    public fun decode(text: String, limits: YamlLimits = YamlLimits.Kubeconfig, schema: YamlSchema = YamlSchema.Kubernetes): JsonElement
-    public fun decodeAll(text: String, limits: YamlLimits = YamlLimits.Manifests, schema: YamlSchema = YamlSchema.Kubernetes): List<JsonElement>
-    public fun decodeAllWithPositions(text: String, limits: YamlLimits = YamlLimits.Manifests, schema: YamlSchema = YamlSchema.Kubernetes): List<YamlDocument>
+    public fun decode(text: String, limits: YamlLimits = YamlLimits.Manifests, schema: YamlSchema = YamlSchema.KUBERNETES): JsonElement
+    public fun decodeAll(text: String, limits: YamlLimits = YamlLimits.Manifests, schema: YamlSchema = YamlSchema.KUBERNETES): List<JsonElement>
+    public fun decodeAllWithPositions(text: String, limits: YamlLimits = YamlLimits.Manifests, schema: YamlSchema = YamlSchema.KUBERNETES): List<YamlDocument>
     public fun encode(element: JsonElement, options: YamlEncodeOptions = YamlEncodeOptions()): String
     public fun encodeAll(elements: List<JsonElement>, options: YamlEncodeOptions = YamlEncodeOptions()): String
 }
@@ -265,13 +266,13 @@ public object KubeYaml {
 public class YamlLimits(
     val maxInputChars: Int, val maxDepth: Int, val maxNodes: Int,
     val maxAliasExpandedNodes: Int, val maxDocuments: Int, val maxKeyChars: Int,
-) { public companion object { public val Manifests: YamlLimits; public val Kubeconfig: YamlLimits; public val Descriptor: YamlLimits } }
+) { public companion object { public val Manifests: YamlLimits; public val Kubeconfig: YamlLimits; public val Small: YamlLimits } }
 
-public enum class YamlSchema { Kubernetes, Core }
+public enum class YamlSchema { KUBERNETES, CORE }
 
 /** Never carries input text and never has a cause. line and column are 1-based, 0 when there is no position. */
 public class YamlDecodeException(public val kind: Kind, public val line: Int, public val column: Int, public val reason: String) : Exception() {
-    public enum class Kind { Syntax, Limit, DuplicateKey, Unsupported, InvalidValue }
+    public enum class Kind { SYNTAX, LIMIT, DUPLICATE_KEY, UNSUPPORTED, INVALID_VALUE }
 }
 
 public class YamlPosition(val line: Int, val column: Int)
@@ -281,7 +282,7 @@ public class YamlEncodeOptions(val sortKeys: Boolean = false)
 
 `kube-kmp-config` adds `Kubeconfig.fromYaml(text: String): Kubeconfig` and `Kubeconfig.fromYamlAll(text): List<Kubeconfig>`
 on top of `KubeYaml.decode` with `YamlLimits.Kubeconfig`; `fromJson` stays the core. The app uses `decodeAll` for
-pasted manifests, `decodeAllWithPositions` with `YamlLimits.Descriptor` for descriptors, and `encode`
+pasted manifests, `decodeAllWithPositions` with `YamlLimits.Small` for descriptors, and `encode`
 for the YAML viewer. A later addition for the viewer: an outline (line ranges per JSON pointer) for folding,
 which the emitter can produce in the same pass. Whether `YamlDecodeException` becomes a case of the planned sealed
 `KubeException.Decode` is left to that module's design; it must keep the "no cause, no input" rule either way.

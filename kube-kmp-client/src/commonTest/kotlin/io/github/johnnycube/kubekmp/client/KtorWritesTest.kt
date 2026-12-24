@@ -3,16 +3,20 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.client.MockApi.Companion.BASE
 import io.github.johnnycube.kubekmp.core.FieldManagerConflict
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.JsonLimits
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.StatusCauseReasons
+import io.github.johnnycube.kubekmp.transport.TransportConfig
+import io.github.johnnycube.kubekmp.transport.TransportLimits
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -89,22 +93,22 @@ class KtorWritesTest {
     }
 
     @Test
-    fun aTruncatedObjectIsNeverWrittenBack() = runTest {
-        // An object the JSON limits cut on the way in has placeholders where parts were. Written back, it would delete them.
-        val truncated = KubeObject(KubeObject.parse(DEPLOYMENT).raw, truncated = true)
-        val api = MockApi(this)
-        val client = api.client()
-        val refused = listOf<suspend () -> Any>(
-            { client.writer().create(deployments.inNamespace("shop"), truncated) },
-            { client.writer().update(web, truncated) },
-            { client.writer().serverSideApply(web, truncated, ApplyOptions("pock8s")) },
-            { Patch.Apply.of(truncated, "pock8s") },
-        )
-        for (write in refused) {
-            val error = assertFailsWith<IllegalArgumentException> { write() }
-            assertTrue(error.message.orEmpty().contains("truncated"), error.message)
-        }
-        assertTrue(api.seen.isEmpty())
+    fun anAnswerPastTheJsonLimitsFailsSoThatNoPartOfAnObjectIsEverWrittenBack() = runTest {
+        val api = MockApi(this).json(DEPLOYMENT).json("""{"kind":"DeploymentList","items":[$DEPLOYMENT]}""")
+        val small = KubeClientConfig(TransportConfig(limits = TransportLimits(json = JsonLimits(maxElements = 5))))
+        val client = api.client(small)
+        assertFailsWith<KubeException.Decode> { client.get(web) }
+        assertFailsWith<KubeException.Decode> { client.list(deployments.inNamespace("shop")) }
+        assertEquals(2, api.seen.size)
+    }
+
+    /** Why KubeWriter calls a `Decode` "unknown": the login page of a proxy in front of the cluster is one too. */
+    @Test
+    fun aLoginPageAnsweredWithSuccessIsADecodeFailureAndTheWriteIsNotSentAgain() = runTest {
+        val api = MockApi(this).json("<html>Log in</html>", 200, "Content-Type" to "text/html")
+        val error = assertFailsWith<KubeException.Decode> { api.client().writer().patch(web, Patch.Merge("{}")) }
+        assertFalse(error.overLimit)
+        assertEquals(1, api.seen.size)
     }
 
     @Test
@@ -290,10 +294,10 @@ class KtorWritesTest {
         assertTrue(api.seen[3].contentType.orEmpty().startsWith("application/json-patch+json"))
         // A delete carries its options in the body. Dry run goes into the query as well, so that an engine or a
         // proxy that drops the body of a DELETE cannot turn a preview into a delete.
-        assertEquals("""{"kind":"DeleteOptions","apiVersion":"v1","dryRun":["All"]}""", api.seen[4].body)
+        assertEquals("""{"kind":"DeleteOptions","apiVersion":"v1","propagationPolicy":"Background","dryRun":["All"]}""", api.seen[4].body)
         assertEquals("dryRun=All", api.seen[4].query)
         assertEquals("uid-a", assertIs<DeleteResult.Deleted>(deleted).status.details?.uid)
-        assertEquals("""{"kind":"DeleteOptions","apiVersion":"v1","dryRun":["All"]}""", api.seen[5].body)
+        assertEquals("""{"kind":"DeleteOptions","apiVersion":"v1","propagationPolicy":"Background","dryRun":["All"]}""", api.seen[5].body)
         assertEquals("labelSelector=tmp%3D1&dryRun=All", api.seen[5].query)
         assertEquals(listOf("a", "b"), assertIs<DeleteCollectionResult.Objects>(wouldGo).items.map { it.name })
     }
@@ -309,7 +313,11 @@ class KtorWritesTest {
             pods.inNamespace("shop"),
             ListOptions(fieldSelector = "status.phase=Failed", limit = 5, continueToken = "next"),
         )
-        client.writer().deleteCollection(pods.inNamespace("shop"), ListOptions(resourceVersion = "7", timeoutSeconds = 30))
+        client.writer().deleteCollection(
+            pods.inNamespace("shop"),
+            ListOptions(resourceVersion = "7", timeoutSeconds = 30),
+            everything = true,
+        )
         assertEquals(
             listOf("labelSelector=tmp%3D1", "fieldSelector=status.phase%3DFailed", "resourceVersion=7&timeoutSeconds=30"),
             api.seen.map { it.query },
@@ -325,6 +333,22 @@ class KtorWritesTest {
         client.writer().deleteCollection(pods.inNamespace("shop"), ListOptions(labelSelector = "tmp=1"))
         assertEquals(listOf("", "labelSelector=tmp%3D1"), api.seen.map { it.query })
         assertEquals(listOf(false, false), api.seen.map { "dryRun" in it.body.orEmpty() })
+    }
+
+    @Test
+    fun theLoginPageOfAProxyIsToldFromAConfirmedDelete() = runTest {
+        // What the KDoc of KubeWriter, Deleted and Unlisted says: no failure, and nothing that confirms the delete.
+        val page = "<!DOCTYPE html><html><body>Log in</body></html>"
+        val status = """{"kind":"Status","status":"Success","details":{"name":"a","kind":"pods","uid":"uid-a"}}"""
+        val api = MockApi(this).json(page).json(page).json(page).json(status).json(status)
+        val writer = api.client().writer()
+        val selected = ListOptions(labelSelector = "tmp=1")
+        assertNull(assertIs<DeleteResult.Deleted>(writer.delete(pods.obj("a", "shop"))).status.details)
+        assertNull(assertIs<DeleteCollectionResult.Unlisted>(writer.deleteCollection(pods.inNamespace("shop"), selected)).status)
+        // The other writes return an object, so for them the page is a failure.
+        assertFailsWith<KubeException.Decode> { writer.patch(pods.obj("a", "shop"), Patch.Merge("{}")) }
+        assertEquals("uid-a", assertIs<DeleteResult.Deleted>(writer.delete(pods.obj("a", "shop"))).status.details?.uid)
+        assertNotNull(assertIs<DeleteCollectionResult.Unlisted>(writer.deleteCollection(pods.inNamespace("shop"), selected)).status)
     }
 
     @Test
@@ -345,7 +369,9 @@ class KtorWritesTest {
         assertTrue(pending.stillExists)
         val gone = client.writer().deleteCollection(
             configMaps.inNamespace("shop"),
-            options = DeleteOptions(gracePeriodSeconds = 0, propagationPolicy = PropagationPolicy.ORPHAN),
+            ListOptions(),
+            DeleteOptions(gracePeriodSeconds = 0, propagationPolicy = PropagationPolicy.ORPHAN),
+            everything = true,
         )
         assertEquals("Success", assertIs<DeleteCollectionResult.Unlisted>(gone).status?.status)
         val (one, many) = api.seen
@@ -359,6 +385,22 @@ class KtorWritesTest {
         )
         assertEquals("""{"kind":"DeleteOptions","apiVersion":"v1","gracePeriodSeconds":0,"propagationPolicy":"Orphan"}""", many.body)
         assertEquals("$BASE/api/v1/namespaces/shop/configmaps", many.path)
+    }
+
+    @Test
+    fun aDeleteTakesTheDependentsWithItUnlessTheServersDefaultIsAskedFor() = runTest {
+        val api = MockApi(this)
+        repeat(2) { api.json("""{"kind":"Status","status":"Success"}""") }
+        val writer = api.client().writer()
+        writer.delete(web)
+        writer.delete(web, DeleteOptions(propagationPolicy = null))
+        assertEquals(
+            listOf(
+                """{"kind":"DeleteOptions","apiVersion":"v1","propagationPolicy":"Background"}""",
+                """{"kind":"DeleteOptions","apiVersion":"v1"}""",
+            ),
+            api.seen.map { it.body },
+        )
     }
 
     @Test

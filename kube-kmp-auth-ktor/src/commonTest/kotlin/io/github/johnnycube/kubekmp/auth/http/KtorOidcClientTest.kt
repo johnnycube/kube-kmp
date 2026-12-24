@@ -1,6 +1,7 @@
 package io.github.johnnycube.kubekmp.auth.http
 
 import io.github.johnnycube.kubekmp.auth.oidc.CallbackResult
+import io.github.johnnycube.kubekmp.auth.oidc.OidcIdentity
 import io.github.johnnycube.kubekmp.auth.oidc.ProviderMetadataProblem
 import io.github.johnnycube.kubekmp.auth.oidc.RefreshResult
 import io.github.johnnycube.kubekmp.auth.oidc.RevocationResult
@@ -52,6 +53,19 @@ class KtorOidcClientTest {
         assertEquals("application/json", request.headers["Accept"])
         client.forgetMetadata(IDENTITY)
         client.discover(IDENTITY)
+        assertEquals(2, idp.seen.size)
+    }
+
+    /** Two spellings of an issuer share the identity key, but the document names one of them exactly. */
+    @Test
+    fun aCachedDocumentDoesNotAnswerForAnotherSpellingOfTheIssuer() = runTest {
+        val idp = idp()
+        val client = idp.client()
+        client.discover(IDENTITY)
+        val other = OidcIdentity("https://IDP.example:443/dex", CLIENT_ID, IDENTITY.scopes)
+        assertEquals(IDENTITY.key, other.key)
+        val mismatch = assertFailsWith<OidcHttpException> { client.discover(other) }
+        assertEquals(ProviderMetadataProblem.ISSUER_MISMATCH, mismatch.metadataProblem)
         assertEquals(2, idp.seen.size)
     }
 

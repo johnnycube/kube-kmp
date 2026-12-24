@@ -9,7 +9,7 @@ import io.github.johnnycube.kubekmp.core.TransportFailure
 import kotlinx.coroutines.flow.Flow
 
 // The exec session: `GET /api/v1/namespaces/{namespace}/pods/{name}/exec` upgraded to a WebSocket with a
-// `channel.k8s.io` subprotocol. The call itself is `KubeClient.exec` in kube-kmp-client.
+// `channel.k8s.io` subprotocol. The call itself is `KubeWriter.exec` in kube-kmp-writes.
 
 /**
  * What to run in a container, and which streams to connect: the server's `PodExecOptions`. Validated like the API
@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.Flow
  * [command] runs as is, without a shell: `listOf("sh", "-c", "exit 3")` for shell syntax. With [tty] the container
  * gives the command a terminal: output arrives as stdout only, input is echoed and line-edited by the terminal, and
  * [ExecSession.resize] sets its size. That is what an interactive shell needs.
+ *
+ * Pass the four stream flags by name. They are in the order stdin, tty, stdout, stderr, because [stderr] depends on
+ * [tty]; Kubernetes' own `PodExecOptions` has tty last.
  */
 public class ExecOptions(
     /** The command and its arguments. Not empty; the first element is the program. */
@@ -179,7 +182,7 @@ public class ExecExit(
 }
 
 /**
- * One running command in a container, open while the block of `KubeClient.exec` runs. Every function may be called
+ * One running command in a container, open while the block of `KubeWriter.exec` runs. Every function may be called
  * from any coroutine; [output] is collected once.
  *
  * Lifecycle: the session starts when the server accepted the WebSocket and ends when the command ends (the server
@@ -191,9 +194,9 @@ public class ExecExit(
  * unsent (the client's WebSocket; a fake may differ), so a server or command that does not read makes [write] wait
  * instead of filling memory. A message the engine refuses fails the session with [TransportFailure.ConnectionLost].
  * From the command there is none: output is buffered for a collector that is behind, up to
- * `TransportLimits.maxStreamBacklogBytes`; past that the session fails with `ResponseTooLarge(STREAM_BACKLOG)` rather
- * than hold more. The engines read the connection as fast as it delivers, so a slow collector cannot slow the command
- * down.
+ * `TransportLimits.maxStreamBacklogBytes` (each piece counts 64 bytes more than its data); past that the session fails
+ * with `ResponseTooLarge(STREAM_BACKLOG)` rather than hold more, and its connection is ended at once. The engines read
+ * the connection as fast as it delivers, so a slow collector cannot slow the command down.
  *
  * Only kube-kmp implements this interface ([KubeHandleImplementation]): new members come in minor releases.
  */
@@ -244,7 +247,8 @@ public interface ExecSession {
 /**
  * Why an exec failed, read from its [KubeException] with [execFailureReason]. These are the failures an app shows as
  * states rather than as errors: a missing permission, a pod or container that is not there or does not run, a
- * server that does not speak the protocol, a connection that broke.
+ * server that does not speak the protocol, a connection that broke. New reasons may be added in a minor release: keep
+ * an `else` branch.
  */
 public enum class ExecFailureReason {
     /**

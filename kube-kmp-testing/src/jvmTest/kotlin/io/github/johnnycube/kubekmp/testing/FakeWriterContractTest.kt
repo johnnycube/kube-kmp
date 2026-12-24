@@ -5,10 +5,10 @@ import io.github.johnnycube.kubekmp.writes.TrustKind
 
 /** [KubeWriterContract] for [FakeKubeClient]'s writer. */
 class FakeWriterContractTest : KubeWriterContract() {
-    override fun subject(throttled: Int, unreachable: Boolean): Subject = object : Subject {
+    override fun subject(throttled: Int, unreachable: Boolean, fieldManager: String?): Subject = object : Subject {
         // A trust the fake is told to report, as a test that binds its check to a CA sets it.
         override val trust = CUSTOM_CA
-        val fake = FakeKubeClient().apply {
+        val fake = FakeKubeClient(defaultFieldManager = fieldManager).apply {
             if (throttled > 0) WRITES.keys.forEach { throttleNext(it, throttled) }
             // One failed connect: the fake tries again as the client does, and the next connect succeeds.
             if (unreachable) WRITES.keys.forEach { unreachableNext(it) }

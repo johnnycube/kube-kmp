@@ -53,21 +53,17 @@ public object ManagedFields {
      *
      * Whatever cannot be read is said, never left out, so that a caller does not mistake it for "nobody owns this": an
      * item that is no JSON object is an entry with nothing known and [ManagedFieldsEntry.fieldsUnreadable] set, and so
-     * is a `managedFields` that is no array. When [JsonLimits] cut [obj] when it was read ([KubeObject.truncated]),
-     * every entry is unreadable (its fields are not read; manager, operation and time are kept where they are
-     * there), and a truncated object without `managedFields` answers one unreadable entry: the cut may have taken
-     * the entries or the items their keys name.
+     * is a `managedFields` that is no array.
      */
     public fun of(obj: KubeObject): List<ManagedFieldsEntry> {
         val metadata = obj.raw["metadata"]
         val items = (metadata as? JsonObject)?.get("managedFields")
         if (items !is JsonArray) {
-            val metadataReadable = metadata == null || (metadata is JsonObject && !metadata.containsKey(JsonLimits.PLACEHOLDER_KEY))
-            val none = items == null && metadataReadable && !obj.truncated
+            val none = items == null && (metadata == null || metadata is JsonObject)
             return if (none) emptyList() else listOf(UNREADABLE)
         }
         val budget = intArrayOf(MAX_NODES)
-        return items.map { item -> entry(item, budget, readFields = !obj.truncated) }
+        return items.map { item -> entry(item, budget) }
     }
 
     /**
@@ -110,14 +106,13 @@ public object ManagedFields {
 
     private val UNREADABLE = ManagedFieldsEntry(null, null, null, null, null, null, null, fieldsUnreadable = true)
 
-    private fun entry(item: JsonElement, budget: IntArray, readFields: Boolean): ManagedFieldsEntry {
+    private fun entry(item: JsonElement, budget: IntArray): ManagedFieldsEntry {
         val fields = item as? JsonObject ?: return UNREADABLE
         val fieldsType = fields.text("fieldsType")
         val raw = fields["fieldsV1"]
-        val cut = fields.containsKey(JsonLimits.PLACEHOLDER_KEY) ||
-            fields.values.any { it is JsonObject && it.containsKey(JsonLimits.PLACEHOLDER_KEY) }
         val set: FieldSet? = when {
-            !readFields || cut -> null
+            // Not a text at all: nothing is known about the fields, and that is not the same as none.
+            fields["fieldsType"].let { it != null && it !is JsonPrimitive } -> null
             raw == null && (fieldsType == null || fieldsType == FIELDS_V1) -> FieldSet.EMPTY
             fieldsType != FIELDS_V1 -> null
             else -> raw?.let { FieldSetReader(budget).read(it) }
@@ -158,13 +153,13 @@ public class ManagedFieldsEntry(
      * The fields it owns. An empty set when the entry has none. Null when they could not be read: another
      * [fieldsType], or a set that is malformed (a key without one of the prefixes `f:`, `k:`, `v:`, `i:` or `.`, JSON
      * in a `k:` or `v:` that does not parse, a member whose value is no object), deeper than [ManagedFields.MAX_DEPTH],
-     * with an element longer than [ManagedFields.MAX_ELEMENT_CHARS], or past the object's [ManagedFields.MAX_NODES];
-     * also when the object or the entry was cut by [JsonLimits] when it was read. A set is read whole or not at all.
+     * with an element longer than [ManagedFields.MAX_ELEMENT_CHARS], or past the object's [ManagedFields.MAX_NODES].
+     * A set is read whole or not at all.
      */
     public val fields: FieldSet?,
     /**
      * True when the entry had fields that could not be read ([fields] is null), was no JSON object, or stands for
-     * entries a cut object may have lost (see [ManagedFields.of]).
+     * a `managedFields` that is no array (see [ManagedFields.of]).
      */
     public val fieldsUnreadable: Boolean,
 ) {
@@ -219,6 +214,7 @@ public class ManagedFieldsEntry(
 /**
  * A step of a path into an object, as an app builds it from the object's tree: a field of a map or a struct, or an
  * item of a list by its position. [ManagedFields.owners] maps a position to the item the sets name.
+ * New steps may be added; keep an `else` branch.
  */
 public sealed class PathStep {
     /** The field [name] of a map or a struct. */
@@ -251,7 +247,7 @@ public class Owner(
     /** How the entry holds the field. */
     public val coverage: Coverage,
 ) {
-    /** How an entry holds the field at a path. */
+    /** How an entry holds the field at a path. New values may be added; keep an `else` branch. */
     public enum class Coverage {
         /** It owns the field itself: a value, or a map or an item it created as a whole (`.`). */
         FIELD,
@@ -295,7 +291,7 @@ public class FieldSet internal constructor(
     /** Whether the set holds nothing. */
     public val isEmpty: Boolean get() = !isMember && children.isEmpty()
 
-    /** One element of a path in a set, as the server writes them. */
+    /** One element of a path in a set, as the server writes them. New kinds may be added; keep an `else` branch. */
     public sealed class Element {
         /** `f:<name>`: a field of a map or a struct. */
         public class Field(public val name: String) : Element() {
@@ -502,15 +498,13 @@ private class FieldSetReader(private val budget: IntArray) {
         }
     }
 
-    /** A small JSON value of a `k:` or `v:` element, or null when it does not parse or the limits cut it. */
-    private fun json(text: String): JsonElement? {
-        val parsed = try {
+    /** A small JSON value of a `k:` or `v:` element, or null when it does not parse or exceeds the limits. */
+    private fun json(text: String): JsonElement? =
+        try {
             KubeJson.parse(text, ELEMENT_LIMITS, what = "managed field")
         } catch (e: KubeException.Decode) {
-            return null
+            null
         }
-        return parsed.element.takeUnless { parsed.truncated }
-    }
 
     private companion object {
         val ELEMENT_LIMITS = JsonLimits(maxDepth = 8, maxElements = 256)

@@ -3,6 +3,7 @@ package io.github.johnnycube.kubekmp.core
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlin.jvm.JvmName
 
 /** A reference from an object to its owner, as found in `metadata.ownerReferences`. */
 public class OwnerReference(
@@ -118,10 +119,8 @@ public class ObjectKey(
  * resource version as the API server defines them.
  */
 public class KubeObject(
-    /** The JSON tree as received, after [JsonLimits] were applied. */
+    /** The JSON tree as received. Always the whole object: one that exceeds the [JsonLimits] is refused, never cut. */
     public val raw: JsonObject,
-    /** True when [JsonLimits] replaced parts of the tree by placeholders. The object is then incomplete. */
-    public val truncated: Boolean = false,
 ) {
     /** `apiVersion`, for example `apps/v1`. */
     public val apiVersion: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { raw.string("apiVersion") }
@@ -245,10 +244,12 @@ public class KubeObject(
     /** The primitive at [path] as text. Numbers and booleans come back as their JSON text. */
     public fun string(vararg path: String): String? = element(*path).asPrimitiveOrNull()?.content
 
-    /** The integer at [path], or null when missing or not an integer. */
+    /** The integer at [path], or null when missing or not an integer. `longAt` in Java, where `long` is a keyword. */
+    @JvmName("longAt")
     public fun long(vararg path: String): Long? = string(*path)?.toLongOrNull()
 
-    /** The boolean at [path], or null when missing or not a boolean. */
+    /** The boolean at [path], or null when missing or not a boolean. `booleanAt` in Java, where `boolean` is a keyword. */
+    @JvmName("booleanAt")
     public fun boolean(vararg path: String): Boolean? = element(*path).asPrimitiveOrNull().toBooleanOrNull()
 
     /** The object at [path], or null. */
@@ -267,6 +268,9 @@ public class KubeObject(
      * A copy without `metadata.managedFields` and without the `kubectl.kubernetes.io/last-applied-configuration`
      * annotation. Those two are often larger than the rest of the object, are never shown in a list, and the
      * annotation can carry a full copy of a Secret. Live lists keep only slimmed objects.
+     *
+     * For reading only. An update (PUT) replaces the whole object, so sending this copy would delete the annotation that
+     * the next `kubectl apply` of its owner needs. Read the object again with `get` before an update.
      */
     public fun slimmed(): KubeObject {
         val meta = metadata ?: return this
@@ -281,7 +285,7 @@ public class KubeObject(
         }
         val newRaw = LinkedHashMap(raw)
         newRaw["metadata"] = JsonObject(newMeta)
-        return KubeObject(JsonObject(newRaw), truncated)
+        return KubeObject(JsonObject(newRaw))
     }
 
     override fun toString(): String = "KubeObject(${kind ?: "?"} ${key ?: "<no name>"})"
@@ -291,12 +295,10 @@ public class KubeObject(
         public const val LAST_APPLIED_ANNOTATION: String = "kubectl.kubernetes.io/last-applied-configuration"
 
         /**
-         * Parses one object from its JSON text and applies [limits]. Throws [KubeException.Decode] if the text
-         * is not a JSON object. The exception never carries the text.
+         * Parses one object from its JSON text. Throws [KubeException.Decode] if the text is not a JSON object or
+         * exceeds [limits]. The exception never carries the text.
          */
-        public fun parse(text: String, limits: JsonLimits = JsonLimits()): KubeObject {
-            val parsed = KubeJson.parseObject(text, limits, what = "object")
-            return KubeObject(parsed.element, parsed.truncated)
-        }
+        public fun parse(text: String, limits: JsonLimits = JsonLimits()): KubeObject =
+            KubeObject(KubeJson.parseObject(text, limits, what = "object"))
     }
 }

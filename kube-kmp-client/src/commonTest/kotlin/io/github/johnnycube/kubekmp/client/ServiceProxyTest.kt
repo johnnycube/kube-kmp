@@ -9,6 +9,7 @@ import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.TransportFailure
+import io.github.johnnycube.kubekmp.core.collectWarnings
 import io.github.johnnycube.kubekmp.transport.CredentialSource
 import io.github.johnnycube.kubekmp.transport.Credentials
 import io.github.johnnycube.kubekmp.transport.HttpMethod
@@ -202,6 +203,27 @@ class ServiceProxyTest {
         assertEquals("a", client.get(pods.obj("a", "shop")).name)
         assertEquals(1, source.unauthorizedCalls)
         assertEquals(listOf("Bearer t1", "Bearer t1", "Bearer t2"), api.seen.map { it.headers["Authorization"] })
+    }
+
+    @Test
+    fun theWorkloadsHeadersAreNoWarningsAndStayOutOfTheRequestLog() = runTest {
+        val events = ArrayList<HttpEvent>()
+        val headers = arrayOf("Warning" to "299 - \"forged\"", "X-Session" to "s3ssion")
+        val api = MockApi(this).json("{}", 200, *headers).json("{}", 500, *headers)
+        val client = api.client(listener = { events += it })
+        val collected = collectWarnings {
+            client.serviceProxyGet(ServiceProxyGet.of("m", "prom"))
+            assertFailsWith<KubeException.Api> { client.serviceProxyGet(ServiceProxyGet.of("m", "prom")) }
+        }
+        assertEquals(emptyList(), collected.warnings)
+        assertEquals(emptyList(), collected.value.warnings)
+        for (event in events) {
+            val shown = event.responseHeaders.associate { it.first.lowercase() to it.second }
+            assertEquals("***", shown["x-session"])
+            assertEquals("***", shown["warning"])
+            assertEquals("application/json", shown["content-type"])
+        }
+        assertEquals(2, events.size)
     }
 
     @Test

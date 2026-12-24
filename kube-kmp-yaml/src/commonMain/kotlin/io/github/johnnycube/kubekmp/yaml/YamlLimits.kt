@@ -2,11 +2,11 @@ package io.github.johnnycube.kubekmp.yaml
 
 /**
  * Upper bounds applied while YAML is decoded. Every limit is enforced by kube-kmp's own code, not by the parser
- * library, and a violation is a [YamlDecodeException] of kind [YamlDecodeException.Kind.Limit] with the position
+ * library, and a violation is a [YamlDecodeException] of kind [YamlDecodeException.Kind.LIMIT] with the position
  * where it was detected.
  *
  * Exists because YAML reaches this library from untrusted places: a kubeconfig pasted or scanned from a QR code, a
- * descriptor pack, a manifest from the clipboard. Without bounds, a few hundred bytes of aliases expand to gigabytes
+ * manifest from the clipboard, a file from the network. Without bounds, a few hundred bytes of aliases expand to gigabytes
  * (billion laughs), deep nesting overflows the stack of every recursive consumer (`equals`, renderers), and a large
  * paste stalls the UI. Pick the preset for the source; build a custom instance only with a reason.
  */
@@ -74,8 +74,8 @@ public class YamlLimits(
             maxKeyChars = 4_096,
         )
 
-        /** Resource descriptors from descriptor packs: 256 KiB, depth 64. */
-        public val Descriptor: YamlLimits = YamlLimits(
+        /** Small files of a known shape, such as an app's own settings: 256 KiB, depth 64. */
+        public val Small: YamlLimits = YamlLimits(
             maxInputChars = 256 * 1024,
             maxDepth = 64,
             maxNodes = 100_000,

@@ -16,6 +16,7 @@ READY = {
     ),
     "SECURITY.md": "Every file on Maven Central is signed with the GnuPG key.\n",
     "docs/ROADMAP.md": "# Roadmap\n\nWhat kube-kmp 1.0 has.\n",
+    "docs/COMPATIBILITY.md": "| kube-kmp | older | 1.36 | 1.37 |\n| --- | --- | --- | --- |\n| 1.0.0 | best effort | tested | tested |\n",
     "docs/releases/v1.0.0.md": "<!-- The notes of 1.0.0. -->\n\n# kube-kmp 1.0.0\n\nTested against 1.34 to 1.37.\n",
 }
 
@@ -94,6 +95,8 @@ class ReleaseDocsTest(unittest.TestCase):
             ("SECURITY.md", "Every file on Maven Central will be signed."),
             ("docs/ROADMAP.md", "1.0.0 is not tagged yet."),
             ("docs/ROADMAP.md", "Nothing is uploaded yet."),
+            ("docs/ROADMAP.md", "The three reviews themselves have not been\nmade yet."),
+            ("docs/ROADMAP.md", "## Before the tag\n\n- A green run."),
             ("docs/ROADMAP.md", "the notes of 1.0.0 (`docs/releases/v1.0.0.md`, a draft)."),
         ):
             with self.subTest(text=text):
@@ -103,10 +106,31 @@ class ReleaseDocsTest(unittest.TestCase):
                 self.write(path, before)
         self.passes()
 
+    def test_the_compatibility_matrix_has_a_row_for_the_version(self):
+        self.edit("docs/COMPATIBILITY.md", "| 1.0.0 |", "| next (`main`) |")
+        self.fails("docs/COMPATIBILITY.md has no row of 1.0.0 in its matrix")
+        (self.root / "docs/COMPATIBILITY.md").unlink()
+        self.fails("docs/COMPATIBILITY.md has no row of 1.0.0 in its matrix")
+
+    def test_the_signing_key_is_the_same_in_every_file(self):
+        self.edit("SECURITY.md", "GnuPG key", f"GnuPG key `{'A' * 40}`")
+        self.passes()
+        self.edit("README.md", "## Status", f"Signed with `{'B' * 40}`.\n\n## Status")
+        self.fails("README.md names the signing key " + "B" * 40 + ", SECURITY.md " + "A" * 40)
+
+    def test_the_key_about_to_sign_is_the_documented_one(self):
+        self.edit("SECURITY.md", "GnuPG key", f"GnuPG key `{'A' * 40}`")
+        self.passes("--signing-key", "A" * 40)
+        self.fails(f"the signing key is {'B' * 40}, and SECURITY.md names {'A' * 40}", "--signing-key", "B" * 40)
+        self.fails("the signing key is none", "--signing-key", "")
+        self.edit("SECURITY.md", "GnuPG key", f"old key `{'B' * 40}`, GnuPG key")
+        self.fails("SECURITY.md names", "--signing-key", "B" * 40)
+
     def test_a_0_x_release_is_not_held_to_central(self):
         self.version("0.5.0")
         self.edit("README.md", "1.0.0 (tag `v1.0.0`)", "0.5.0 (tag `v0.5.0`)")
         self.edit("README.md", "## Status", "## Status\n\nNothing is on Maven Central yet. The next release is 1.0.0.")
+        self.edit("docs/COMPATIBILITY.md", "| 1.0.0 |", "| 0.5.0 |")
         self.write("docs/releases/v0.5.0.md", "# kube-kmp 0.5.0\n")
         self.passes()
 

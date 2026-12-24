@@ -28,6 +28,22 @@ overrides:
     accept:
       - name: sbom-beside-each-artifact
         expr: 'grep("publication/publication.gradle.kts", "classifier = \"cyclonedx\"").size() > 0'
+  # fleetlint takes the GitHub release for one with files of its own. It has none: release.yml drafts it with the notes of the
+  # tag only, and what a user downloads is on Maven Central, signed and with its SBOM (release/signing/maven, release/sbom/maven).
+  # That holds only as long as nothing puts a file there: with one, all three rules fail again.
+  release/signing/release-files:
+    accept: &no-files-on-github
+      - name: the-github-release-has-notes-and-no-files
+        expr: >-
+          workflows().all(w, steps(w).all(s,
+          !s.uses.contains("release") && !s.run.contains("gh release upload") && !s.run.contains("uploads.github.com")
+          && !s.run.matches(r"(?s)gh release create.*gh release create")
+          && (!s.run.contains("gh release create") || s.run.matches(
+          r'gh release create "\$TAG" --repo "\$GITHUB_REPOSITORY" --draft --verify-tag --title "kube-kmp \$version" \\\n\s*--notes-file "docs/releases/v\$version\.md"\s*$'))))
+  release/sbom/release-files:
+    accept: *no-files-on-github
+  release/provenance/release-files:
+    accept: *no-files-on-github
 exceptions:
   - rule: changelog/present
     reason: "one notes file per version in docs/releases/, the changelog of this project"

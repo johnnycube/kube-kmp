@@ -94,7 +94,10 @@ public class KtorOidcClient(
     public suspend fun discover(identity: OidcIdentity): ProviderMetadata {
         cacheLock.withLock {
             val cached = metadataCache[identity.key]
-            if (cached != null && cached.second.elapsedNow() < config.metadataMaxAge) return cached.first
+            // The key takes two spellings of an issuer for one; the document is valid for the one it names.
+            if (cached != null && cached.first.issuer == identity.issuer && cached.second.elapsedNow() < config.metadataMaxAge) {
+                return cached.first
+            }
         }
         val metadata = fetchMetadata(identity)
         cacheLock.withLock { metadataCache[identity.key] = metadata to timeSource.markNow() }
@@ -334,7 +337,7 @@ public class KtorOidcClient(
     }
 
     private fun parseObject(body: ByteArray): JsonObject? = try {
-        KubeJson.parseObject(body.decodeToString(throwOnInvalidSequence = true), what = "provider response").element
+        KubeJson.parseObject(body.decodeToString(throwOnInvalidSequence = true), what = "provider response")
     } catch (_: KubeException.Decode) {
         null
     } catch (_: CharacterCodingException) {

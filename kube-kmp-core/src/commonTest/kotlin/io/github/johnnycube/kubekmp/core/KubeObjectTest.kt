@@ -1,5 +1,7 @@
 package io.github.johnnycube.kubekmp.core
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
@@ -83,7 +85,6 @@ class KubeObjectTest {
         assertEquals(listOf("example.com/hold"), deployment.finalizers)
         assertEquals(GroupVersionKind("apps", "v1", "Deployment"), deployment.groupVersionKind)
         assertFalse(deployment.isTerminating)
-        assertFalse(deployment.truncated)
     }
 
     @Test
@@ -181,21 +182,71 @@ class KubeObjectTest {
 }
 
 class JsonLimitsTest {
+    private fun refused(text: String, limits: JsonLimits): String =
+        assertFailsWith<KubeException.Decode>(text.take(60)) { KubeObject.parse(text, limits) }.message.orEmpty()
+
     @Test
-    fun deepNestingIsReplacedByAPlaceholder() {
-        val depth = 300
-        val text = "{\"metadata\":{\"name\":\"deep\"},\"spec\":" + "[".repeat(depth) + "]".repeat(depth) + "}"
-        val obj = KubeObject.parse(text, JsonLimits(maxDepth = 10))
-        assertTrue(obj.truncated)
-        assertEquals("deep", obj.name)
-        var node = obj.element("spec")
-        var levels = 0
-        while (node is kotlinx.serialization.json.JsonArray) {
-            node = node.firstOrNull()
-            levels++
+    fun onlyADocumentPastALimitSaysSo() {
+        fun overLimit(text: String, limits: JsonLimits = JsonLimits()) =
+            assertFailsWith<KubeException.Decode> { KubeObject.parse(text, limits) }.overLimit
+        val deep = """{"spec":${"[".repeat(3_000)}${"]".repeat(3_000)}}"""
+        assertTrue(overLimit(deep))
+        assertTrue(overLimit("""{"spec":[1,2,3]}""", JsonLimits(maxElements = 3)))
+        // Past the bound of the parser itself.
+        assertTrue(overLimit(deep, JsonLimits(maxDepth = 10_000)))
+        for (broken in listOf("", "{", "[1]", "<html></html>", """{"spec":[1,2""")) assertFalse(overLimit(broken), broken)
+    }
+
+    @Test
+    fun aDocumentPastALimitIsRefusedWholeAndNeverCut() {
+        val deep = "{\"metadata\":{\"name\":\"deep\"},\"spec\":" + "[".repeat(300) + "]".repeat(300) + "}"
+        assertTrue("10 levels" in refused(deep, JsonLimits(maxDepth = 10)))
+        val items = (1..100).joinToString(",") { "\"v$it\"" }
+        val wide = """{"metadata":{"name":"wide"},"spec":{"items":[$items]}}"""
+        val message = refused(wide, JsonLimits(maxElements = 20))
+        assertTrue("20 JSON values" in message)
+        assertFalse("v1" in message, "the text is not quoted")
+        // A placeholder of an earlier version is data like any other.
+        assertEquals("depth", KubeObject.parse("""{"spec":{"kubekmp.io/truncated":"depth"}}""").string("spec", "kubekmp.io/truncated"))
+    }
+
+    @Test
+    fun theLimitsCountExactlyWhatTheTreeHolds() {
+        fun values(element: JsonElement): Int = 1 + when (element) {
+            is JsonObject -> element.values.sumOf(::values)
+            is JsonArray -> element.sumOf(::values)
+            is JsonPrimitive -> 0
         }
-        assertEquals("depth", (node as JsonObject)[JsonLimits.PLACEHOLDER_KEY]?.let { (it as JsonPrimitive).content })
-        assertTrue(levels < 10)
+
+        fun levels(element: JsonElement): Int = 1 + when (element) {
+            is JsonObject -> element.values.maxOfOrNull(::levels) ?: 0
+            is JsonArray -> element.maxOfOrNull(::levels) ?: 0
+            is JsonPrimitive -> 0
+        }
+        val documents = listOf(
+            """{}""",
+            """{ }""",
+            "{\n\t}",
+            """{"a":1}""",
+            """{"a":[],"b":{},"c":[[]]}""",
+            """{"a":[1, 2,{"b" : "x,y"}],"c":"[{,\\\"}]","d\\":"\\\\","e":null}""",
+            """{ "a" : { "b" : [ { "c" : [ "d" , "e" ] } , [ ] ] } }""",
+            """{"a,b[":"{","f":[true,false,-1.5e3]}""",
+        )
+        for (text in documents) {
+            val tree = KubeObject.parse(text).raw
+            val exact = JsonLimits(maxDepth = levels(tree), maxElements = values(tree))
+            assertEquals(tree, KubeObject.parse(text, exact).raw, text)
+            if (exact.maxElements > 1) refused(text, JsonLimits(exact.maxDepth, exact.maxElements - 1))
+            if (exact.maxDepth > 1) refused(text, JsonLimits(exact.maxDepth - 1, exact.maxElements))
+        }
+    }
+
+    @Test
+    fun aListOfMillionsOfValuesIsRefusedBeforeATreeIsBuilt() {
+        // 8 MB of text, some 4 million values: a tree of them would take a hundred times that.
+        val text = "{\"items\":[" + "0,".repeat(4_000_000) + "0]}"
+        assertTrue("1000000 JSON values" in refused(text, JsonLimits()))
     }
 
     @Test
@@ -206,20 +257,8 @@ class JsonLimitsTest {
     }
 
     @Test
-    fun elementLimitReplacesTheRest() {
-        val items = (1..100).joinToString(",") { "\"v$it\"" }
-        val obj = KubeObject.parse("""{"metadata":{"name":"wide"},"spec":{"items":[$items]}}""", JsonLimits(maxElements = 20))
-        assertTrue(obj.truncated)
-        assertEquals("wide", obj.name)
-        val kept = obj.arrayAt("spec", "items")!!
-        assertEquals(100, kept.size)
-        assertEquals("elements", (kept.last() as JsonObject)[JsonLimits.PLACEHOLDER_KEY]?.let { (it as JsonPrimitive).content })
-    }
-
-    @Test
     fun documentsWithinLimitsAreKeptAsTheyAre() {
         val obj = KubeObject.parse("""{"metadata":{"name":"ok"},"spec":{"a":[1,2,{"b":3}]}}""", JsonLimits(maxDepth = 5, maxElements = 50))
-        assertFalse(obj.truncated)
         assertEquals(3L, obj.long("spec", "a", "2", "b"))
     }
 

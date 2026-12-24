@@ -27,7 +27,9 @@ and api-baseline/internal.txt list. checkKotlinAbi ties the dumps in api/ to the
   .klib.api   the dump of the iOS targets, as evidence for the code they share with the JVM, with no promise for iOS: it has
               what the JVM dump erases, the result of a suspend function, type arguments, nullability and which parameter
               has a default. Every declaration in it is held, whatever the JVM dump has: names there may differ (mangled
-              for an inline class, @JvmName). One that only iOS has, none today, goes into experimental.txt
+              for an inline class, @JvmName). A class that only iOS has is outside the promise and goes into
+              experimental.txt before the baseline is taken: `take` and `check` refuse one that is not there. (They
+              see classes; a function or a property that only iOS has is left to the review, there is none.)
 
 Plumbing marked InternalKubeKmpApi is outside the promise. The dumps of most modules leave it out (the root build.gradle.kts);
 those of INTERNALS_DUMPED have it, because their tests read it there. internal.txt lists it, and check_internal holds the list
@@ -40,6 +42,8 @@ What counts as a break, beside a class or a member that is gone, by the rules of
   1  A constructor may turn `synthetic` (hidden) only when a public one takes its parameters, further ones after them, and
      has defaults; and it keeps the defaults it had. (checkNoDataClasses and PublicModelsTest refuse data classes.)
   2  An interface gets a new abstract member, or a new supertype, only when it is in LIBRARY_ONLY.
+     No type turns sealed, whoever implements it: the JVM refuses a class that implements a sealed interface. The
+     klib dump says it, the JVM dump does not, so for the types that only the JVM has it is not seen (below).
   3  An enum may get a constant, none may go.
   4  KubeException gets no new direct kind.
   5  A function with a further parameter is another function: the old one must stay, and stay visible.
@@ -57,8 +61,10 @@ What counts as a break, beside a class or a member that is gone, by the rules of
 A class may get supertypes, lose `final` or `abstract` and move a member up to a supertype; it may not go the other way.
 
 Not seen: what a default or a constant is, the names of parameters, the order of an enum; and of what only the JVM has
-(KubeEngines, the JVM side of forwardLocalPort) also type arguments, nullability and which parameter of a hidden constructor
-has a default. Source compatibility (named arguments, the order of parameters) is left to the review, and so is an opt-in
+(JvmClientIdentity, OkHttpEngineFactory, PlainHttpEngineFactory, LocalBindException, LoopbackPort, LoopbackRedirectReceiver,
+KubeEngines.platformDefault, the JVM side of forwardLocalPort) also type arguments, nullability, a type that turns sealed and
+which parameter of a hidden constructor has a default. The files PublicApi*.kt of consumer-check use these with explicit types,
+and PublicApiTransport.kt implements JvmClientIdentity. Source compatibility (named arguments, the order of parameters) is left to the review, and so is an opt-in
 mark that opt_ins_in_sources, which reads the sources a line at a time, cannot see or cannot hold: one in the bracket form
 @[KubeWriteApi], and one on a type alias that a release had, as the dumps have no type aliases (there is no public one).
 It sees a mark with a use-site target (@property:KubeWriteApi) and one right after the ( of a primary constructor.
@@ -81,7 +87,10 @@ PACKAGE = "io/github/johnnycube/kubekmp/"
 # Rule 2. check_markers holds them to the opt-in on the interface (docs/decisions/0008-api-before-the-freeze.md).
 LIBRARY_ONLY = {
     PACKAGE + name
-    for name in ("client/KubeClient", "client/LocalPortForward", "stream/ExecSession", "stream/PortForwardConnection", "writes/KubeWriter")
+    for name in (
+        "client/DiscoveryCache", "client/KubeClient", "client/LocalPortForward", "stream/ExecSession", "stream/PortForwardConnection",
+        "writes/KubeWriter",
+    )
 }
 # Rule 4.
 FIXED_KINDS = PACKAGE + "core/KubeException"
@@ -103,7 +112,7 @@ KINDS = (".api", ".klib.api")
 # A line of a klib dump: the declaration, and after // its signature, which has the parameters' types and not the result's.
 DECLARATION = re.compile(r"^( *)(\S.*?) // (\S+/[^|]+)\|(.+)$")
 KLIB_HEADER = re.compile(r"^((?:\w+ )*(?:class|interface|object)) \S+(?: : (.+))? \{$")
-# The JVM dump says the same, and by better rules.
+# The JVM dump says the same, and by better rules, but for `sealed`, which Declaration.sealed keeps.
 KLIB_MODIFIERS = re.compile(r"^(?:(?:final|open|abstract|sealed) )+")
 
 
@@ -255,6 +264,7 @@ class Declaration:
         self.in_owner = self.signature[len(owner):]
         header = KLIB_HEADER.match(text)
         self.kind = KLIB_MODIFIERS.sub("", header[1]) if header else None
+        self.sealed = bool(header) and "sealed" in header[1].split()
         self.supertypes = [re.sub("<.*", "", t) for t in split(header[2])] if header and header[2] else []
 
 
@@ -308,6 +318,8 @@ def declaration_problem(old: Declaration, world: dict):
         new = next((d for d in world.values() if d.owner in above and d.in_owner == old.in_owner), None)
     if new is None:
         return "gone or with other types"
+    if old.kind and new.sealed and not old.sealed:
+        return "now sealed"
     if old.kind or new.kind:
         return None if new.kind in (old.kind, f"fun {old.kind}") else f"now {new.kind}"
     before, after = (d.text.replace(" = ...", "").removeprefix("const ") for d in (old, new))
@@ -320,6 +332,25 @@ def declaration_problem(old: Declaration, world: dict):
     if any(had and not has for had, has in zip(before, after)):
         return "a parameter has lost its default"
     return None
+
+
+def only_ios(jvm: dict, klibs: dict) -> list:
+    """The classes at the top of a file that a klib dump has and no JVM dump: outside the promise, see the header."""
+    types = {name for dump in jvm.values() for name in dump}
+    return [
+        f"{module}: {jvm_name(d.path)} is in no JVM dump, so only iOS has it: list it in experimental.txt"
+        for module, declarations in klibs.items() for d in declarations.values()
+        if d.kind and not d.owner and jvm_name(d.path) not in types
+    ]
+
+
+def orphans(jvm: dict) -> list:
+    """The nested classes of a JVM dump whose outer class it leaves out, because only the outer one is marked internal."""
+    return [
+        f"{module}: {name} is there without the class around it: mark it {INTERNAL} too"
+        for module, classes in jvm.items() for name in classes
+        if "$" in name and name.rpartition("$")[0] not in classes
+    ]
 
 
 def compare_common(old_klibs: dict, new_klibs: dict) -> list:
@@ -633,6 +664,7 @@ class Repository:
         # Without what is unpromised today: a declaration that a release promised stays promised, and one that later
         # turns internal or experimental is as gone as one that is deleted. (The dumps of INTERNALS_DUMPED still have it.)
         new = read_dumps(without(today, self.unpromised())[0])
+        problems += only_ios(*new) + orphans(new[0])
         opt_ins = opt_ins_in_sources(self.root)
         for version in taken:
             # 0.x: there only until 1.0.0 has its own.
@@ -728,7 +760,10 @@ class Repository:
         if problems:
             raise BaselineError("; ".join(problems))
         texts, unused = without(self.today(), self.unpromised())
-        read_dumps(texts)
+        dumps = read_dumps(texts)
+        problems = only_ios(*dumps) + orphans(dumps[0])
+        if problems:
+            raise BaselineError("; ".join(problems))
         if unused:
             raise BaselineError(f"experimental.txt or internal.txt names what no dump has: {unused}")
         for old in self.taken():

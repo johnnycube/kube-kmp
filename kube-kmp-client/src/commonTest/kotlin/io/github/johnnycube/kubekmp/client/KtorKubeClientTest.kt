@@ -19,11 +19,14 @@ import io.github.johnnycube.kubekmp.transport.NoCredentialSource
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.TransportConfig
 import io.github.johnnycube.kubekmp.transport.TransportLimits
+import io.ktor.client.engine.ClientEngineClosedException
 import io.ktor.client.engine.mock.respondError
 import io.ktor.client.engine.mock.respondRedirect
 import io.ktor.http.HttpStatusCode
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -49,7 +52,8 @@ class KtorKubeClientTest {
         assertEquals(6443, request.url.port)
         assertEquals("Bearer $TOKEN", request.headers["Authorization"])
         assertEquals("application/json", request.headers["Accept"])
-        assertEquals(TransportConfig.DEFAULT_USER_AGENT, request.headers["User-Agent"])
+        val agent = request.headers["User-Agent"].orEmpty()
+        assertTrue(Regex("""kube-kmp/\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?""").matches(agent), agent)
     }
 
     @Test
@@ -62,6 +66,13 @@ class KtorKubeClientTest {
         assertEquals("$BASE/apis/apps/v1/namespaces/shop/deployments", api.seen.single().path)
         assertEquals("app", api.seen.single().url.parameters["labelSelector"]?.substringBefore('='))
         assertEquals("500", api.seen.single().url.parameters["limit"])
+    }
+
+    @Test
+    fun aServerThatRepeatsItsContinueTokenDoesNotKeepListAllGoingForEver() = runTest {
+        val api = MockApi(this).json(podList("1", "t", "a")).json(podList("1", "t", "b"))
+        assertFailsWith<KubeException.Decode> { api.client().listAll(pods.allNamespaces()) }
+        assertEquals(2, api.seen.size)
     }
 
     @Test
@@ -307,6 +318,60 @@ class KtorKubeClientTest {
         val client = MockApi(this).client()
         client.close()
         assertFalse(assertFailsWith<KubeClientClosedException> { client.get(pods.obj("a", "shop")) }.maybeSent, "nothing was sent")
+    }
+
+    @Test
+    fun anEngineClosedUnderTheClientIsAClosedClient() = runTest {
+        val api = MockApi(this)
+        repeat(4) { api.reply { throw ClientEngineClosedException() } }
+        val client = api.client()
+        val calls = listOf<suspend () -> Unit>(
+            { client.get(pods.obj("a", "shop")) },
+            { client.watch(pods.inNamespace("shop")).collect { } },
+            { client.logs(pods.obj("a", "shop"), LogOptions()).collect { } },
+            { client.writer().create(pods.inNamespace("shop"), KubeObject.parse(pod("a"))) },
+        )
+        for (call in calls) assertFalse(assertFailsWith<KubeClientClosedException> { call() }.maybeSent, "nothing was sent")
+        assertEquals(4, api.seen.size, "not tried again")
+    }
+
+    @Test
+    fun aRequestTheEngineGaveUpIsALostConnectionAndNoCancellation() = runTest {
+        val api = MockApi(this)
+        repeat(3) { api.reply { throw CancellationException("the engine's own") } }
+        val error = assertFailsWith<KubeException.Transport> { api.client().watch(pods.inNamespace("shop")).collect { } }
+        assertEquals(TransportFailure.ConnectionLost, error.failure)
+    }
+
+    @Test
+    fun aRequestThatCannotBeBuiltFailsWithoutTheToken() = runTest {
+        val original = IllegalArgumentException("Header value 'Bearer $TOKEN' has an illegal character", RuntimeException(TOKEN))
+        original.addSuppressed(IllegalStateException(TOKEN))
+        val error = assertFailsWith<KubeException.Transport> { buildingRequest { throw original } }
+        assertIs<TransportFailure.Protocol>(error.failure)
+        assertNull(error.cause)
+        assertEquals(emptyList(), error.suppressedExceptions)
+        assertFalse(TOKEN in error.stackTraceToString() + error)
+    }
+
+    @Test
+    fun anErrorOfAStreamDoesNotWaitForABodyThatStalls() = runTest {
+        for (code in listOf(500, 410, 404)) {
+            val api = MockApi(this).stream(WatchBody().channel, code)
+            val error = assertFailsWith<KubeException.Api> { api.client().watch(pods.inNamespace("shop")).collect { } }
+            assertEquals(code, error.code)
+            assertEquals(code == 410, error.isGone)
+        }
+        val stalled = MockApi(this).stream(WatchBody().channel, 401)
+        assertFailsWith<KubeException.Unauthenticated> { stalled.client().watch(pods.inNamespace("shop")).collect { } }
+    }
+
+    @Test
+    fun aDeclaredLengthReservesNoMemoryAndTheLargestLimitsDoNotOverflow() = runTest {
+        assertEquals("abc", BoundedBody.read(ByteReadChannel("abc"), Long.MAX_VALUE, 2_000_000_000).decodeToString())
+        assertNull(BoundedBody.readOrNull(ByteReadChannel("abc"), 100, 101))
+        val lines = LogLineFramer(Int.MAX_VALUE, timestamps = false).push("2026-01-01T00:00:00Z hello\n".encodeToByteArray())
+        assertEquals("hello", lines.single().text)
     }
 
     @Test

@@ -12,15 +12,20 @@
 # A public class keeps what it implements: FakeKubeClient implements KubeWriterProvider, and the baseline holds that
 # supertype and its members in FakeKubeClient, though not KubeWriterProvider itself.
 
+io/github/johnnycube/kubekmp/client/DiscoveryDocument
+io/github/johnnycube/kubekmp/client/DiscoveryDocuments
 io/github/johnnycube/kubekmp/client/KubeRequests
 io/github/johnnycube/kubekmp/client/KubeResponses
 io/github/johnnycube/kubekmp/client/KubeWriterProvider
+io/github/johnnycube/kubekmp/client/LegacyApiGroup
 io/github/johnnycube/kubekmp/client/LocalSocket
 io/github/johnnycube/kubekmp/client/LogLineFramer
 io/github/johnnycube/kubekmp/client/LoopbackListener
 io/github/johnnycube/kubekmp/client/RequestSpec
 io/github/johnnycube/kubekmp/client/StreamKind
 io/github/johnnycube/kubekmp/client/WatchLineFramer
+io/github/johnnycube/kubekmp/client/informer/InformerMachine
+io/github/johnnycube/kubekmp/client/informer/KeyedStore
 
 io/github/johnnycube/kubekmp/client/GetOptions.toQuery ()Ljava/util/List;
 io.github.johnnycube.kubekmp.client/GetOptions.toQuery|toQuery(){}[0]

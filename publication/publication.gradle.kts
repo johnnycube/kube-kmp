@@ -160,10 +160,11 @@ subprojects {
  *
  * - exactly the files of [expectedFiles], each with its signature and its four checksums;
  * - no file, POM, Gradle metadata or jar names an iOS target (decision 0005);
- * - the POM has what Central requires, the licence, and kube-kmp-writes only in the runtime scope: in compile scope a module
- *   that does not declare it could write;
+ * - the POM has what Central requires, the licence, and [NEVER_EXPORTED] only in the runtime scope: with kube-kmp-writes in
+ *   compile scope a module that does not declare it could write, and OkHttp, which no public signature names, would be on the
+ *   class path of every user for the whole of 1.x;
  * - each library variant of the Gradle metadata has every other artifact of this version as a constraint, and its API does
- *   not name the writes;
+ *   not name [NEVER_EXPORTED];
  * - the SBOM beside each JVM artifact is its own, and names a licence for everything;
  * - the jars have the licences, a NOTICE that names the tag, and the JVM ones their classes and sources.
  */
@@ -206,6 +207,11 @@ abstract class CheckPublication : DefaultTask() {
                 writes.replace(pom.readText(), "$1compile<").replace("<version>$version</version>", "<version>2.0.0-SNAPSHOT</version>"),
             )
         }
+        // OkHttp in compile scope.
+        path("kube-kmp-transport-jvm", ".pom").let { pom ->
+            val okhttp = Regex("""(<artifactId>okhttp(?:-jvm)?</artifactId>\s*<version>[^<]*</version>\s*<scope>)runtime<""")
+            pom.writeText(okhttp.replace(pom.readText(), "$1compile<"))
+        }
         // A constraint less.
         path("kube-kmp-config-jvm", ".module").let { module ->
             val json = JsonSlurper().parseText(module.readText()) as Map<String, Any>
@@ -222,6 +228,7 @@ abstract class CheckPublication : DefaultTask() {
         val wanted = listOf(
             "kube-kmp-client-jvm-$version.pom: the dependency on kube-kmp-writes-jvm has the scope 'compile', not 'runtime'",
             "kube-kmp-client-jvm-$version.pom: the dependency on kube-kmp-core-jvm has the version '2.0.0-SNAPSHOT'",
+            "kube-kmp-transport-jvm-$version.pom: the dependency on okhttp",
             "kube-kmp-config-jvm-$version.module: the variant jvmApiElements-published has the constraints",
             "kube-kmp-testing-$version.pom: names an iOS target",
             "kube-kmp-writes-$version.jar.asc: missing",
@@ -324,8 +331,8 @@ abstract class CheckPublication : DefaultTask() {
             val platform = attributes["org.jetbrains.kotlin.platform.type"]
             if (platform !in listOf("jvm", "common")) problems += "the variant $name is for $platform"
             if (attributes["org.gradle.usage"] == "java-api") {
-                problems +=
-                    entries("dependencies").map { it["module"] }.filter { it in NEVER_EXPORTED }.map { "the variant $name exports $it" }
+                val exported = entries("dependencies").map { it["module"].toString().removeSuffix("-jvm") }
+                problems += exported.filter { it in NEVER_EXPORTED }.map { "the variant $name exports $it" }
             }
         }
         return problems
@@ -375,7 +382,7 @@ abstract class CheckPublication : DefaultTask() {
             "kube-kmp-crypto",
             "kube-kmp-testing",
         )
-        val NEVER_EXPORTED = listOf("kube-kmp-writes")
+        val NEVER_EXPORTED = listOf("kube-kmp-writes", "okhttp", "ktor-client-okhttp")
         val CHECKSUMS = listOf("md5", "sha1", "sha256", "sha512")
         val IOS = Regex("""ios_?(?:x64|arm64|simulator|main)|\bios\b""", RegexOption.IGNORE_CASE)
         const val SBOM = "-cyclonedx.json"

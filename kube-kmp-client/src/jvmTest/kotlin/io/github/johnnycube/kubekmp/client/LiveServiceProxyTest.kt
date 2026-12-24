@@ -153,10 +153,12 @@ class LiveServiceProxyTest {
         val redirect = assertFailsWith<KubeException.Transport> { admin.serviceProxyGet(web("/sub")) }
         assertEquals(TransportFailure.RedirectRefused, redirect.failure)
 
+        val missing = ServiceProxyGet.of(namespace, "missing")
         val failures = listOf(
-            // A missing Service is found missing only with a port number: else the API server looks up endpoints only.
             ServiceProxyFailure.SERVICE_NOT_FOUND to ServiceProxyGet.of(namespace, "missing", port = "80"),
-            ServiceProxyFailure.NO_ENDPOINTS to ServiceProxyGet.of(namespace, "missing"),
+            // Without a port number it depends on the API server: 1.37 looks up endpoints only and finds none, 1.34 to 1.36
+            // answer that the Service is not found.
+            ServiceProxyFailure.NO_ENDPOINTS to missing,
             ServiceProxyFailure.PORT_NOT_FOUND to web(port = "81"),
             // Without a port, a Service whose ports all have names has no endpoint for it.
             ServiceProxyFailure.NO_ENDPOINTS to web(port = null),
@@ -165,15 +167,19 @@ class LiveServiceProxyTest {
             ServiceProxyFailure.NO_ENDPOINTS to ServiceProxyGet.of(namespace, "empty"),
             ServiceProxyFailure.UNREACHABLE to ServiceProxyGet.of(namespace, "deaf", port = "http"),
         )
-        for ((expected, request) in failures) {
+        // Every answer is read before the test fails: another version of the API server may differ in more than one.
+        val wrong = failures.mapNotNull { (expected, request) ->
             val error = eventually {
                 val e = assertFailsWith<KubeException.Api> { admin.serviceProxyGet(request) }
                 // The deaf Service has endpoints only once the pod is ready for it, as for web.
                 e.takeUnless { expected == ServiceProxyFailure.UNREACHABLE && e.serviceProxyFailure == ServiceProxyFailure.NO_ENDPOINTS }
             }
             println("LiveServiceProxyTest: $request -> ${error.code} ${error.status.reason}: ${error.status.message}")
-            assertEquals(expected, error.serviceProxyFailure, "$request: $error")
+            val found = error.serviceProxyFailure
+            val right = found == expected || (request === missing && found == ServiceProxyFailure.SERVICE_NOT_FOUND)
+            if (right) null else "$request: expected $expected, found $found: $error"
         }
+        assertEquals(emptyList(), wrong)
     }
 
     @Test

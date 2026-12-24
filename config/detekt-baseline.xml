@@ -10,15 +10,23 @@
     <ID>EqualsWithHashCodeUseSameFields:ServerOrigin.kt:ServerOrigin</ID>
     <ID>EqualsWithHashCodeUseSameFields:ServerOrigin.kt:WebUrl</ID>
     <ID>IgnoredReturnValue:FakeKubeClient.kt:FakeKubeClient$remove(resource)</ID>
+    <ID>SuspendFunSwallowedCancellation:Credentials.kt:CredentialExecutor$catch (e: CancellationException) { // Only the caller's own cancellation may end the call as one. Any other is a failure of the source; it is not kept // as the cause, which would make the failure look like a cancellation. currentCoroutineContext().ensureActive() Credentials.Unavailable("The credential source failed") }</ID>
+    <ID>SuspendFunSwallowedCancellation:Informer.kt:Informer$catch (_: CancellationException) { // The collector's own cancellation, or one of the source: that would end this coroutine without a word. currentCoroutineContext().ensureActive() KubeException.Transport(TransportFailure.ConnectionLost, "The source gave the call up") }</ID>
     <ID>SuspendFunSwallowedCancellation:KtorFrameSocket.kt:KtorFrameSocket$catch (e: CancellationException) { // Called in a NonCancellable context: this is the channel of a connection that is gone already. currentCoroutineContext().ensureActive() }</ID>
     <ID>SuspendFunSwallowedCancellation:KtorFrameSocket.kt:KtorFrameSocket$catch (e: CancellationException) { currentCoroutineContext().ensureActive() null }</ID>
     <ID>SuspendFunSwallowedCancellation:KtorFrameSocket.kt:KtorFrameSocket$catch (e: CancellationException) { currentCoroutineContext().ensureActive() throw lost(e) }</ID>
     <ID>SuspendFunSwallowedCancellation:KtorKubeClient.kt:KtorKubeClient$catch (e: CancellationException) { if (closed &amp;&amp; currentCoroutineContext().isActive) throw KubeClientClosedException(maybeSent = trace.handed) throw e }</ID>
+    <ID>SuspendFunSwallowedCancellation:KtorKubeClient.kt:KtorKubeClient$catch (e: Throwable) { throw DownstreamFailure(e) }</ID>
     <ID>SuspendFunSwallowedCancellation:LocalPortForward.jvm.kt:JvmLoopbackListener$catch (e: CancellationException) { close() throw e }</ID>
-    <ID>SuspendFunSwallowedCancellation:LocalPortForward.jvm.kt:JvmLoopbackListener$catch (e: Throwable) { accepted.getAndSet(null)?.closeQuietly() // The listener closed by a cancellation: that is the cancellation, not a failure. if (e is IOException) currentCoroutineContext().ensureActive() throw e }</ID>
+    <ID>SuspendFunSwallowedCancellation:LocalPortForward.jvm.kt:JvmLoopbackListener$catch (e: Throwable) { accepted.getAndSet(null)?.closeQuietly() if (e !is IOException) throw e // The listener closed by a cancellation: that is the cancellation, not a failure. currentCoroutineContext().ensureActive() throw LocalBindException(address, localPort, detail(e)) }</ID>
     <ID>SuspendFunSwallowedCancellation:LocalPortForward.kt:LocalPortForwards.Forward$catch (e: Throwable) { slots.release() throw e }</ID>
+    <ID>SuspendFunSwallowedCancellation:OidcCredentialSource.kt:OidcCredentialSource$catch (e: Exception) { // Only the caller's own cancellation is one; a store's is a failure of the store. currentCoroutineContext().ensureActive() Credentials.Unavailable("The login could not be read", e) }</ID>
+    <ID>SuspendFunSwallowedCancellation:OidcSession.kt:OidcSessionManager$catch (e: CancellationException) { currentCoroutineContext().ensureActive() // The block was cancelled, not the caller. Rethrown, it would end the caller's coroutine without a word. throw IllegalStateException("The session's work was cancelled: the registry's scope has ended, or the store cancelled itself", e) }</ID>
+    <ID>SuspendFunSwallowedCancellation:OidcSession.kt:OidcSessionManager$catch (e: Exception) { // Cancelled is only what this scope was; the endpoint's own cancellation is a failure like any other. currentCoroutineContext().ensureActive() RefreshResult.TransientFailure(e) }</ID>
+    <ID>SuspendFunSwallowedCancellation:OidcSession.kt:OidcSessionManager$catch (e: Exception) { // Cancelled is only what this scope was; the endpoint's own cancellation is a failure like any other. currentCoroutineContext().ensureActive() RevocationResult.Failed(e) }</ID>
     <ID>SwallowedException:ChannelCodec.kt:ChannelCodec$e: IllegalArgumentException</ID>
     <ID>SwallowedException:ChannelCodec.kt:ChannelCodec$e: SerializationException</ID>
+    <ID>SwallowedException:Credentials.kt:CredentialExecutor$e: CancellationException</ID>
     <ID>SwallowedException:Discovery.kt:DiscoveryDocuments$e: InvalidPathException</ID>
     <ID>SwallowedException:DiscoveryCache.kt:DefaultDiscoveryCache$e: InvalidPathException</ID>
     <ID>SwallowedException:FakeKubeClient.kt:FakeKubeClient$e: IllegalArgumentException</ID>

@@ -1,18 +1,26 @@
 package io.github.johnnycube.kubekmp.transport
 
+import io.github.johnnycube.kubekmp.core.CredentialProblem
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 /** A credential source that hands out scripted answers and records calls. */
 private class ScriptedSource(
@@ -147,15 +155,88 @@ class CredentialExecutorTest {
             CredentialExecutor(https, broken).execute { AttemptOutcome.Done("no") }
         }
         assertEquals(UnauthenticatedReason.CREDENTIALS_UNAVAILABLE, error.reason)
-        val cancelled = CancellationException("stop")
-        val cancelling = object : CredentialSource {
-            override suspend fun credentials(): Credentials = throw cancelled
+        // The caller is cancelled while the source works: that ends the call as a cancellation.
+        val waiting = object : CredentialSource {
+            override suspend fun credentials(): Credentials = awaitCancellation()
             override suspend fun onUnauthorized(rejected: Credentials): Credentials = rejected
         }
-        val thrown = assertFailsWith<CancellationException> {
-            CredentialExecutor(https, cancelling).execute { AttemptOutcome.Done("no") }
+        var ended: Throwable? = null
+        val call = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                CredentialExecutor(https, waiting).execute { AttemptOutcome.Done("no") }
+            } catch (e: Throwable) {
+                ended = e
+                throw e
+            }
         }
-        assertSame(cancelled, thrown)
+        call.cancelAndJoin()
+        assertIs<CancellationException>(ended)
+    }
+
+    @Test
+    fun aCancellationOfTheSourcesOwnIsAFailureOfTheSource() = runTest {
+        // A time limit inside the source, or shared work that something else cancelled: the caller is not cancelled, and a
+        // call that ended as if it were would vanish without an error.
+        val failing = listOf<suspend () -> Credentials>(
+            { withTimeout(10.milliseconds) { awaitCancellation() } },
+            { throw CancellationException("the shared refresh was cancelled") },
+        )
+        for (fetch in failing) {
+            val source = object : CredentialSource {
+                override suspend fun credentials(): Credentials = fetch()
+                override suspend fun onUnauthorized(rejected: Credentials): Credentials = rejected
+            }
+            val error = assertFailsWith<KubeException.Unauthenticated> {
+                CredentialExecutor(https, source).execute { AttemptOutcome.Done("no") }
+            }
+            assertEquals(UnauthenticatedReason.CREDENTIALS_UNAVAILABLE, error.reason)
+            assertNull(error.cause)
+        }
+    }
+
+    @Test
+    fun aTokenThatNoHeaderCanCarryIsRefusedWithoutBeingShown() = runTest {
+        for (token in listOf("hunter2\n", "hunter2\r\nX-Evil: 1", "hunter2 x", "hunter2\u0000", "h\u00fcnter2", "\u007fhunter2", "")) {
+            for (first in listOf(true, false)) {
+                var attempts = 0
+                val bad = Credentials.Bearer(Secret(token))
+                val source = if (first) ScriptedSource(bad) else ScriptedSource(tokenA, afterUnauthorized = bad)
+                val error = assertFailsWith<KubeException.Unauthenticated> {
+                    CredentialExecutor(https, source).execute<String> {
+                        attempts++
+                        unauthorized
+                    }
+                }
+                assertEquals(UnauthenticatedReason.CREDENTIALS_UNAVAILABLE, error.reason)
+                assertEquals(CredentialProblem.MALFORMED_TOKEN, error.problem)
+                assertEquals(if (first) 0 else 1, attempts)
+                assertNull(error.cause)
+                assertFalse("nter2" in "$error ${error.message} ${error.detail} ${error.stackTraceToString()}")
+            }
+        }
+        val printable = (0x21..0x7E).map { it.toChar() }.joinToString("")
+        assertEquals(
+            "ok",
+            CredentialExecutor(https, ScriptedSource(Credentials.Bearer(Secret(printable)))).execute {
+                AttemptOutcome.Done("ok")
+            },
+        )
+    }
+
+    @Test
+    fun theProblemOfTheSourceReachesTheCaller() = runTest {
+        val login = Credentials.LoginRequired("confirm the server", CredentialProblem.SERVER_NOT_CONFIRMED)
+        val locked = Credentials.Unavailable("vault locked", problem = CredentialProblem.STORE_LOCKED)
+        for ((credentials, problem) in listOf(login to login.problem, locked to locked.problem)) {
+            val before = assertFailsWith<KubeException.Unauthenticated> {
+                CredentialExecutor(https, ScriptedSource(credentials)).execute { AttemptOutcome.Done("no") }
+            }
+            val after = assertFailsWith<KubeException.Unauthenticated> {
+                CredentialExecutor(https, ScriptedSource(tokenA, credentials)).executeOnce<String> { apiServer401 }
+            }
+            assertEquals(listOf(problem, problem), listOf(before.problem, after.problem))
+        }
+        assertEquals(CredentialProblem.UNSPECIFIED, KubeException.Unauthenticated(UnauthenticatedReason.REJECTED).problem)
     }
 
     @Test

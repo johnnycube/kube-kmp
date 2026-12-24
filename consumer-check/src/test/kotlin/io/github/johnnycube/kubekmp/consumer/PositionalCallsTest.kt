@@ -60,7 +60,6 @@ import io.github.johnnycube.kubekmp.core.KubeWarning
 import io.github.johnnycube.kubekmp.core.ManagedFields
 import io.github.johnnycube.kubekmp.core.ManagedFieldsEntry
 import io.github.johnnycube.kubekmp.core.ObjectKey
-import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.Owner
 import io.github.johnnycube.kubekmp.core.OwnerReference
 import io.github.johnnycube.kubekmp.core.PathComponent
@@ -73,7 +72,6 @@ import io.github.johnnycube.kubekmp.core.StatusDetails
 import io.github.johnnycube.kubekmp.core.TableColumn
 import io.github.johnnycube.kubekmp.crypto.SecureRandomBytes
 import io.github.johnnycube.kubekmp.crypto.Sha256
-import io.github.johnnycube.kubekmp.stream.ChannelCodec
 import io.github.johnnycube.kubekmp.stream.ChannelProtocol
 import io.github.johnnycube.kubekmp.stream.ExecExit
 import io.github.johnnycube.kubekmp.stream.ExecOptions
@@ -125,8 +123,6 @@ class PositionalCallsTest {
         val key = ObjectKey("namespace", "name")
         assertEquals(listOf("namespace", "name"), listOf(key.namespace, key.name))
         val resource = ResourceRef(gvr, true)
-        val ref = ObjectRef(resource, "namespace", "name", "status")
-        assertEquals(listOf("namespace", "name", "status"), listOf(ref.namespace, ref.name, ref.subresource))
         val obj = resource.obj("name", "namespace")
         assertEquals(listOf("namespace", "name"), listOf(obj.namespace, obj.name))
         val origin = ServerOrigin.of("https", "host.example", 6443, FINGERPRINT)
@@ -180,7 +176,7 @@ class PositionalCallsTest {
     fun yamlAndTransport() {
         val position = YamlPosition(3, 9)
         assertEquals(listOf(3, 9), listOf(position.line, position.column))
-        val error = YamlDecodeException(YamlDecodeException.Kind.Syntax, 3, 9, "reason")
+        val error = YamlDecodeException(YamlDecodeException.Kind.SYNTAX, 3, 9, "reason")
         assertEquals(listOf(3, 9), listOf(error.line, error.column))
         val yaml = YamlLimits(1, 2, 3, 4, 5, 6)
         assertEquals(
@@ -207,8 +203,6 @@ class PositionalCallsTest {
         assertEquals(listOf(8080, 4096), listOf(forward.port, forward.maxBufferedBytes))
         val exec = ExecOptions(listOf("sh"), "container", true, false, true, false, null, ChannelProtocol.OFFERED)
         assertEquals(listOf(true, false, true, false), listOf(exec.stdin, exec.tty, exec.stdout, exec.stderr))
-        val resize = ChannelCodec(ChannelProtocol.V5).encodeResize(80, 24).decodeToString()
-        assertEquals(true, resize.contains("\"Width\":80") && resize.contains("\"Height\":24"))
     }
 
     @Test
@@ -227,7 +221,7 @@ class PositionalCallsTest {
         val preconditions = Preconditions("uid", "resourceVersion")
         assertEquals(listOf("uid", "resourceVersion"), listOf(preconditions.uid, preconditions.resourceVersion))
         val apply = ApplyOptions("manager", true, false, FieldValidation.STRICT)
-        assertEquals(listOf(true, false), listOf(apply.force, apply.dryRun))
+        assertEquals(listOf(true, false), listOf(apply.dryRun, apply.force))
         val patch = Patch.Apply("{}", "manager", true)
         assertEquals(listOf("{}", "manager"), listOf(patch.body, patch.fieldManager))
         val logs = LogOptions("container", true, false, 10, 20, null, true, 30)
@@ -315,9 +309,9 @@ class PositionalCallsTest {
         val access = Secret("access")
         val response = TokenResponse(id, refresh, access, 300)
         assertEquals(listOf(id, refresh, access), listOf(response.idToken, response.refreshToken, response.accessToken))
-        val tokens = TokenSet(id, refresh, 2_000, 1_000, access, false)
+        val tokens = TokenSet(id, refresh, 1_000, 2_000, access, false)
         assertEquals(listOf(id, refresh, access), listOf(tokens.idToken, tokens.refreshToken, tokens.accessToken))
-        assertEquals(listOf<Long>(2_000, 1_000), listOf(tokens.expiresAtEpochSeconds, tokens.obtainedAtEpochSeconds))
+        assertEquals(listOf<Long>(1_000, 2_000), listOf(tokens.obtainedAtEpochSeconds, tokens.expiresAtEpochSeconds))
         val loggedIn = LoggedInIdentity(identity, "issuer", "subject", "email", "username")
         assertEquals(
             listOf("issuer", "subject", "email", "username"),

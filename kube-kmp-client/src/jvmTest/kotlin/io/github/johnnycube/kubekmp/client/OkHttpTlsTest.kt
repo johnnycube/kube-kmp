@@ -6,6 +6,7 @@ import io.github.johnnycube.kubekmp.core.ResourceRef
 import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.core.Sha256Fingerprint
 import io.github.johnnycube.kubekmp.core.SizeLimit
+import io.github.johnnycube.kubekmp.core.TlsProblem
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.transport.ClientIdentity
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
@@ -163,7 +164,12 @@ class OkHttpTlsTest {
     @Test
     fun systemRootsDoNotTrustAPrivateClusterCa() = runBlocking<Unit> {
         val server = server(leaf(root, "localhost"), root)
-        assertEquals(TransportFailure.Tls, tlsFailure { client(server, "localhost", TlsConfig()).serverVersion() })
+        assertEquals(
+            TransportFailure.Tls(TlsProblem.UNTRUSTED_ISSUER),
+            tlsFailure {
+                client(server, "localhost", TlsConfig()).serverVersion()
+            },
+        )
     }
 
     @Test
@@ -171,8 +177,18 @@ class OkHttpTlsTest {
         val server = server(leaf(root, "localhost"), root)
         server.answer()
         client(server, "localhost", TlsConfig(customCa(root))).serverVersion()
-        assertEquals(TransportFailure.Tls, tlsFailure { client(server, "localhost", TlsConfig(customCa(otherRoot))).serverVersion() })
-        assertEquals(TransportFailure.Tls, tlsFailure { client(server, "localhost", TlsConfig()).serverVersion() })
+        assertEquals(
+            TransportFailure.Tls(TlsProblem.UNTRUSTED_ISSUER),
+            tlsFailure {
+                client(server, "localhost", TlsConfig(customCa(otherRoot))).serverVersion()
+            },
+        )
+        assertEquals(
+            TransportFailure.Tls(TlsProblem.UNTRUSTED_ISSUER),
+            tlsFailure {
+                client(server, "localhost", TlsConfig()).serverVersion()
+            },
+        )
     }
 
     @Test
@@ -232,14 +248,19 @@ class OkHttpTlsTest {
     @Test
     fun withoutTheServerNameTheSameCertificateIsRejected() = runBlocking<Unit> {
         val server = server(leaf(root, "kube.internal"), root)
-        assertEquals(TransportFailure.Tls, tlsFailure { client(server, "127.0.0.1", TlsConfig(customCa(root))).serverVersion() })
+        assertEquals(
+            TransportFailure.Tls(TlsProblem.HOST_NAME_MISMATCH),
+            tlsFailure {
+                client(server, "127.0.0.1", TlsConfig(customCa(root))).serverVersion()
+            },
+        )
     }
 
     @Test
     fun aWrongServerNameIsRejected() = runBlocking<Unit> {
         val server = server(leaf(root, "kube.internal"), root)
         val tls = TlsConfig(customCa(root), serverName = "other.internal")
-        assertEquals(TransportFailure.Tls, tlsFailure { client(server, "127.0.0.1", tls).serverVersion() })
+        assertEquals(TransportFailure.Tls(TlsProblem.HOST_NAME_MISMATCH), tlsFailure { client(server, "127.0.0.1", tls).serverVersion() })
     }
 
     @Test
@@ -249,7 +270,40 @@ class OkHttpTlsTest {
         assertEquals("37", client(withIp, "127.0.0.1", TlsConfig(customCa(root))).serverVersion().minor)
 
         val dnsOnly = server(leaf(root, "localhost"), root)
-        assertEquals(TransportFailure.Tls, tlsFailure { client(dnsOnly, "127.0.0.1", TlsConfig(customCa(root))).serverVersion() })
+        assertEquals(
+            TransportFailure.Tls(TlsProblem.HOST_NAME_MISMATCH),
+            tlsFailure {
+                client(dnsOnly, "127.0.0.1", TlsConfig(customCa(root))).serverVersion()
+            },
+        )
+    }
+
+    @Test
+    fun aCertificateOutsideItsDatesIsRefusedWithThatReason() = runBlocking<Unit> {
+        fun dated(from: Long, to: Long) = HeldCertificate.Builder().commonName("localhost").addSubjectAlternativeName("localhost")
+            .validityInterval(System.currentTimeMillis() + from, System.currentTimeMillis() + to).signedBy(root).ecdsa256().build()
+        val day = 24L * 60 * 60 * 1000
+        for ((certificate, reason) in listOf(
+            dated(-2 * day, -day) to TlsProblem.CERTIFICATE_EXPIRED,
+            dated(day, 2 * day) to TlsProblem.CERTIFICATE_NOT_YET_VALID,
+        )) {
+            val server = server(certificate, root)
+            val failure = tlsFailure { client(server, "localhost", TlsConfig(customCa(root))).serverVersion() }
+            assertEquals(TransportFailure.Tls(reason), failure)
+        }
+    }
+
+    @Test
+    fun aServingCertificateThatIsItselfTheTrustCanBePinned() = runBlocking<Unit> {
+        // A kubeconfig of a small appliance carries the server's own certificate, issued by a CA nobody has.
+        val serving = leaf(ca("a CA nobody has"), "localhost")
+        val server = server(serving)
+        server.answer()
+        val pinned = TlsTrust.Pinned(setOf(pinOf(serving)), base = customCa(serving))
+        assertEquals("37", client(server, "localhost", TlsConfig(pinned)).serverVersion().minor)
+        val other = TlsTrust.Pinned(setOf(pinOf(root)), base = customCa(serving))
+        val failure = assertIs<TransportFailure.CaChanged>(tlsFailure { client(server, "localhost", TlsConfig(other)).serverVersion() })
+        assertEquals(listOf(pinOf(serving)), failure.presentedSpkiSha256, "what there is to pin")
     }
 
     @Test
@@ -273,7 +327,7 @@ class OkHttpTlsTest {
         val server = server(leaf(root, "127.0.0.1"), root, clientCa = clientCa)
         server.answer()
         val failure = tlsFailure { client(server, "127.0.0.1", TlsConfig(customCa(root)), NoCredentialSource).serverVersion() }
-        assertTrue(failure == TransportFailure.Tls || failure == TransportFailure.ConnectionLost, "was $failure")
+        assertTrue(failure == TransportFailure.Tls() || failure == TransportFailure.ConnectionLost, "was $failure")
     }
 
     @Test

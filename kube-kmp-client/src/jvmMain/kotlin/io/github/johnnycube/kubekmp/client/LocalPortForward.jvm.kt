@@ -30,8 +30,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * Forwards a local port on a loopback address to a port of [pod] while [block] runs, the way `kubectl port-forward`
  * does: every connection a local client opens becomes its own WebSocket and its own connection in the pod
  * ([KubeWriter.portForward]), and each asks this writer's `SendCheck` before its upgrade: a connection the check
- * refuses ends the forward with [KubeException.NotSent]. Returns what [block] returns; when [block] returns, throws or is cancelled, the listener
- * and every connection are closed. For a forward that runs until it is stopped, let [block] wait
+ * refuses ends the forward with [KubeException.NotSent]. Returns what [block] returns; when [block] returns, throws or
+ * is cancelled, the listener and every connection are closed. For a forward that runs until it is stopped, let [block] wait
  * (`awaitCancellation()`) and cancel the coroutine.
  *
  * The listener binds [LocalPortForwardOptions.address], `127.0.0.1` or `::1`, and nothing else; the bound address
@@ -46,8 +46,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * the forward: it cancels [block] and is thrown here. These are a 403 ([PortForwardFailureReason.FORBIDDEN]), a
  * pod that is gone or does not run ([PortForwardFailureReason.POD_NOT_FOUND],
  * [PortForwardFailureReason.POD_NOT_RUNNING]), a server without the protocol
- * ([PortForwardFailureReason.PROTOCOL_NOT_SUPPORTED]), [KubeException.Unauthenticated], and TLS failures. A local
- * client whose connection could not be forwarded sees it closed without data.
+ * ([PortForwardFailureReason.PROTOCOL_NOT_SUPPORTED]), [KubeException.Unauthenticated], and TLS failures. When the
+ * local listener itself fails, for example without free file descriptors, the forward ends with [LocalBindException]. A
+ * local client whose connection could not be forwarded sees it closed without data.
  *
  * The local sockets block threads while they wait: the listener one, each connection up to two (one reading from the
  * local client, one writing to it while the client is behind), so up to `2 * maxConnections + 1` threads. They come
@@ -67,13 +68,16 @@ public suspend fun <R> KubeWriter.forwardLocalPort(
 }
 
 /**
- * The local address and port of a port-forward could not be bound: the port is in use, needs privileges, or the
- * device has no such loopback address (`::1` without IPv6). The system's own exception is not kept.
+ * The device cannot listen on the local address and port of a port-forward. Either they could not be bound, before the
+ * block of `forwardLocalPort` runs: the port is in use, needs privileges, or the device has no such loopback address
+ * (`::1` without IPv6). Or the listener failed while the forward ran, for example because the app has no file
+ * descriptors left; the forward has ended then. A local failure, not one of the cluster, so it is no [KubeException].
+ * The system's own exception is not kept.
  */
 public class LocalBindException(
     /** The address. */
     public val address: LoopbackAddress,
-    /** The port asked for, 0 for any. */
+    /** The port asked for, 0 for any; the port it listened on when the listener failed later. */
     public val port: Int,
     /** What the system said, without addresses of other hosts: the class of its exception and its message. */
     detail: String,
@@ -110,9 +114,10 @@ internal class JvmLoopbackListener private constructor(
             }
         } catch (e: Throwable) {
             accepted.getAndSet(null)?.closeQuietly()
+            if (e !is IOException) throw e
             // The listener closed by a cancellation: that is the cancellation, not a failure.
-            if (e is IOException) currentCoroutineContext().ensureActive()
-            throw e
+            currentCoroutineContext().ensureActive()
+            throw LocalBindException(address, localPort, detail(e))
         }
         val socket = checkNotNull(accepted.get())
         try {
@@ -150,7 +155,7 @@ internal class JvmLoopbackListener private constructor(
                 check(bound.isLoopbackAddress) { "The listener is bound to a non-loopback address" }
             } catch (e: IOException) {
                 channel.close()
-                throw LocalBindException(address, port, "${e::class.simpleName}: ${e.message?.take(MAX_DETAIL)}")
+                throw LocalBindException(address, port, detail(e))
             } catch (e: UnsupportedAddressTypeException) {
                 channel.close()
                 throw LocalBindException(address, port, "${e::class.simpleName}: the device has no ${address.literal}")
@@ -166,6 +171,8 @@ internal class JvmLoopbackListener private constructor(
             LoopbackAddress.IPV4 -> Inet4Address.getByAddress(byteArrayOf(127, 0, 0, 1))
             LoopbackAddress.IPV6 -> Inet6Address.getByAddress(ByteArray(15) + byteArrayOf(1))
         }
+
+        private fun detail(e: IOException): String = "${e::class.simpleName}: ${e.message?.take(MAX_DETAIL)}"
 
         private const val MAX_DETAIL = 200
     }

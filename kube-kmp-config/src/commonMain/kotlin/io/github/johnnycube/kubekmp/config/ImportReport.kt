@@ -109,8 +109,13 @@ public class ImportReport(
                 findings += ImportFinding(problem, "cluster.server")
                 return null
             }
+            val basePath = url.path.trimEnd('/')
+            if (!TransportRules.isHost(url.host) || !TransportRules.isBasePath(basePath)) {
+                findings += ImportFinding(FindingCode.SERVER_URL_INVALID, "cluster.server")
+                return null
+            }
             if (!url.isHttps) findings += ImportFinding(FindingCode.PLAINTEXT_HTTP, "cluster.server")
-            return ServerReport(url = url.toString(), origin = url.origin, basePath = url.path.trimEnd('/'))
+            return ServerReport(url = url.toString(), origin = url.origin, basePath = basePath)
         }
 
         private fun checkTls(cluster: ClusterEntry, server: ServerReport?, findings: MutableList<ImportFinding>): TlsMode {
@@ -133,7 +138,7 @@ public class ImportReport(
                 return TlsMode.INSECURE_SKIP_VERIFY
             }
             if (caData != null) {
-                if (!isPemCertificate(caData)) {
+                if (!isCaBundle(caData)) {
                     findings += ImportFinding(FindingCode.CA_DATA_INVALID, "cluster.certificate-authority-data")
                     return TlsMode.INVALID
                 }
@@ -146,9 +151,9 @@ public class ImportReport(
             return TlsMode.SYSTEM_ROOTS
         }
 
-        /** A host name or IP address, nothing else: a port, path or query would mean the value is not what it seems. */
+        /** A DNS name, nothing else: a port, path or query would mean the value is not what it seems. */
         private fun validTlsServerName(cluster: ClusterEntry): String? =
-            cluster.tlsServerName?.takeIf { name -> WebUrl.parseOrNull("https://$name")?.host == name.lowercase() }
+            cluster.tlsServerName?.takeIf { TransportRules.isDnsName(it.lowercase()) }
 
         private fun checkUser(user: UserEntry, findings: MutableList<ImportFinding>) {
             if (user.impersonates) findings += ImportFinding(FindingCode.IMPERSONATION_UNSUPPORTED, "user.as")
@@ -175,15 +180,49 @@ public class ImportReport(
             else -> null
         }
 
-        private fun isPemCertificate(data: String): Boolean {
+        /** As `TlsTrust.CustomCa` takes it: with a certificate, and without a private key, which has no business there. */
+        private fun isCaBundle(data: String): Boolean {
             val bytes = try {
                 base64.decode(data.filterNot { it == '\n' || it == '\r' || it == ' ' })
             } catch (_: IllegalArgumentException) {
                 return false
             }
-            return "-----BEGIN CERTIFICATE-----" in bytes.decodeToString()
+            val text = bytes.decodeToString()
+            return "-----BEGIN CERTIFICATE-----" in text && "PRIVATE KEY" !in text
         }
     }
+}
+
+/**
+ * What `ServerEndpoint` and `TlsConfig` of kube-kmp-transport accept, so that a context the report calls ready can be
+ * connected. This module does not depend on the transport, so the rules are here a second time; `ReadyContextTest` holds
+ * them to the transport's.
+ */
+private object TransportRules {
+    private const val MAX_NAME = 253
+    private const val MAX_LABEL = 63
+    private const val MAX_OCTET = 255
+    private val label = Regex("[a-z0-9]([-a-z0-9]*[a-z0-9])?")
+    private val ipv4 = Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")
+    private val ipv6 = Regex("[0-9a-f:.]+")
+    private val segment = Regex("[A-Za-z0-9._~-]+")
+
+    /** [host] as `WebUrl` gives it: lowercase, an IPv6 address in brackets. */
+    fun isHost(host: String): Boolean = when {
+        host.startsWith("[") -> host.removeSurrounding("[", "]").let { address ->
+            ipv6.matches(address) && address.count { it == ':' } >= 2
+        }
+        ipv4.matches(host) -> host.split('.').all { it.toInt() <= MAX_OCTET }
+        else -> isDnsName(host)
+    }
+
+    // The lengths first, so that no long text gets to the expression.
+    fun isDnsName(name: String): Boolean =
+        name.length <= MAX_NAME && name.split('.').all { it.length <= MAX_LABEL && label.matches(it) }
+
+    /** [path] without the slashes at its end: empty, or plain names. */
+    fun isBasePath(path: String): Boolean =
+        path.isEmpty() || path.substring(1).split('/').all { it != "." && it != ".." && segment.matches(it) }
 }
 
 /** What the review screen shows for one context. */
@@ -398,7 +437,7 @@ public enum class FindingCode(public val severity: Severity) {
     BASIC_AUTH_UNSUPPORTED(Severity.NEEDS_INPUT),
     CREDENTIAL_INVALID(Severity.NEEDS_INPUT),
 
-    /** `proxy-url` is not supported; the app connects directly. */
+    /** `proxy-url` is not supported and ignored: the engine connects directly, or through the proxy of the system. */
     PROXY_URL_UNSUPPORTED(Severity.WARNING),
 
     /** The user's credential is not sent over `http://`; requests go out anonymously. */

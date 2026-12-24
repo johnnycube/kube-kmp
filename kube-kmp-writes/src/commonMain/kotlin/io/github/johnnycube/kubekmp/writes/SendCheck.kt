@@ -52,7 +52,12 @@ package io.github.johnnycube.kubekmp.writes
  * A check that must hold at the instant the request leaves cannot rely on being asked later than this.
  */
 public fun interface SendCheck {
-    /** True to let [write] leave now; false, or a throw, to stop it with nothing sent. */
+    /**
+     * True to let [write] leave now; false, or a throw, to stop it with nothing sent.
+     *
+     * Answer false for what the check does not know. [WriteKind] and [TrustKind] get new constants in minor releases, so
+     * the `else` of a `when` over them is false: a check written for today's writes must not allow tomorrow's by accident.
+     */
     public fun allows(write: OutgoingWrite): Boolean
 
     /** The check for callers without a policy of their own. */

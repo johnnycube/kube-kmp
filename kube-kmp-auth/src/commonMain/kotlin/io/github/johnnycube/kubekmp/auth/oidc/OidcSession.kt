@@ -7,6 +7,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -109,7 +111,8 @@ public class TokenEndpointTimeoutException(public val timeout: Duration) : Excep
  *
  * Refreshes, saves and revocations run in [scope], not in the caller's coroutine. A caller that is cancelled
  * while a refresh is in flight stops waiting, but the refresh and the save of a rotated refresh token complete.
- * Pass an application-lifetime scope; cancelling it stops the managers.
+ * Pass an application-lifetime scope; cancelling it stops the managers, whose calls then fail with
+ * [IllegalStateException].
  */
 @OptIn(ExperimentalAtomicApi::class)
 public class OidcSessionRegistry(
@@ -154,14 +157,15 @@ public class OidcSessionRegistry(
  *   the save fails, the rotated tokens stay in memory and are saved before anything else happens.
  * - No retry loops. A rejected refresh token ends the session exactly once. A refresh without a usable ID token
  *   persists a needs-re-authentication marker; no further refresh happens until [storeLogin].
- * - No storms. After a failed refresh, callers within [REFRESH_COOLDOWN_SECONDS] share that failure instead of
- *   calling the endpoint again. A 401 for a token younger than [MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS] gives
+ * - No storms. After a failed refresh, callers within [REFRESH_COOLDOWN_SECONDS] of its end share that failure instead
+ *   of calling the endpoint again, also those that waited for it. A 401 for a token younger than [MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS] gives
  *   [SessionResult.RejectedByServer], not a refresh.
  * - No identity switch. A refreshed ID token must name the configured issuer and client and the same subject as
  *   the stored one.
  * - Proactive refresh, `min(60 s, lifetime / 2)` before expiry, and reactive refresh after a 401.
  *
- * Store failures are thrown to the caller unchanged.
+ * Store failures are thrown to the caller unchanged. A caller sees a [CancellationException] only when it was cancelled
+ * itself; when the registry's scope was cancelled, or the store cancelled itself, the call throws [IllegalStateException].
  */
 public class OidcSessionManager internal constructor(
     /** The identity this manager serves. */
@@ -208,7 +212,8 @@ public class OidcSessionManager internal constructor(
                 } else {
                     refresh(current, fallback = idToken)
                 }
-            idToken != null && now - current.obtainedAtEpochSeconds < MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS ->
+            // A negative age is a clock that was set back, and says nothing about the token.
+            idToken != null && now - current.obtainedAtEpochSeconds in 0 until MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS ->
                 SessionResult.RejectedByServer
             // The rejected token must not be handed out again, even if the refresh fails.
             else -> refresh(current, fallback = null)
@@ -242,9 +247,9 @@ public class OidcSessionManager internal constructor(
             withTimeout(callTimeout) { revocation.revoke(identity, refreshToken, TokenTypeHint.REFRESH_TOKEN) }
         } catch (e: TimeoutCancellationException) {
             RevocationResult.Failed(TokenEndpointTimeoutException(callTimeout))
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            // Cancelled is only what this scope was; the endpoint's own cancellation is a failure like any other.
+            currentCoroutineContext().ensureActive()
             RevocationResult.Failed(e)
         }
         when (result) {
@@ -258,7 +263,13 @@ public class OidcSessionManager internal constructor(
      * Runs [block] under the mutex in the registry's scope. The caller only awaits: cancelling it does not cancel
      * the block, so a refresh that rotated a token always reaches the save.
      */
-    private suspend fun <T> serialized(block: suspend () -> T): T = scope.async { mutex.withLock { block() } }.await()
+    private suspend fun <T> serialized(block: suspend () -> T): T = try {
+        scope.async { mutex.withLock { block() } }.await()
+    } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        // The block was cancelled, not the caller. Rethrown, it would end the caller's coroutine without a word.
+        throw IllegalStateException("The session's work was cancelled: the registry's scope has ended, or the store cancelled itself", e)
+    }
 
     private suspend fun loadCurrent(): TokenSet? {
         unsaved?.let { pending ->
@@ -279,11 +290,14 @@ public class OidcSessionManager internal constructor(
             ?: return usable(current, fallback) ?: SessionResult.LoginRequired(LoginReason.NO_REFRESH_TOKEN)
         val now = clock.nowEpochSeconds()
         val last = lastRefreshAttemptAt
-        if (last != null && now - last < REFRESH_COOLDOWN_SECONDS) {
+        // A negative difference is a clock that was set back; the cooldown must not grow by that.
+        if (last != null && now - last in 0 until REFRESH_COOLDOWN_SECONDS) {
             return usable(current, fallback) ?: SessionResult.Unavailable(lastFailure)
         }
-        lastRefreshAttemptAt = now
-        return when (val result = callEndpoint(refreshToken)) {
+        val result = callEndpoint(refreshToken)
+        // When the attempt ended, not when it began: callers that waited longer than the cooldown share its outcome too.
+        lastRefreshAttemptAt = clock.nowEpochSeconds()
+        return when (result) {
             is RefreshResult.Success -> {
                 lastFailure = null
                 accept(current, result.tokens, refreshToken)
@@ -308,9 +322,9 @@ public class OidcSessionManager internal constructor(
         withTimeout(callTimeout) { endpoint.refresh(identity, refreshToken) }
     } catch (e: TimeoutCancellationException) {
         RefreshResult.TransientFailure(TokenEndpointTimeoutException(callTimeout))
-    } catch (e: CancellationException) {
-        throw e
     } catch (e: Exception) {
+        // Cancelled is only what this scope was; the endpoint's own cancellation is a failure like any other.
+        currentCoroutineContext().ensureActive()
         RefreshResult.TransientFailure(e)
     }
 
@@ -329,8 +343,8 @@ public class OidcSessionManager internal constructor(
                 TokenSet(
                     idToken = null,
                     refreshToken = refreshToken,
-                    expiresAtEpochSeconds = now,
                     obtainedAtEpochSeconds = now,
+                    expiresAtEpochSeconds = now,
                     accessToken = response.accessToken,
                     needsReauthentication = true,
                 ),
@@ -340,8 +354,8 @@ public class OidcSessionManager internal constructor(
         val next = TokenSet(
             idToken = idToken,
             refreshToken = refreshToken,
-            expiresAtEpochSeconds = TokenExpiry.expiresAt(claims.expiresAt, response.expiresInSeconds, now),
             obtainedAtEpochSeconds = now,
+            expiresAtEpochSeconds = TokenExpiry.expiresAt(claims.expiresAt, response.expiresInSeconds, now),
             accessToken = response.accessToken,
         )
         persist(next)
@@ -349,7 +363,7 @@ public class OidcSessionManager internal constructor(
     }
 
     public companion object {
-        /** After a refresh attempt, no further attempt for this long. Callers in between share the outcome. */
+        /** After the end of a refresh attempt, no further attempt for this long. Callers in between share the outcome. */
         public const val REFRESH_COOLDOWN_SECONDS: Long = 10
 
         /** A 401 for a token younger than this does not trigger a refresh, see [SessionResult.RejectedByServer]. */

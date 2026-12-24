@@ -17,10 +17,12 @@ machine. `.github/workflows/release.yml` runs on a signed release tag:
 
 - The gates are two settings on GitHub: a ruleset lets only the maintainer create, move or delete tags `v*`, and the job runs in
   the environment `release`, which takes only tags `v*`, waits for the maintainer's approval and holds the secrets (the user
-  token of the portal and the signing key). No other job sees them, and in the job only the step that uploads.
+  token of the portal and the signing key). No other job sees them, and in the job only the step that uploads, and the one that compares the key's fingerprint.
 - It checks the tag's signature against `.github/allowed_signers`, its version and its notes, that it is on `main`, and that the
   baselines of earlier releases are what their tags have; it builds and checks as CI does, rehearses the publication with a
-  throwaway key, and only then uploads. The signature check is one of consistency, no gate: the file comes from the tag it
+  throwaway key, and only then uploads. Two more checks came with the review before 1.0: the live suite passes on every supported
+  minor for the tagged commit before the job starts (`compatibility.yml`), and the fingerprint of the release key is the one
+  in `SECURITY.md`, because an upload signed with another key cannot be taken back once it is published. The signature check is one of consistency, no gate: the file comes from the tag it
   checks.
 - The deployment is not published by itself (`automaticRelease = false`): the maintainer looks at it in the portal and presses
   Publish, the one step that cannot be undone. A second job drafts the GitHub release with the notes; it sees no secret.

@@ -49,7 +49,7 @@ class FakeWriterTest {
             { writer.update(pods.obj("a", "shop"), pod("a")) },
             { writer.patch(pods.obj("a", "shop"), Patch.Merge("{}")) },
             { writer.delete(pods.obj("a", "shop")) },
-            { writer.deleteCollection(pods.inNamespace("shop")) },
+            { writer.deleteCollection(pods.inNamespace("shop"), ListOptions(), everything = true) },
             { writer.exec(pods.obj("a", "shop"), ExecOptions(listOf("ls"))) { } },
             { writer.portForward(pods.obj("a", "shop"), PortForwardOptions(80)) { } },
         )

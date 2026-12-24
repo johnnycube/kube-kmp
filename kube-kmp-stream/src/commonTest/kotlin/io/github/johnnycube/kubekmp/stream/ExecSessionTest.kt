@@ -27,8 +27,15 @@ private class ScriptedSocket(override val subprotocol: String? = ChannelProtocol
     var closed = false
         private set
 
+    /** Frames the server sent that nobody took: what an engine with an unbounded queue would hold. */
+    var held = 0
+        private set
+    var aborted = false
+        private set
+
     override suspend fun receive(): ByteArray? {
         val next = toClient.receiveCatching().getOrNull() ?: return null
+        held--
         if (next is Throwable) throw next
         return next as ByteArray
     }
@@ -43,8 +50,13 @@ private class ScriptedSocket(override val subprotocol: String? = ChannelProtocol
         toClient.close()
     }
 
+    /** The server keeps sending all the same: the worst an engine can do after an abort. */
+    override fun abort() {
+        aborted = true
+    }
+
     fun frame(channel: Int, payload: ByteArray) {
-        toClient.trySend(byteArrayOf(channel.toByte()) + payload)
+        if (toClient.trySend(byteArrayOf(channel.toByte()) + payload).isSuccess) held++
     }
 
     fun stdout(text: String) = frame(1, text.encodeToByteArray())
@@ -68,6 +80,7 @@ private class ScriptedSocket(override val subprotocol: String? = ChannelProtocol
     }
 
     fun breakWith(error: Throwable) {
+        held++
         toClient.trySend(error)
     }
 
@@ -291,6 +304,68 @@ class ExecSessionTest {
         val small = TransportLimits(maxStreamBacklogBytes = 1000)
         val error = exec(socket, limits = small) { session -> assertFailsWith<KubeException.Transport> { session.awaitExit() } }
         assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.STREAM_BACKLOG, 1000), error.failure)
+    }
+
+    @Test
+    fun aServerThatKeepsSendingAfterTheBacklogFailureFillsNothing() = runTest {
+        val socket = ScriptedSocket()
+        exec(socket, limits = TransportLimits(maxStreamBacklogBytes = 1000)) { session ->
+            repeat(5) { socket.stdout("x".repeat(300)) }
+            assertFailsWith<KubeException.Transport> { session.awaitExit() }
+            repeat(100) { socket.stdout("x".repeat(300)) }
+            testScheduler.advanceUntilIdle()
+            assertEquals(0, socket.held, "frames nobody takes stay in the engine's queue")
+            assertTrue(socket.aborted, "a connection that failed here is ended at once")
+            assertFalse(socket.closed, "the block still runs")
+        }
+    }
+
+    @Test
+    fun aServerThatKeepsSendingAfterTheExitFillsNothing() = runTest {
+        val socket = ScriptedSocket()
+        exec(socket) { session ->
+            socket.stdout("before")
+            socket.exit(0)
+            assertEquals(0, session.awaitExit().code)
+            repeat(100) { socket.stdout("after") }
+            testScheduler.advanceUntilIdle()
+            assertEquals(0, socket.held)
+            assertFalse(socket.aborted, "the server closes after the exit, nothing is wrong")
+            assertEquals(listOf("before"), session.output.toList().map { it.data.decodeToString() })
+        }
+    }
+
+    @Test
+    fun aConnectionThatBreaksAfterTheExitIsEndedAndChangesNothing() = runTest {
+        val socket = ScriptedSocket()
+        exec(socket) { session ->
+            socket.stdout("before")
+            socket.exit(0)
+            assertEquals(0, session.awaitExit().code)
+            socket.breakWith(IllegalStateException("reset"))
+            testScheduler.advanceUntilIdle()
+            assertTrue(socket.aborted, "nobody reads this connection any more")
+            assertEquals(0, session.awaitExit().code)
+            assertEquals(listOf("before"), session.output.toList().map { it.data.decodeToString() })
+        }
+    }
+
+    @Test
+    fun smallFramesCountWithTheirOverhead() = runTest {
+        val socket = ScriptedSocket()
+        repeat(100) { socket.stdout("x") }
+        val small = TransportLimits(maxStreamBacklogBytes = 1000)
+        val error = exec(socket, limits = small) { session -> assertFailsWith<KubeException.Transport> { session.awaitExit() } }
+        assertEquals(TransportFailure.ResponseTooLarge(SizeLimit.STREAM_BACKLOG, 1000), error.failure)
+    }
+
+    @Test
+    fun theLargestBacklogLimitDoesNotOverflow() = runTest {
+        val socket = ScriptedSocket()
+        socket.stdout("x")
+        socket.exit(0)
+        val largest = TransportLimits(maxStreamBacklogBytes = Int.MAX_VALUE, maxWebSocketFrameBytes = Int.MAX_VALUE)
+        assertEquals(0, exec(socket, limits = largest) { it.awaitExit() }.code)
     }
 
     @Test

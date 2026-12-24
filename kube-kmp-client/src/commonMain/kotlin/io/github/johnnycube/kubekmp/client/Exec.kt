@@ -3,6 +3,7 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.ObjectRef
 import io.github.johnnycube.kubekmp.core.TransportFailure
+import io.github.johnnycube.kubekmp.stream.ChannelProtocol
 import io.github.johnnycube.kubekmp.stream.ExecExit
 import io.github.johnnycube.kubekmp.stream.ExecFailureReason
 import io.github.johnnycube.kubekmp.stream.ExecOptions
@@ -16,7 +17,8 @@ import kotlinx.coroutines.launch
 
 /**
  * What a command without interaction produced: its exit and its output, each kept up to the limit of
- * [execAndCollect]. The output is untrusted bytes; [toString] names sizes only.
+ * [execAndCollect]. The output is untrusted bytes; [toString] names sizes only. Two results are equal only when they are
+ * the same instance: compare the fields, the bytes with `contentEquals`.
  */
 public class ExecResult(
     /** How the command ended. */
@@ -37,10 +39,11 @@ public class ExecResult(
  * `listOf("sh", "-c", "command -v bash")` to find a shell. [input], if given, is written to the command's input,
  * which is then closed; that needs [ExecOptions.stdin]. [input] is at most 1 MiB: it waits in memory until the
  * network takes it (see "Backpressure" at [ExecSession]), and a command fed more belongs in [KubeWriter.exec] with
- * input in steps. The end of input reaches the command only under `v5.channel.k8s.io`: when the server speaks
- * `v4.channel.k8s.io` only, a call with [input] fails at once with [KubeException.Transport] and
- * [TransportFailure.Protocol] ([ExecFailureReason.PROTOCOL_NOT_SUPPORTED]) instead of waiting for ever for a
- * command that waits for the end of its input.
+ * input in steps. The end of input reaches the command only under `v5.channel.k8s.io`, so a call with [input] offers
+ * that protocol alone, whatever else [ExecOptions.protocols] names, and [ExecOptions.protocols] must contain it. A
+ * server that speaks `v4.channel.k8s.io` only (before Kubernetes 1.30) then refuses the upgrade: the call fails with
+ * [KubeException.Transport] and [TransportFailure.Protocol] ([ExecFailureReason.PROTOCOL_NOT_SUPPORTED]), and the
+ * command never started.
  *
  * Output past [maxOutputBytes] (stdout and stderr together) is read and dropped, and the result says so. Throws what
  * [KubeWriter.exec] and [ExecSession.awaitExit] throw; [execFailureReason] names the known cases.
@@ -55,7 +58,11 @@ public suspend fun KubeWriter.execAndCollect(
     require(maxOutputBytes >= 0) { "maxOutputBytes must not be negative" }
     require(input == null || options.stdin) { "input needs ExecOptions.stdin" }
     require(input == null || input.size <= MAX_INPUT_BYTES) { "input must be at most $MAX_INPUT_BYTES bytes" }
-    return exec(pod, options) { session ->
+    require(input == null || ChannelProtocol.V5 in options.protocols) {
+        "input needs ${ChannelProtocol.V5.header} in ExecOptions.protocols"
+    }
+    return exec(pod, if (input == null) options else options.offering(ChannelProtocol.V5)) { session ->
+        // A second line only: with v5 alone on offer no other protocol is accepted.
         if (input != null && !session.protocol.supportsClose) {
             throw KubeException.Transport(
                 TransportFailure.Protocol("The server speaks ${session.protocol.header}, which cannot end the input"),
@@ -86,6 +93,18 @@ public suspend fun KubeWriter.execAndCollect(
         }
     }
 }
+
+/** The same command with [protocol] alone on offer. Every property of [ExecOptions] is named here: add a new one. */
+private fun ExecOptions.offering(protocol: ChannelProtocol): ExecOptions = ExecOptions(
+    command = command,
+    container = container,
+    stdin = stdin,
+    tty = tty,
+    stdout = stdout,
+    stderr = stderr,
+    terminalSize = terminalSize,
+    protocols = listOf(protocol),
+)
 
 /** The default output limit of [execAndCollect]: 1 MiB. */
 private const val DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024

@@ -91,7 +91,7 @@ class ServerAllowListTest {
     }
 
     @Test
-    fun tokensNeverGoToPlainHttpOrUnverifiedConnections() {
+    fun tokensGoNeitherToPlainHttpNorPastAPinThatWasNotSeen() {
         val list = ServerAllowList(identity.key, listOf(prod))
         assertEquals(ServerBinding.Refused(RefusalReason.CA_NOT_VERIFIED), list.check(identity, prod.withCaSpkiSha256(null)))
         val http = ServerOrigin.of("http", "k8s.example.com", 80)

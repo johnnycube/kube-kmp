@@ -21,18 +21,18 @@ public class YamlDecodeException(
     /** The class of a [YamlDecodeException]. */
     public enum class Kind {
         /** Not well-formed YAML, or an alias to an anchor that is not defined (yet) in this document. */
-        Syntax,
+        SYNTAX,
 
         /** A [YamlLimits] bound was exceeded. */
-        Limit,
+        LIMIT,
 
         /** A mapping has the same key twice. */
-        DuplicateKey,
+        DUPLICATE_KEY,
 
         /** Well-formed YAML this library does not accept: a custom tag, a non-scalar key, several documents. */
-        Unsupported,
+        UNSUPPORTED,
 
         /** A value contradicts its tag (`!!int abc`), a merge key has no mapping, or a number cannot be JSON (`.inf`). */
-        InvalidValue,
+        INVALID_VALUE,
     }
 }

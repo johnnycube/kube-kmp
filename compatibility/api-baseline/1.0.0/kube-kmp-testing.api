@@ -48,8 +48,8 @@ public final class io/github/johnnycube/kubekmp/testing/FakeKubeClient : io/gith
 	public static final field DEFAULT_FIELD_MANAGER Ljava/lang/String;
 	public static final field DEFAULT_SERVER Ljava/lang/String;
 	public fun <init> ()V
-	public fun <init> (Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;Lio/github/johnnycube/kubekmp/client/ServerVersion;)V
-	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;Lio/github/johnnycube/kubekmp/client/ServerVersion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;Lio/github/johnnycube/kubekmp/client/ServerVersion;Ljava/lang/String;)V
+	public synthetic fun <init> (Lio/github/johnnycube/kubekmp/client/DiscoveryIndex;Lio/github/johnnycube/kubekmp/client/ServerVersion;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun awaitExec (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun awaitExec$default (Lio/github/johnnycube/kubekmp/testing/FakeKubeClient;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun awaitLogStream (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

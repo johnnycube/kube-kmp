@@ -136,10 +136,9 @@ public object KubeRequests {
         stream = StreamKind.WATCH,
     )
 
-    /** POST of a new object. A truncated object is refused, here and in [update]. */
+    /** POST of a new object. */
     public fun create(target: CollectionRef, obj: KubeObject, options: CreateOptions, defaultFieldManager: String? = null): RequestSpec {
         requireSingleScope(target, "create")
-        requireComplete(obj)
         return RequestSpec(
             HttpMethod.POST,
             ResourcePaths.collection(target),
@@ -149,9 +148,9 @@ public object KubeRequests {
         )
     }
 
-    /** PUT of a whole object. */
+    /** PUT of a whole object; like [patch] and [delete] never to a subresource that reaches into a pod or a node. */
     public fun update(target: ObjectRef, obj: KubeObject, options: UpdateOptions, defaultFieldManager: String? = null): RequestSpec {
-        requireComplete(obj)
+        requireObjectWrite(target)
         return RequestSpec(
             HttpMethod.PUT,
             ResourcePaths.item(target),
@@ -163,6 +162,7 @@ public object KubeRequests {
 
     /** PATCH. For [Patch.Apply] the field manager and `force` come from the patch. */
     public fun patch(target: ObjectRef, patch: Patch, options: PatchOptions, defaultFieldManager: String? = null): RequestSpec {
+        requireObjectWrite(target)
         val query = when (patch) {
             is Patch.Apply -> {
                 val other = options.write.fieldManager
@@ -176,20 +176,37 @@ public object KubeRequests {
     }
 
     /** DELETE of one object, options in the body; a dry run is named in the query as well. */
-    public fun delete(target: ObjectRef, options: DeleteOptions): RequestSpec = RequestSpec(
-        HttpMethod.DELETE,
-        ResourcePaths.item(target),
-        options.toQuery(),
-        contentType = KubeMediaTypes.JSON,
-        body = options.toBody().toString(),
-    )
+    public fun delete(target: ObjectRef, options: DeleteOptions): RequestSpec {
+        requireObjectWrite(target)
+        return RequestSpec(
+            HttpMethod.DELETE,
+            ResourcePaths.item(target),
+            options.toQuery(),
+            contentType = KubeMediaTypes.JSON,
+            body = options.toBody().toString(),
+        )
+    }
 
     /**
      * DELETE of a collection, selectors in the query, options in the body; a dry run is named in the query as well.
      * `limit` and `continue` of [list] are never sent: the server would delete that one page and stop.
+     *
+     * [list] names a selector, or [everything] is true, never both and never neither ([IllegalArgumentException]). A
+     * selector that is empty, blank or only commas is refused: the server reads it as "every object".
      */
-    public fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): RequestSpec {
+    public fun deleteCollection(
+        target: CollectionRef,
+        list: ListOptions,
+        options: DeleteOptions,
+        everything: Boolean = false,
+    ): RequestSpec {
         requireSingleScope(target, "delete a collection")
+        val selectors = listOfNotNull(list.labelSelector, list.fieldSelector)
+        require(selectors.none { selector -> selector.all { it.isWhitespace() || it == ',' } }) {
+            "a selector that selects nothing in particular would delete every object"
+        }
+        require(everything || selectors.isNotEmpty()) { "name a selector, or pass everything = true to delete every object" }
+        require(!everything || selectors.isEmpty()) { "everything = true and a selector contradict each other" }
         return RequestSpec(
             HttpMethod.DELETE,
             ResourcePaths.collection(target),
@@ -252,17 +269,15 @@ public object KubeRequests {
 
     /**
      * POST of a self-subject review: a question about the caller that the server answers and stores nothing of. The
-     * one POST of a read. A truncated body is refused.
+     * one POST of a read.
      */
-    public fun review(resource: ReviewResource, body: KubeObject): RequestSpec {
-        requireComplete(body)
-        return RequestSpec(
+    public fun review(resource: ReviewResource, body: KubeObject): RequestSpec =
+        RequestSpec(
             HttpMethod.POST,
             ResourcePaths.raw(listOf("apis", resource.group, resource.version, resource.resource)),
             contentType = KubeMediaTypes.JSON,
             body = body.raw.toString(),
         )
-    }
 
     /** GET `/version`. */
     public fun serverVersion(): RequestSpec = RequestSpec(HttpMethod.GET, "/version")
@@ -276,6 +291,11 @@ public object KubeRequests {
     private const val EXEC_SUBRESOURCE = "exec"
     private const val PORT_FORWARD_SUBRESOURCE = "portforward"
     private const val LOG_ACCEPT = "application/json, */*"
+
+    /** An object write goes to an object, not through the API server into a workload or a node. */
+    private fun requireObjectWrite(target: ObjectRef) {
+        require(target.subresource !in NOT_READ_SUBRESOURCES) { "An object write does not reach ${target.subresource}" }
+    }
 
     private fun requirePod(pod: ObjectRef, what: String) {
         if (pod.resource.resource != PODS || !pod.resource.namespaced) {
@@ -295,22 +315,19 @@ public object KubeRequests {
 @InternalKubeKmpApi
 public object KubeResponses {
     /** One object. */
-    public fun obj(body: String, limits: JsonLimits): KubeObject {
-        val parsed = KubeJson.parseObject(body, limits, what = "object")
-        return KubeObject(parsed.element, parsed.truncated)
-    }
+    public fun obj(body: String, limits: JsonLimits): KubeObject = KubeObject(KubeJson.parseObject(body, limits, what = "object"))
 
     /** One page of a list. */
     public fun list(body: String, limits: JsonLimits): KubeList {
         val parsed = KubeJson.parseObject(body, limits, what = "list")
-        val items = parsed.element.array("items") ?: throw KubeException.Decode("Expected a list with items")
-        return list(parsed.element, items, parsed.truncated)
+        val items = parsed.array("items") ?: throw KubeException.Decode("Expected a list with items")
+        return list(parsed, items)
     }
 
-    private fun list(json: JsonObject, items: JsonArray, truncated: Boolean): KubeList {
+    private fun list(json: JsonObject, items: JsonArray): KubeList {
         val metadata = json.obj("metadata")
         return KubeList(
-            items = items.mapNotNull { it.asObjectOrNull()?.let { item -> KubeObject(item, truncated) } },
+            items = items.mapNotNull { it.asObjectOrNull()?.let { item -> KubeObject(item) } },
             resourceVersion = metadata?.string("resourceVersion")?.takeIf { it.isNotEmpty() },
             continueToken = metadata?.string("continue")?.takeIf { it.isNotEmpty() },
             remainingItemCount = metadata?.long("remainingItemCount"),
@@ -318,26 +335,37 @@ public object KubeResponses {
     }
 
     /** The answer to a Table request: a Table, or a plain list turned into a synthesized table. */
-    public fun table(body: String, limits: JsonLimits): KubeTable {
-        val parsed = KubeJson.parseObject(body, limits, what = "table")
-        return KubeTable.fromTableOrList(parsed.element, parsed.truncated)
-    }
+    public fun table(body: String, limits: JsonLimits): KubeTable =
+        KubeTable.fromTableOrList(KubeJson.parseObject(body, limits, what = "table"))
 
-    /** The answer to a delete: a `Status`, or the object. */
+    /**
+     * The answer to a delete: a `Status`, or the object. An empty body, or one that is no JSON object, is a
+     * [DeleteResult.Deleted] with a status made from [httpStatus]: something answered 2xx, so the delete was likely
+     * carried out, and it must not look like one that failed. The status has no details, which tells it from the
+     * server's own: the answer may be that of a proxy. An answer past [limits] throws [KubeException.Decode] with `overLimit`:
+     * it may be the object, still there with its finalizers, which `Deleted` would deny.
+     */
     public fun delete(httpStatus: Int, body: String, limits: JsonLimits): DeleteResult {
-        val parsed = KubeJson.parseObject(body, limits, what = "delete answer")
-        return if (KubeStatus.isStatus(parsed.element)) {
-            DeleteResult.Deleted(KubeStatus.fromJson(parsed.element, fallbackCode = httpStatus).withCode(httpStatus))
+        val parsed = try {
+            if (body.isBlank()) null else KubeJson.parseObject(body, limits, what = "delete answer")
+        } catch (e: KubeException.Decode) {
+            if (e.overLimit) throw e
+            null
+        }
+        return if (parsed == null) {
+            DeleteResult.Deleted(KubeStatus(code = httpStatus, status = "Success"))
+        } else if (KubeStatus.isStatus(parsed)) {
+            DeleteResult.Deleted(KubeStatus.fromJson(parsed, fallbackCode = httpStatus).withCode(httpStatus))
         } else {
-            DeleteResult.Object(KubeObject(parsed.element, parsed.truncated))
+            DeleteResult.Object(KubeObject(parsed))
         }
     }
 
     /**
      * The answer to a delete collection: the list of the deleted objects, or [DeleteCollectionResult.Unlisted] for a
      * `Status`, an empty body, any other object, or text that is not a JSON object at all. It never fails for the
-     * shape of the body: by the time there is an answer the delete has happened, and an answer this client cannot
-     * read must not look like a delete that failed.
+     * shape of the body: by the time there is an answer the delete has likely happened, and an answer this client
+     * cannot read must not look like a delete that failed. Without a status it may be the answer of a proxy.
      */
     public fun deletedCollection(httpStatus: Int, body: String, limits: JsonLimits): DeleteCollectionResult {
         if (body.isBlank()) return DeleteCollectionResult.Unlisted()
@@ -346,20 +374,20 @@ public object KubeResponses {
         } catch (_: KubeException.Decode) {
             return DeleteCollectionResult.Unlisted()
         }
-        val items = parsed.element.array("items")
+        val items = parsed.array("items")
         return when {
-            items != null -> list(parsed.element, items, parsed.truncated).let {
+            items != null -> list(parsed, items).let {
                 DeleteCollectionResult.Objects(it.items, it.resourceVersion)
             }
-            KubeStatus.isStatus(parsed.element) ->
-                DeleteCollectionResult.Unlisted(KubeStatus.fromJson(parsed.element, fallbackCode = httpStatus).withCode(httpStatus))
+            KubeStatus.isStatus(parsed) ->
+                DeleteCollectionResult.Unlisted(KubeStatus.fromJson(parsed, fallbackCode = httpStatus).withCode(httpStatus))
             else -> DeleteCollectionResult.Unlisted()
         }
     }
 
     /** The answer of `/version`. */
     public fun serverVersion(body: String): ServerVersion {
-        val json = KubeJson.parseObject(body, JsonLimits(maxDepth = 8, maxElements = 1_000), what = "version").element
+        val json = KubeJson.parseObject(body, JsonLimits(maxDepth = 8, maxElements = 1_000), what = "version")
         return ServerVersion(
             major = json.string("major") ?: throw KubeException.Decode("version without major"),
             minor = json.string("minor") ?: throw KubeException.Decode("version without minor"),
@@ -397,7 +425,7 @@ public class WatchLineFramer(private val maxLineBytes: Int) {
                         "A watch line exceeds $maxLineBytes bytes",
                     )
                 }
-                if (size == buffer.size) buffer = buffer.copyOf(minOf(buffer.size * 2, maxLineBytes))
+                if (size == buffer.size) buffer = buffer.copyOf(minOf(buffer.size * 2L, maxLineBytes.toLong()).toInt())
                 buffer[size++] = byte
             }
         }

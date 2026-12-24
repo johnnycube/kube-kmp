@@ -7,7 +7,7 @@ import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.TransportFailure
 
 // Port-forward: `GET /api/v1/namespaces/{namespace}/pods/{name}/portforward?ports={port}` upgraded to a WebSocket
-// with `v4.channel.k8s.io`. The call itself is `KubeClient.portForward` in kube-kmp-client.
+// with `v4.channel.k8s.io`. The call itself is `KubeWriter.portForward` in kube-kmp-writes.
 
 /**
  * One connection to a port of a pod: which port, and how much of the pod's data may wait for the reader.
@@ -21,9 +21,9 @@ public class PortForwardOptions(
     /** The port in the pod's network namespace, 1 to 65535. Nothing checks that a container declares it. */
     public val port: Int,
     /**
-     * Most bytes from the pod held for a reader that is behind. Past it the connection fails with
-     * `ResponseTooLarge(STREAM_BACKLOG)`; the limit of the client (`TransportLimits.maxStreamBacklogBytes`) caps it.
-     * See "Backpressure" at [PortForwardConnection].
+     * Most bytes from the pod held for a reader that is behind; each message counts 64 bytes more than its data. Past
+     * it the connection fails with `ResponseTooLarge(STREAM_BACKLOG)`; the limit of the client
+     * (`TransportLimits.maxStreamBacklogBytes`) caps it. See "Backpressure" at [PortForwardConnection].
      */
     public val maxBufferedBytes: Int = DEFAULT_MAX_BUFFERED_BYTES,
 ) {
@@ -58,7 +58,7 @@ public class PortForwardOptions(
 }
 
 /**
- * One TCP connection to a port of a pod, open while the block of `KubeClient.portForward` runs. The pod's side is
+ * One TCP connection to a port of a pod, open while the block of `KubeWriter.portForward` runs. The pod's side is
  * the application listening on that port; this side is the caller.
  *
  * Lifecycle: the connection opens when the server accepted the WebSocket; the kubelet then connects to the port in
@@ -101,7 +101,7 @@ public interface PortForwardConnection {
 
 /**
  * Why a port-forward failed, read from its [KubeException] with [portForwardFailureReason]. These are the failures an
- * app shows as states rather than as errors.
+ * app shows as states rather than as errors. New reasons may be added in a minor release: keep an `else` branch.
  */
 public enum class PortForwardFailureReason {
     /**

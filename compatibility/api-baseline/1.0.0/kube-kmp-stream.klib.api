@@ -120,64 +120,6 @@ sealed interface io.github.johnnycube.kubekmp.stream/ExecOutput { // io.github.j
     }
 }
 
-sealed interface io.github.johnnycube.kubekmp.stream/StreamFrame { // io.github.johnnycube.kubekmp.stream/StreamFrame|null[0]
-    final class Exit : io.github.johnnycube.kubekmp.stream/StreamFrame { // io.github.johnnycube.kubekmp.stream/StreamFrame.Exit|null[0]
-        constructor <init>(kotlin/Int?, io.github.johnnycube.kubekmp.core/KubeStatus) // io.github.johnnycube.kubekmp.stream/StreamFrame.Exit.<init>|<init>(kotlin.Int?;io.github.johnnycube.kubekmp.core.KubeStatus){}[0]
-
-        final val exitCode // io.github.johnnycube.kubekmp.stream/StreamFrame.Exit.exitCode|{}exitCode[0]
-            final fun <get-exitCode>(): kotlin/Int? // io.github.johnnycube.kubekmp.stream/StreamFrame.Exit.exitCode.<get-exitCode>|<get-exitCode>(){}[0]
-        final val status // io.github.johnnycube.kubekmp.stream/StreamFrame.Exit.status|{}status[0]
-            final fun <get-status>(): io.github.johnnycube.kubekmp.core/KubeStatus // io.github.johnnycube.kubekmp.stream/StreamFrame.Exit.status.<get-status>|<get-status>(){}[0]
-
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.stream/StreamFrame.Exit.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.stream/StreamFrame.Exit.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.stream/StreamFrame.Exit.toString|toString(){}[0]
-    }
-
-    final class Stderr : io.github.johnnycube.kubekmp.stream/StreamFrame { // io.github.johnnycube.kubekmp.stream/StreamFrame.Stderr|null[0]
-        constructor <init>(kotlin/ByteArray) // io.github.johnnycube.kubekmp.stream/StreamFrame.Stderr.<init>|<init>(kotlin.ByteArray){}[0]
-
-        final val data // io.github.johnnycube.kubekmp.stream/StreamFrame.Stderr.data|{}data[0]
-            final fun <get-data>(): kotlin/ByteArray // io.github.johnnycube.kubekmp.stream/StreamFrame.Stderr.data.<get-data>|<get-data>(){}[0]
-    }
-
-    final class Stdout : io.github.johnnycube.kubekmp.stream/StreamFrame { // io.github.johnnycube.kubekmp.stream/StreamFrame.Stdout|null[0]
-        constructor <init>(kotlin/ByteArray) // io.github.johnnycube.kubekmp.stream/StreamFrame.Stdout.<init>|<init>(kotlin.ByteArray){}[0]
-
-        final val data // io.github.johnnycube.kubekmp.stream/StreamFrame.Stdout.data|{}data[0]
-            final fun <get-data>(): kotlin/ByteArray // io.github.johnnycube.kubekmp.stream/StreamFrame.Stdout.data.<get-data>|<get-data>(){}[0]
-    }
-
-    final class Unknown : io.github.johnnycube.kubekmp.stream/StreamFrame { // io.github.johnnycube.kubekmp.stream/StreamFrame.Unknown|null[0]
-        constructor <init>(kotlin/Int) // io.github.johnnycube.kubekmp.stream/StreamFrame.Unknown.<init>|<init>(kotlin.Int){}[0]
-
-        final val channel // io.github.johnnycube.kubekmp.stream/StreamFrame.Unknown.channel|{}channel[0]
-            final fun <get-channel>(): kotlin/Int // io.github.johnnycube.kubekmp.stream/StreamFrame.Unknown.channel.<get-channel>|<get-channel>(){}[0]
-
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.stream/StreamFrame.Unknown.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.stream/StreamFrame.Unknown.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.stream/StreamFrame.Unknown.toString|toString(){}[0]
-    }
-
-    final object Empty : io.github.johnnycube.kubekmp.stream/StreamFrame { // io.github.johnnycube.kubekmp.stream/StreamFrame.Empty|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.johnnycube.kubekmp.stream/StreamFrame.Empty.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.johnnycube.kubekmp.stream/StreamFrame.Empty.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.stream/StreamFrame.Empty.toString|toString(){}[0]
-    }
-}
-
-final class io.github.johnnycube.kubekmp.stream/ChannelCodec { // io.github.johnnycube.kubekmp.stream/ChannelCodec|null[0]
-    constructor <init>(io.github.johnnycube.kubekmp.stream/ChannelProtocol) // io.github.johnnycube.kubekmp.stream/ChannelCodec.<init>|<init>(io.github.johnnycube.kubekmp.stream.ChannelProtocol){}[0]
-
-    final val protocol // io.github.johnnycube.kubekmp.stream/ChannelCodec.protocol|{}protocol[0]
-        final fun <get-protocol>(): io.github.johnnycube.kubekmp.stream/ChannelProtocol // io.github.johnnycube.kubekmp.stream/ChannelCodec.protocol.<get-protocol>|<get-protocol>(){}[0]
-
-    final fun decode(kotlin/ByteArray): io.github.johnnycube.kubekmp.stream/StreamFrame // io.github.johnnycube.kubekmp.stream/ChannelCodec.decode|decode(kotlin.ByteArray){}[0]
-    final fun encodeClose(io.github.johnnycube.kubekmp.stream/StreamChannel = ...): kotlin/ByteArray // io.github.johnnycube.kubekmp.stream/ChannelCodec.encodeClose|encodeClose(io.github.johnnycube.kubekmp.stream.StreamChannel){}[0]
-    final fun encodeResize(kotlin/Int, kotlin/Int): kotlin/ByteArray // io.github.johnnycube.kubekmp.stream/ChannelCodec.encodeResize|encodeResize(kotlin.Int;kotlin.Int){}[0]
-    final fun encodeStdin(kotlin/ByteArray): kotlin/ByteArray // io.github.johnnycube.kubekmp.stream/ChannelCodec.encodeStdin|encodeStdin(kotlin.ByteArray){}[0]
-}
-
 final class io.github.johnnycube.kubekmp.stream/ExecExit { // io.github.johnnycube.kubekmp.stream/ExecExit|null[0]
     constructor <init>(kotlin/Int, io.github.johnnycube.kubekmp.core/KubeStatus) // io.github.johnnycube.kubekmp.stream/ExecExit.<init>|<init>(kotlin.Int;io.github.johnnycube.kubekmp.core.KubeStatus){}[0]
 

@@ -80,7 +80,7 @@ class TableTest {
 
     @Test
     fun parsesTable() {
-        val table = KubeTable.fromJson(KubeJson.parseObject(tableJson).element)
+        val table = KubeTable.fromJson(KubeJson.parseObject(tableJson))
         assertEquals(listOf("Name", "Ready", "Node"), table.columns.map { it.name })
         assertEquals(1, table.columns[2].priority)
         assertEquals(ObjectKey("shop", "api-1"), table.rows.single().key)
@@ -96,13 +96,14 @@ class TableTest {
             {"kind":"PodMetricsList","metadata":{"resourceVersion":"5","continue":"next"},
              "items":[{"metadata":{"name":"a","namespace":"shop","creationTimestamp":"2026-12-01T10:00:00Z"}},"junk"]}
         """.trimIndent()
-        val table = KubeTable.fromTableOrList(KubeJson.parseObject(list).element)
+        val table = KubeTable.fromTableOrList(KubeJson.parseObject(list))
         assertFalse(table.serverRendered)
         assertEquals(KubeTable.SYNTHESIZED_COLUMNS, table.columns)
+        assertFalse((KubeTable.SYNTHESIZED_COLUMNS as Any) is MutableList<*>, "one list for the whole process")
         assertEquals(listOf(JsonPrimitive("a"), JsonPrimitive("2026-12-01T10:00:00Z")), table.rows.single().cells)
         assertEquals("next", table.continueToken)
-        assertFailsWith<KubeException.Decode> { KubeTable.fromTableOrList(KubeJson.parseObject("""{"kind":"Pod"}""").element) }
-        assertFailsWith<KubeException.Decode> { KubeTable.fromJson(KubeJson.parseObject("""{"kind":"PodList"}""").element) }
+        assertFailsWith<KubeException.Decode> { KubeTable.fromTableOrList(KubeJson.parseObject("""{"kind":"Pod"}""")) }
+        assertFailsWith<KubeException.Decode> { KubeTable.fromJson(KubeJson.parseObject("""{"kind":"PodList"}""")) }
     }
 
     @Test

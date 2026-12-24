@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonObject
 // same reason as the write options, see WriteOptions.kt.
 
 /**
- * The patch flavours of the API server, each with its own content type.
+ * The patch flavours of the API server, each with its own content type. New ones may be added; keep an `else` branch.
  *
  * `toString` of a patch names its kind and the length of its body, never the body: a patch of a Secret would
  * otherwise reach logs and crash reports.
@@ -66,7 +66,7 @@ public sealed interface Patch {
      *   Setting a field to the value it already has never conflicts; the field is then owned by both.
      * - An apply removes only what the same manager applied before and now leaves out. A field of another manager
      *   that the configuration leaves out stays, and the apply succeeds: an apply cannot delete a field its manager
-     *   does not own. To remove such a field, use [Json], [Merge] or [KubeClient.update].
+     *   does not own. To remove such a field, use [Json], [Merge] or an update (`KubeWriter.update`).
      * - Every owner counts, whatever it wrote with. An object made with `kubectl create`, or by an update of any
      *   client, belongs to that manager field by field, so changing one of its values is a conflict every time: for
      *   an edit of an object this manager did not create, [force] is the ordinary path, not the exception.
@@ -91,7 +91,7 @@ public sealed interface Patch {
      *   reads are exactly this text. Use it for text the caller holds and means to send unchanged, such as the YAML a
      *   person typed or a configuration of only the changed fields that the caller serialized itself. Nothing is
      *   checked or removed: `managedFields` in it is a 400, YAML in it is read by the server's YAML rules.
-     * - [of] takes a tree, drops `metadata.managedFields`, refuses a truncated one and sends the tree as compact JSON.
+     * - [of] takes a tree, drops `metadata.managedFields` and sends the tree as compact JSON.
      *   Use it for an object read from the cluster and edited as a tree.
      */
     public class Apply(
@@ -133,14 +133,9 @@ public sealed interface Patch {
              * `metadata.managedFields` is left out, because the server refuses a configuration that carries it;
              * nothing else is changed. An object read from the cluster can therefore be edited and applied: fields
              * left as they are do not conflict, they become shared with their owner.
-             *
-             * A [KubeObject.truncated] configuration is refused with [IllegalArgumentException]: parts of it were
-             * cut when it was read, and applying it would put the placeholders into the object.
              */
-            public fun of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Apply {
-                requireComplete(configuration)
-                return Apply(withoutManagedFields(configuration.raw).toString(), fieldManager, force)
-            }
+            public fun of(configuration: KubeObject, fieldManager: String, force: Boolean = false): Apply =
+                Apply(withoutManagedFields(configuration.raw).toString(), fieldManager, force)
 
             private fun withoutManagedFields(raw: JsonObject): JsonObject {
                 val metadata = raw["metadata"] as? JsonObject ?: return raw
@@ -154,9 +149,17 @@ public sealed interface Patch {
 /**
  * The answer to a delete. Which of the two shapes arrives depends on the resource and on the options, not on
  * whether the object is gone. A dry run answers in the shape of the delete it stands for, and changes nothing.
+ * New shapes may be added; keep an `else` branch.
  */
 public sealed interface DeleteResult {
-    /** The server answered with a `Status`: the object is gone. The details of [status] name the object and its uid. */
+    /**
+     * The server answered with a `Status`: the object is gone. The details of [status] name the object and its uid.
+     *
+     * An answer of 2xx without an object of JSON (204, an empty body or plain text, as some aggregated APIs and gateways
+     * send) gives this too, with a status made here: its code is the HTTP status, and its `details` are null. That is no
+     * proof of a delete: the answer may be the login page of a proxy in front of the cluster, and the API server may
+     * never have seen the request. When `status.details` is null, read the object to know whether it is gone.
+     */
     public class Deleted(public val status: KubeStatus) : DeleteResult {
         override fun equals(other: Any?): Boolean = other is Deleted && other.status == status
 
@@ -215,7 +218,7 @@ public sealed interface DeleteResult {
     }
 }
 
-/** The answer to a delete collection. */
+/** The answer to a delete collection. New shapes may be added; keep an `else` branch. */
 public sealed interface DeleteCollectionResult {
     /**
      * The server listed the objects it deleted; with dry run, the objects it would delete. An empty list means that
@@ -241,9 +244,9 @@ public sealed interface DeleteCollectionResult {
 
     /**
      * The server answered without a list: with a `Status`, kept in [status], with nothing, or with something that is
-     * not a list. The request succeeded, so a delete has happened and a dry run has changed nothing, but which
-     * objects it took, or would take, is not known; list again to see what is there. No built-in resource of a 1.37
-     * server answers this way; an aggregated API may.
+     * not a list. Which objects the delete took, or a dry run would take, is not known; list again to see what is
+     * there. No built-in resource of a 1.37 server answers this way; an aggregated API may. When [status] is null the
+     * answer may also be the login page of a proxy in front of the cluster, and then nothing was deleted.
      */
     public class Unlisted(public val status: KubeStatus? = null) : DeleteCollectionResult {
         override fun equals(other: Any?): Boolean = other is Unlisted && other.status == status

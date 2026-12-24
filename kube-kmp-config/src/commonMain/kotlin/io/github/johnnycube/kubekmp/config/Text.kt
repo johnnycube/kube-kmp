@@ -4,7 +4,8 @@ package io.github.johnnycube.kubekmp.config
 internal object DisplayText {
     private const val MAX_LENGTH = 256
     private val SECRET_FLAG = Regex("token|secret|password|passwd|key|credential", RegexOption.IGNORE_CASE)
-    private val JWT_LIKE = Regex("eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]+")
+    private const val JWT_START = "eyJ"
+    private const val JWT_MIN_HEADER = 11
     const val REDACTED = "***"
 
     /**
@@ -26,6 +27,25 @@ internal object DisplayText {
         return result.toString()
     }
 
+    /**
+     * `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+` anywhere in [text]. Written out, because the expression starts over at every
+     * `eyJ` of a run and reads it to its end again: one argument of a megabyte took hours.
+     */
+    private fun containsJwtLike(text: String): Boolean {
+        fun base64Url(char: Char) = char in 'A'..'Z' || char in 'a'..'z' || char in '0'..'9' || char == '_' || char == '-'
+        var runStart = 0
+        for (index in text.indices) {
+            if (base64Url(text[index])) continue
+            if (text[index] == '.' && index + 1 < text.length && base64Url(text[index + 1])) {
+                // The first start of the run has the longest header; if that is too short, so are the others.
+                val start = text.substring(runStart, index).indexOf(JWT_START)
+                if (start >= 0 && index - runStart - start >= JWT_MIN_HEADER) return true
+            }
+            runStart = index + 1
+        }
+        return false
+    }
+
     /** True when a flag name suggests its value is a secret. */
     fun isSecretFlag(name: String): Boolean = SECRET_FLAG.containsMatchIn(name)
 
@@ -40,7 +60,7 @@ internal object DisplayText {
             val shown = when {
                 redactNext && !arg.startsWith("-") -> REDACTED
                 arg.startsWith("-") && '=' in arg && isSecretFlag(arg.substringBefore('=')) -> arg.substringBefore('=') + "=" + REDACTED
-                JWT_LIKE.containsMatchIn(arg) -> REDACTED
+                containsJwtLike(arg) -> REDACTED
                 else -> arg
             }
             redactNext = arg.startsWith("-") && '=' !in arg && isSecretFlag(arg)

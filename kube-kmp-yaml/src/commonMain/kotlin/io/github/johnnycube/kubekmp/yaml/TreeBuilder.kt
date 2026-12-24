@@ -81,7 +81,7 @@ internal class TreeBuilder(private val limits: YamlLimits, private val schema: Y
             }
             is MappingEndEvent -> {
                 val frame = stack.removeAt(stack.lastIndex) as MapFrame
-                if (frame.pendingKey != null) fail(Kind.Syntax, event.startMark, "mapping key without value")
+                if (frame.pendingKey != null) fail(Kind.SYNTAX, event.startMark, "mapping key without value")
                 close(frame, JsonObject(frame.entries))
             }
             is SequenceEndEvent -> {
@@ -94,17 +94,17 @@ internal class TreeBuilder(private val limits: YamlLimits, private val schema: Y
     }
 
     private fun startDocument(mark: Mark?) {
-        if (documents.size >= limits.maxDocuments) fail(Kind.Limit, mark, "more than ${limits.maxDocuments} documents")
+        if (documents.size >= limits.maxDocuments) fail(Kind.LIMIT, mark, "more than ${limits.maxDocuments} documents")
         anchors.clear()
         root = null
         current?.clear()
     }
 
     private fun alias(event: AliasEvent) {
-        val target = event.anchor?.value?.let(anchors::get) ?: fail(Kind.Syntax, event.startMark, "alias to an undefined anchor")
+        val target = event.anchor?.value?.let(anchors::get) ?: fail(Kind.SYNTAX, event.startMark, "alias to an undefined anchor")
         aliasNodes += target.nodes
         if (aliasNodes > limits.maxAliasExpandedNodes) {
-            fail(Kind.Limit, event.startMark, "aliases expand to more than ${limits.maxAliasExpandedNodes} nodes")
+            fail(Kind.LIMIT, event.startMark, "aliases expand to more than ${limits.maxAliasExpandedNodes} nodes")
         }
         count(target.nodes, event.startMark)
         val keyText = (target.element as? JsonPrimitive)?.let { if (it is JsonNull) "null" else it.content }
@@ -113,8 +113,8 @@ internal class TreeBuilder(private val limits: YamlLimits, private val schema: Y
 
     private fun open(frame: Frame) {
         val top = stack.lastOrNull()
-        if (top is MapFrame && top.pendingKey == null) fail(Kind.Unsupported, frame.mark, "a mapping key must be a scalar")
-        if (stack.size >= limits.maxDepth) fail(Kind.Limit, frame.mark, "nesting deeper than ${limits.maxDepth}")
+        if (top is MapFrame && top.pendingKey == null) fail(Kind.UNSUPPORTED, frame.mark, "a mapping key must be a scalar")
+        if (stack.size >= limits.maxDepth) fail(Kind.LIMIT, frame.mark, "nesting deeper than ${limits.maxDepth}")
         count(1, frame.mark)
         stack += frame
     }
@@ -148,8 +148,8 @@ internal class TreeBuilder(private val limits: YamlLimits, private val schema: Y
                 top.nodes += nodes
                 val key = top.pendingKey
                 if (key == null) {
-                    if (keyText == null) fail(Kind.Unsupported, mark, "a mapping key must be a scalar")
-                    if (keyText.length > limits.maxKeyChars) fail(Kind.Limit, mark, "mapping key longer than ${limits.maxKeyChars}")
+                    if (keyText == null) fail(Kind.UNSUPPORTED, mark, "a mapping key must be a scalar")
+                    if (keyText.length > limits.maxKeyChars) fail(Kind.LIMIT, mark, "mapping key longer than ${limits.maxKeyChars}")
                     top.pendingKey = keyText
                     top.pendingKeyMark = mark
                     top.pendingMerge = isMergeKey
@@ -164,7 +164,7 @@ internal class TreeBuilder(private val limits: YamlLimits, private val schema: Y
 
     private fun put(frame: MapFrame, key: String, value: JsonElement, mark: Mark?) {
         // The key is deliberately not named: it is input text. The position identifies it.
-        if (key in frame.entries && key !in frame.merged) fail(Kind.DuplicateKey, mark, "duplicate mapping key")
+        if (key in frame.entries && key !in frame.merged) fail(Kind.DUPLICATE_KEY, mark, "duplicate mapping key")
         frame.merged.remove(key)
         frame.entries[key] = value
     }
@@ -172,8 +172,8 @@ internal class TreeBuilder(private val limits: YamlLimits, private val schema: Y
     private fun merge(frame: MapFrame, value: JsonElement, mark: Mark?) {
         val sources = when (value) {
             is JsonObject -> listOf(value)
-            is JsonArray -> value.map { it as? JsonObject ?: fail(Kind.InvalidValue, mark, "a merge key needs mappings") }
-            else -> fail(Kind.InvalidValue, mark, "a merge key needs a mapping")
+            is JsonArray -> value.map { it as? JsonObject ?: fail(Kind.INVALID_VALUE, mark, "a merge key needs mappings") }
+            else -> fail(Kind.INVALID_VALUE, mark, "a merge key needs a mapping")
         }
         // Earlier sources win over later ones, explicit keys over all of them.
         for (source in sources) {
@@ -187,16 +187,16 @@ internal class TreeBuilder(private val limits: YamlLimits, private val schema: Y
     }
 
     private fun isMergeKey(event: ScalarEvent): Boolean =
-        schema == YamlSchema.Kubernetes && event.plain && event.tag == null && event.value == "<<"
+        schema == YamlSchema.KUBERNETES && event.plain && event.tag == null && event.value == "<<"
 
     private fun count(nodes: Long, mark: Mark?) {
         totalNodes += nodes
-        if (totalNodes > limits.maxNodes) fail(Kind.Limit, mark, "more than ${limits.maxNodes} nodes")
+        if (totalNodes > limits.maxNodes) fail(Kind.LIMIT, mark, "more than ${limits.maxNodes} nodes")
     }
 
     private fun checkCollectionTag(tag: String?, expected: String, mark: Mark?) {
         if (tag == null || tag == "!" || tag == YAML_TAG + expected) return
-        fail(Kind.Unsupported, mark, "unsupported tag")
+        fail(Kind.UNSUPPORTED, mark, "unsupported tag")
     }
 
     private fun scalar(event: ScalarEvent): JsonElement {
@@ -205,17 +205,17 @@ internal class TreeBuilder(private val limits: YamlLimits, private val schema: Y
         val mark = event.startMark
         return when (tag) {
             null -> if (event.plain) {
-                ScalarResolver.resolvePlain(text, schema) ?: fail(Kind.InvalidValue, mark, "a non-finite number cannot be JSON")
+                ScalarResolver.resolvePlain(text, schema) ?: fail(Kind.INVALID_VALUE, mark, "a non-finite number cannot be JSON")
             } else {
                 JsonPrimitive(text)
             }
             "!", YAML_TAG + "str", YAML_TAG + "binary", YAML_TAG + "timestamp" -> JsonPrimitive(text)
-            YAML_TAG + "null" -> if (text in NULL_SPELLINGS) JsonNull else fail(Kind.InvalidValue, mark, "value is not null")
+            YAML_TAG + "null" -> if (text in NULL_SPELLINGS) JsonNull else fail(Kind.INVALID_VALUE, mark, "value is not null")
             YAML_TAG + "bool" -> ScalarResolver.resolvePlain(text, schema)?.takeIf { it.isBoolean() }
-                ?: fail(Kind.InvalidValue, mark, "value is not a boolean")
+                ?: fail(Kind.INVALID_VALUE, mark, "value is not a boolean")
             YAML_TAG + "int", YAML_TAG + "float" -> ScalarResolver.resolvePlain(text, schema)?.takeIf { it.isNumber() }
-                ?: fail(Kind.InvalidValue, mark, "value is not a number")
-            else -> fail(Kind.Unsupported, mark, "unsupported tag")
+                ?: fail(Kind.INVALID_VALUE, mark, "value is not a number")
+            else -> fail(Kind.UNSUPPORTED, mark, "unsupported tag")
         }
     }
 

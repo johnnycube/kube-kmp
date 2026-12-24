@@ -28,7 +28,7 @@ public class OidcHttpConfig(
     /** How long a discovery document is reused before it is fetched again. */
     public val metadataMaxAge: Duration = 1.hours,
     /** `User-Agent` header. Printable ASCII. */
-    public val userAgent: String = TransportConfig.DEFAULT_USER_AGENT,
+    public val userAgent: String = TransportConfig().userAgent,
 ) {
     init {
         require(requestTimeout.isPositive() && metadataMaxAge.isPositive()) { "durations must be positive" }

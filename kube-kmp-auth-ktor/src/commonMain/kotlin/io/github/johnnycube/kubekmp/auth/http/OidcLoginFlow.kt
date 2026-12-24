@@ -101,38 +101,41 @@ public class OidcLoginFlow(
     private val clock: EpochClock,
 ) {
     /**
-     * Logs [identity] in. [receivers] opens the redirect receiver and so chooses the redirect URI of this login: the
+     * Logs [identity] in:
+     *
+     * ```
+     * flow.login(identity, LoopbackRedirectReceiver.factory(), beforeExchange = { foreground.await() }) { url ->
+     *     openCustomTab(url)
+     * }
+     * ```
+     *
+     * [receivers] opens the redirect receiver and so chooses the redirect URI of this login: the
      * loopback redirect (`LoopbackRedirectReceiver.factory()` on the JVM and Android, `http://localhost:8000`), or an
      * https app link ([AppLinkRedirects], whose callback the app hands in). Both are checked alike: state, single use,
      * expiry and the RFC 9207 `iss` parameter before the code is used, and the code is exchanged with the same redirect
-     * URI. [openBrowser] shows the authorization URL to the user and returns once the browser was launched.
-     * [extraParameters] go into the authorization request, for example `prompt=login`; reserved parameters are
-     * rejected with [IllegalArgumentException].
-     */
-    public suspend fun login(
-        identity: OidcIdentity,
-        receivers: RedirectReceiverFactory,
-        openBrowser: suspend (authorizationUrl: String) -> Unit,
-        extraParameters: Map<String, String> = emptyMap(),
-    ): LoginResult = login(identity, receivers, openBrowser, extraParameters, beforeExchange = {})
-
-    /**
-     * [login] with a step between the redirect and the code exchange: [beforeExchange] runs after a callback passed
-     * [PendingAuthorization.validateCallback] and the receiver is closed, and the code is exchanged when it returns.
+     * URI.
      *
-     * Exists for Android: while the browser covers the app, the platform blocks the app's network after a few
+     * [beforeExchange] is a step between the redirect and the code exchange: it runs after a callback passed
+     * [PendingAuthorization.validateCallback] and the receiver is closed, and the code is exchanged when it returns. It
+     * exists for Android: while the browser covers the app, the platform blocks the app's network after a few
      * seconds (loopback stays open, so the redirect still arrives), and an exchange started then cannot reach the
      * provider. The app suspends here until it is in the foreground again. When [beforeExchange] throws or the call
      * is cancelled, the login ends without exchanging the code, and nothing is stored, also when [beforeExchange]
      * swallows the cancellation. The library puts no bound on the wait: only the provider's code lifetime limits it
      * (Keycloak's default is one minute), so the caller bounds it.
+     *
+     * [extraParameters] go into the authorization request, for example `prompt=login`; reserved parameters are
+     * rejected with [IllegalArgumentException].
+     *
+     * [openBrowser] shows the authorization URL to the user and returns once the browser was launched. It is the last
+     * parameter, so a lambda after the parentheses is always this one.
      */
     public suspend fun login(
         identity: OidcIdentity,
         receivers: RedirectReceiverFactory,
-        openBrowser: suspend (authorizationUrl: String) -> Unit,
+        beforeExchange: suspend () -> Unit = {},
         extraParameters: Map<String, String> = emptyMap(),
-        beforeExchange: suspend () -> Unit,
+        openBrowser: suspend (authorizationUrl: String) -> Unit,
     ): LoginResult {
         val metadata = http.discover(identity)
         val callback = receivers.open().use { receiver ->

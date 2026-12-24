@@ -21,13 +21,14 @@ So a minor release may add a member to `KubeClient`, abstract or not. A consumer
 - A wrapper that changes one or two answers delegates the rest with `by` (`class Logged(c: KubeClient) : KubeClient by
   c`) and opts in. Delegation gets new members from the delegate, so such a wrapper keeps compiling. A wrapper compiled
   against an older release lacks the new member until it is compiled again: calling that member on it fails with
-  `AbstractMethodError`. pock8s and the tests of this library use wrappers like that around the fake.
+  `AbstractMethodError`. The tests of this library use wrappers like that around the fake.
 - So the library's own code keeps calling only the members it called before: an informer, an extension or the writer
   of 1.x calls a member added in 1.x only when the caller asked for new API. A wrapper compiled against 1.0 then fails
   only where its user calls the new member, never in code that worked before.
-- pock8s has four such wrappers in its tests (data-kube and data-kube-writes), and its CI builds against kube-kmp's
-  main. They get the opt-in in the pock8s change that lands with or before this one in kube-kmp's main; without it the
-  test sources of both modules stop compiling.
+- A consumer that has such wrappers, in its tests for example, adds the opt-in when it takes the release.
+- A wrapper covers the reads. `writer(check)` is an extension, no member: it asks the client it is called on for its
+  writer, finds none in a wrapper and throws `IllegalArgumentException`. It does not look through the wrapper, because
+  writes that go past it would surprise the one who wrote it. Take the writer from the wrapped client.
 - A class that implements every member itself breaks with the next member. That is what the marker warns of.
 - Not chosen: default bodies for new members (for example one that throws `UnsupportedOperationException`). The compiler
   would accept an implementation that fails at run time, and a rule that every later member needs a default is a rule a
@@ -47,8 +48,8 @@ consumer who writes has it and would get no warning when implementing a writer. 
 own: `FakeKubeClient` hands out its writer and the library's own sessions over a fake connection. `ConsumerFenceTest`
 checks, with the writes opt-in given, that implementing any of the four needs the opt-in and that using them does not.
 
-pock8s has one delegating writer in its tests, `HookedWriter` in data-kube-writes (`KubeWriter by delegate`). It gets
-`@OptIn(KubeHandleImplementation::class)` in the same pock8s change as the four client wrappers above.
+`DiscoveryCache` (kube-kmp-client) carries the same marker since the review before 1.0: `KtorKubeClient.discoveryCache`
+hands one out, and it may get a member such as a listener for changes.
 
 This replaces the last sentence of decision 0007 ("the new member is a break for a class that implements it outside the
 library; before 1.0 that is allowed"): from now on a new member breaks only a class that opted in and implements every
@@ -87,7 +88,7 @@ there. A Java-friendly overload is possible in a minor release, as an addition.
 ## 4. A body limit for lists and raw reads
 
 The client reads every body up to `TransportLimits.maxBodyBytes`, 32 MiB by default. Only the Service proxy read could ask
-for less. A consumer that parses at most 2 MiB of a list, as pock8s does for its lookups, still made the client read up to
+for less. A consumer that parses at most 2 MiB of a list still made the client read up to
 32 MiB.
 
 Decision: an optional `maxBodyBytes: Long? = null`, the last parameter as [decision 0004](0004-api-that-can-grow.md) asks:

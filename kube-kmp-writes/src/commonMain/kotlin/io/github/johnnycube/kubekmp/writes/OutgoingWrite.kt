@@ -2,7 +2,12 @@ package io.github.johnnycube.kubekmp.writes
 
 import io.github.johnnycube.kubekmp.core.KubeException
 
-/** Which call of a [KubeWriter] an [OutgoingWrite] belongs to. */
+/**
+ * Which call of a [KubeWriter] an [OutgoingWrite] belongs to.
+ *
+ * A new kind of write gets a new constant in a minor release, so a `when` over it needs an `else`. In a [SendCheck] that
+ * `else` answers false: a check does not let through a write it does not know.
+ */
 public enum class WriteKind {
     /** [KubeWriter.create]: `POST` to a collection. */
     CREATE,
@@ -39,12 +44,12 @@ public enum class WriteKind {
  * A description, not the request: the client builds the request first and describes it here, and never builds it
  * from this instance. Built by the client once per attempt; the constructor is public so that a check can be tested
  * with values of its own, and it refuses a combination no write of a [KubeWriter] makes: a [method] other than the
- * [kind]'s, an object call without [name], a create or a delete collection with a [name] or a [subresource], an exec
- * or a port-forward that is not the `exec` or `portforward` of a pod. [query], [body] and [earlierFailures] are
- * read-only copies, so
- * neither the check nor anyone else can change the instance after it was built. Equality is identity; compare the
- * fields. `toString` names the kind, the method, the server, the path and the size of the body, never the query
- * (an exec command may carry a secret) or the body (a Secret's data).
+ * [kind]'s, an object call without [name] or to a subresource that leads into a pod or a node, a create or a delete
+ * collection with a [name] or a [subresource], an exec or a port-forward that is not the `exec` or `portforward` of a
+ * pod. [query], [body] and [earlierFailures] are read-only copies, so neither the check nor anyone else can change the
+ * instance after it was built. Equality is identity; compare the fields. `toString` names the kind, the method, the
+ * server, the path and the size of the body, never the query (an exec command may carry a secret) or the body (a
+ * Secret's data).
  */
 public class OutgoingWrite(
     /** Which call this attempt belongs to. */
@@ -54,8 +59,9 @@ public class OutgoingWrite(
     /**
      * The base URL this attempt goes to, as the client's `ServerEndpoint` writes it: scheme, lowercase host, the port
      * only when it is not the scheme's default, and the base path without a trailing slash, for example
-     * `https://api.example:6443` or `https://rancher.example/k8s/clusters/c-1`. Compare it structurally, as an address,
-     * not as text.
+     * `https://api.example:6443` or `https://rancher.example/k8s/clusters/c-1`. Compare it as an address, not as text:
+     * `ServerEndpoint.parse(write.server, allowInsecureHttp = true) == confirmed`, where `confirmed` is the
+     * `ServerEndpoint` the user confirmed. The opt-in to `http` there only lets the text be read; it sends nothing.
      */
     public val server: String,
     /**
@@ -163,7 +169,10 @@ public class OutgoingWrite(
         when (kind) {
             WriteKind.CREATE, WriteKind.DELETE_COLLECTION ->
                 require(name == null && subresource == null) { "a $kind goes to a collection: no name, no subresource" }
-            WriteKind.UPDATE, WriteKind.PATCH, WriteKind.DELETE -> require(name != null) { "a $kind needs the object's name" }
+            WriteKind.UPDATE, WriteKind.PATCH, WriteKind.DELETE -> {
+                require(name != null) { "a $kind needs the object's name" }
+                require(subresource !in INTO_WORKLOADS) { "a $kind does not reach $subresource" }
+            }
             WriteKind.EXEC, WriteKind.PORT_FORWARD -> {
                 val expected = if (kind == WriteKind.EXEC) "exec" else "portforward"
                 require(group.isEmpty() && version == "v1" && resource == "pods" && subresource == expected) {
@@ -174,7 +183,10 @@ public class OutgoingWrite(
         }
     }
 
-    /** The exact bytes of the body, as a copy, or null when the attempt has none. */
+    /**
+     * The exact bytes of the body, as a copy, or null when the attempt has none. Within 1.x the same call gives the same
+     * bytes: for a create and an update the JSON of the object as it was given.
+     */
     public fun body(): ByteArray? = bodyBytes?.copyOf()
 
     override fun toString(): String {
@@ -199,6 +211,9 @@ public class OutgoingWrite(
         override fun get(index: Int): T = items[index]
     }
 }
+
+/** The subresources that lead into a pod or a node. An object write never goes there (the client refuses it first). */
+private val INTO_WORKLOADS = setOf("exec", "attach", "portforward", "proxy")
 
 /** The HTTP method every attempt of this kind is sent with. */
 private val WriteKind.method: String

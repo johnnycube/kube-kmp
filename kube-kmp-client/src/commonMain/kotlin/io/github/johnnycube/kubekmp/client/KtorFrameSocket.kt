@@ -9,8 +9,10 @@ import io.github.johnnycube.kubekmp.transport.WebSocketQueues
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
+import io.ktor.websocket.FrameTooBigException
 import io.ktor.websocket.close
 import io.ktor.websocket.readReason
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -78,13 +80,10 @@ internal class KtorFrameSocket(
 
     /** The message once its last fragment arrived, or null while more are to come. */
     private fun whole(frame: Frame.Binary): ByteArray? {
-        val joined = fragments?.let { it + frame.data } ?: frame.data
-        if (joined.size > limits.maxWebSocketFrameBytes + 1) {
-            throw KubeException.Transport(
-                TransportFailure.ResponseTooLarge(SizeLimit.WEBSOCKET_FRAME, limits.maxWebSocketFrameBytes.toLong()),
-                "A WebSocket message was larger than ${limits.maxWebSocketFrameBytes} bytes",
-            )
-        }
+        val before = fragments
+        // One byte more than the limit: the channel byte. In Long, for a limit near the largest Int.
+        if ((before?.size ?: 0).toLong() + frame.data.size - 1 > limits.maxWebSocketFrameBytes) throw tooLarge()
+        val joined = before?.let { it + frame.data } ?: frame.data
         if (!frame.fin) {
             fragments = joined
             return null
@@ -92,6 +91,11 @@ internal class KtorFrameSocket(
         fragments = null
         return joined
     }
+
+    private fun tooLarge() = KubeException.Transport(
+        TransportFailure.ResponseTooLarge(SizeLimit.WEBSOCKET_FRAME, limits.maxWebSocketFrameBytes.toLong()),
+        "A WebSocket message was larger than ${limits.maxWebSocketFrameBytes} bytes",
+    )
 
     override suspend fun send(frame: ByteArray) {
         awaitEngineQueue()
@@ -131,8 +135,14 @@ internal class KtorFrameSocket(
         }
     }
 
+    override fun abort() {
+        if (!WebSocketQueues.abort(session.coroutineContext)) session.cancel()
+    }
+
     private suspend fun lost(cause: Throwable): KubeException {
         if (cause is KubeException) return cause
+        // The engines that take a frame limit refuse a frame over it by its header, before they read it.
+        if (cause is FrameTooBigException) return tooLarge()
         currentCoroutineContext().ensureActive()
         return KubeException.Transport(TransportFailure.ConnectionLost, "The WebSocket connection broke (${cause::class.simpleName})")
     }

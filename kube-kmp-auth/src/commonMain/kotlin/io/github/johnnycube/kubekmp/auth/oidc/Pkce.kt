@@ -62,8 +62,7 @@ public object Pkce {
  * Prefer [PendingAuthorization.authorizationUrl], which also remembers state, nonce and verifier.
  */
 public object AuthorizationRequest {
-    /** Parameters an extra parameter or the endpoint's own query may never set. */
-    public val RESERVED_PARAMETERS: Set<String> = setOf(
+    private val reserved = setOf(
         "response_type",
         "client_id",
         "redirect_uri",
@@ -76,6 +75,13 @@ public object AuthorizationRequest {
         "request_uri",
         "response_mode",
     )
+
+    /** Parameters an extra parameter or the endpoint's own query may never set. Read-only, also through a cast. */
+    public val RESERVED_PARAMETERS: Set<String> = object : AbstractSet<String>() {
+        override val size: Int get() = reserved.size
+
+        override fun iterator(): Iterator<String> = iterator { yieldAll(reserved) }
+    }
 
     /**
      * Throws [IllegalArgumentException] when [authorizationEndpoint] is not https, carries user info or a fragment,
@@ -99,7 +105,7 @@ public object AuthorizationRequest {
             .orEmpty()
         for (key in existingKeys + extraParameters.keys) {
             require(key != null && key.isNotEmpty()) { "Malformed parameter name" }
-            require(key.lowercase() !in RESERVED_PARAMETERS) { "Reserved parameter: ${OidcText.display(key, 40)}" }
+            require(key.lowercase() !in reserved) { "Reserved parameter: ${OidcText.display(key, 40)}" }
         }
         val parameters = buildList {
             add("response_type" to "code")

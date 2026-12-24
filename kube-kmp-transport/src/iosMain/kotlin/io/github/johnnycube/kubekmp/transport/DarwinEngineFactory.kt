@@ -111,7 +111,7 @@ public class DarwinEngineFactory : EngineFactory<HttpClientEngine> {
                 when (challenge.protectionSpace.authenticationMethod) {
                     NSURLAuthenticationMethodServerTrust -> {
                         val trust = challenge.protectionSpace.serverTrust
-                            ?: throw KubeException.Transport(TransportFailure.Tls, "No server trust in the challenge")
+                            ?: throw KubeException.Transport(TransportFailure.Tls(), "No server trust in the challenge")
                         if (tls.trust !is TlsTrust.InsecureAcknowledged) verify(trust, tls, anchors)
                         completionHandler(NSURLSessionAuthChallengeUseCredential.convert(), NSURLCredential.credentialForTrust(trust))
                     }
@@ -148,7 +148,7 @@ public class DarwinEngineFactory : EngineFactory<HttpClientEngine> {
             SecTrustSetAnchorCertificatesOnly(trust, true)
         }
         if (!SecTrustEvaluateWithError(trust, null)) {
-            throw KubeException.Transport(TransportFailure.Tls, "The server certificate was not accepted")
+            throw KubeException.Transport(TransportFailure.Tls(), "The server certificate was not accepted")
         }
         val pinned = tls.trust as? TlsTrust.Pinned ?: return
         CaPinning.check(pinned, caPins(trust))?.let { throw it }

@@ -59,6 +59,12 @@ public class FakePortForward internal constructor(
             fromClient.close()
             toClient.close()
         }
+
+        override fun abort() {
+            isOpen = false
+            fromClient.close()
+            toClient.close()
+        }
     }
 
     init {

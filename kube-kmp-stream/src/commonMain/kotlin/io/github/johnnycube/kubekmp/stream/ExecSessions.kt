@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.minusAssign
 import kotlin.coroutines.cancellation.CancellationException
@@ -36,6 +36,9 @@ import kotlin.time.Duration.Companion.seconds
  * - [send] sends one binary message and throws [KubeException.Transport] with [TransportFailure.ConnectionLost] when
  *   the connection is gone. It may be called from several coroutines at once.
  * - [close] sends a normal close and releases the connection. It never throws, and may be called more than once.
+ * - [abort] ends the connection at once, without a close message, so that the engine stops taking what the server
+ *   still sends: an engine cannot slow the server down and would hold all of it. [receive] and [send] fail with
+ *   [TransportFailure.ConnectionLost] soon after. It never throws or waits, and may be called more than once.
  */
 @InternalKubeKmpApi
 public interface FrameSocket {
@@ -50,12 +53,39 @@ public interface FrameSocket {
 
     /** Closes the connection normally. */
     public suspend fun close()
+
+    /** Ends the connection at once, for one that this side gave up on. */
+    public fun abort()
 }
 
 /**
+ * Takes and drops what the server still sends, until the connection ends. The reader of a session does this after the
+ * session has ended while the caller's block still runs: an engine reads as fast as the server sends and queues it, so
+ * frames that nobody takes would fill the memory.
+ */
+internal suspend fun FrameSocket.drain() {
+    try {
+        while (receive() != null) {
+            // Dropped.
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // Broken, or a message over the limit: either way nobody reads on, so the engine must stop too.
+        abort()
+    }
+}
+
+/**
+ * What a buffered frame counts against a backlog limit besides its data: about what its objects take on the heap. Without
+ * it, a server that sends its output byte by byte could make a client hold many times the limit.
+ */
+internal const val FRAME_OVERHEAD: Int = 64
+
+/**
  * Runs exec sessions over a [FrameSocket]: the state machine of the `channel.k8s.io` protocol on the client side,
- * independent of the engine. `KtorKubeClient.exec` and `FakeKubeClient.exec` both run their sessions through it, so
- * the fake behaves as the real session does.
+ * independent of the engine. The `exec` of a `KtorKubeClient`'s writer and of a `FakeKubeClient`'s both run their
+ * sessions through it, so the fake behaves as the real session does.
  */
 @InternalKubeKmpApi
 public object ExecSessions {
@@ -116,7 +146,7 @@ internal class ChannelExecSession(
 ) : ExecSession {
     private val codec = ChannelCodec(protocol)
     private val buffer = Channel<ExecOutput>(Channel.UNLIMITED)
-    private val buffered = AtomicInt(0)
+    private val buffered = AtomicLong(0)
     private val collected = AtomicBoolean(false)
     private val stdinClosed = AtomicBoolean(false)
     private val exit = CompletableDeferred<ExecExit>()
@@ -127,7 +157,7 @@ internal class ChannelExecSession(
     override val output: Flow<ExecOutput> = flow {
         check(collected.compareAndSet(expectedValue = false, newValue = true)) { "The output of a session is collected once" }
         for (item in buffer) {
-            buffered -= item.data.size
+            buffered -= item.data.size.toLong() + FRAME_OVERHEAD
             emit(item)
         }
     }
@@ -175,8 +205,16 @@ internal class ChannelExecSession(
         }
     }
 
-    /** Reads frames until the exit status, a failure or cancellation. Never throws but [CancellationException]. */
+    /**
+     * Reads frames until the exit status or a failure, and drops what comes after it until the connection ends or the
+     * block does. Never throws but [CancellationException].
+     */
     suspend fun read() {
+        readUntilEnd()
+        socket.drain()
+    }
+
+    private suspend fun readUntilEnd() {
         try {
             while (!exit.isCompleted) {
                 val frame = socket.receive()
@@ -197,16 +235,16 @@ internal class ChannelExecSession(
         } catch (e: CancellationException) {
             throw e
         } catch (e: KubeException) {
-            fail(e)
+            abandon(e)
         } catch (e: Exception) {
             // A FrameSocket throws KubeException only; anything else is a broken connection all the same.
-            fail(KubeException.Transport(TransportFailure.ConnectionLost, "The connection failed (${e::class.simpleName})"))
+            abandon(KubeException.Transport(TransportFailure.ConnectionLost, "The connection failed (${e::class.simpleName})"))
         }
     }
 
     private fun deliver(item: ExecOutput) {
         if (item.data.isEmpty()) return
-        if (buffered.addAndFetch(item.data.size) > limits.maxStreamBacklogBytes) {
+        if (buffered.addAndFetch(item.data.size.toLong() + FRAME_OVERHEAD) > limits.maxStreamBacklogBytes) {
             throw KubeException.Transport(
                 TransportFailure.ResponseTooLarge(SizeLimit.STREAM_BACKLOG, limits.maxStreamBacklogBytes.toLong()),
                 "More than ${limits.maxStreamBacklogBytes} bytes of output were not collected",
@@ -223,6 +261,12 @@ internal class ChannelExecSession(
             fail(KubeException.Api.fromWatchError(frame.status))
         }
         buffer.close()
+    }
+
+    /** Fails the session and ends its connection: the server has not closed it, and nobody reads it any more. */
+    private fun abandon(error: KubeException) {
+        fail(error)
+        socket.abort()
     }
 
     private fun fail(error: KubeException) {

@@ -7,8 +7,8 @@
 
 // Library unique name: <io.github.johnnycube:kube-kmp-yaml>
 final enum class io.github.johnnycube.kubekmp.yaml/YamlSchema : kotlin/Enum<io.github.johnnycube.kubekmp.yaml/YamlSchema> { // io.github.johnnycube.kubekmp.yaml/YamlSchema|null[0]
-    enum entry Core // io.github.johnnycube.kubekmp.yaml/YamlSchema.Core|null[0]
-    enum entry Kubernetes // io.github.johnnycube.kubekmp.yaml/YamlSchema.Kubernetes|null[0]
+    enum entry CORE // io.github.johnnycube.kubekmp.yaml/YamlSchema.CORE|null[0]
+    enum entry KUBERNETES // io.github.johnnycube.kubekmp.yaml/YamlSchema.KUBERNETES|null[0]
 
     final val entries // io.github.johnnycube.kubekmp.yaml/YamlSchema.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.yaml/YamlSchema> // io.github.johnnycube.kubekmp.yaml/YamlSchema.entries.<get-entries>|<get-entries>#static(){}[0]
@@ -30,11 +30,11 @@ final class io.github.johnnycube.kubekmp.yaml/YamlDecodeException : kotlin/Excep
         final fun <get-reason>(): kotlin/String // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.reason.<get-reason>|<get-reason>(){}[0]
 
     final enum class Kind : kotlin/Enum<io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind> { // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind|null[0]
-        enum entry DuplicateKey // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.DuplicateKey|null[0]
-        enum entry InvalidValue // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.InvalidValue|null[0]
-        enum entry Limit // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.Limit|null[0]
-        enum entry Syntax // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.Syntax|null[0]
-        enum entry Unsupported // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.Unsupported|null[0]
+        enum entry DUPLICATE_KEY // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.DUPLICATE_KEY|null[0]
+        enum entry INVALID_VALUE // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.INVALID_VALUE|null[0]
+        enum entry LIMIT // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.LIMIT|null[0]
+        enum entry SYNTAX // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.SYNTAX|null[0]
+        enum entry UNSUPPORTED // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.UNSUPPORTED|null[0]
 
         final val entries // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.entries|#static{}entries[0]
             final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind> // io.github.johnnycube.kubekmp.yaml/YamlDecodeException.Kind.entries.<get-entries>|<get-entries>#static(){}[0]
@@ -89,12 +89,12 @@ final class io.github.johnnycube.kubekmp.yaml/YamlLimits { // io.github.johnnycu
     final fun toString(): kotlin/String // io.github.johnnycube.kubekmp.yaml/YamlLimits.toString|toString(){}[0]
 
     final object Companion { // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion|null[0]
-        final val Descriptor // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Descriptor|{}Descriptor[0]
-            final fun <get-Descriptor>(): io.github.johnnycube.kubekmp.yaml/YamlLimits // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Descriptor.<get-Descriptor>|<get-Descriptor>(){}[0]
         final val Kubeconfig // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Kubeconfig|{}Kubeconfig[0]
             final fun <get-Kubeconfig>(): io.github.johnnycube.kubekmp.yaml/YamlLimits // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Kubeconfig.<get-Kubeconfig>|<get-Kubeconfig>(){}[0]
         final val Manifests // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Manifests|{}Manifests[0]
             final fun <get-Manifests>(): io.github.johnnycube.kubekmp.yaml/YamlLimits // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Manifests.<get-Manifests>|<get-Manifests>(){}[0]
+        final val Small // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Small|{}Small[0]
+            final fun <get-Small>(): io.github.johnnycube.kubekmp.yaml/YamlLimits // io.github.johnnycube.kubekmp.yaml/YamlLimits.Companion.Small.<get-Small>|<get-Small>(){}[0]
     }
 }
 

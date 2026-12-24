@@ -87,6 +87,13 @@ public class FakeExecProcess internal constructor(
             resizes.close()
             toClient.close()
         }
+
+        override fun abort() {
+            isOpen = false
+            stdin.close()
+            resizes.close()
+            toClient.close()
+        }
     }
 
     /** Writes [data] to the command's output. */

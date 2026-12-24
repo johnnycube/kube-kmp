@@ -9,6 +9,9 @@ import io.github.johnnycube.kubekmp.core.TimeoutPhase
 import io.github.johnnycube.kubekmp.core.TransportFailure
 import io.github.johnnycube.kubekmp.core.UrlProblem
 import io.github.johnnycube.kubekmp.core.WebUrl
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
@@ -84,6 +87,9 @@ class ServerEndpointTest {
         assertFailsWith<InvalidServerUrlException> { ServerEndpoint.of("http", "k8s.local", 80) }
         assertFailsWith<InvalidServerUrlException> { ServerEndpoint.of("https", "k8s.local", 443, "relative") }
         assertFailsWith<InvalidServerUrlException> { ServerEndpoint.of("https", "fd00::1", 443) }
+        // A dot at the end passed here once, and `origin` threw for it later.
+        assertFailsWith<InvalidServerUrlException> { ServerEndpoint.of("https", "k8s.example.com.", 6443) }
+        assertFailsWith<InvalidServerUrlException> { ServerEndpoint.parse("https://k8s.example.com.:6443") }
     }
 
     @Test
@@ -151,6 +157,22 @@ class TlsTest {
     fun serverNameMustBeADnsName() {
         assertEquals("api.internal", TlsConfig(serverName = "api.internal").serverName)
         assertFailsWith<IllegalArgumentException> { TlsConfig(serverName = "evil host") }
+        // What SNIHostName refuses later, inside the handshake: a dot at the end, a label or a name that is too long.
+        val label = "a".repeat(63)
+        assertEquals("$label.internal", TlsConfig(serverName = "$label.internal").serverName)
+        for (name in listOf("", ".", "api.internal.", "a..b", "${label}a.internal", List(5) { label }.joinToString("."), "-a.b")) {
+            assertFailsWith<IllegalArgumentException>(name) { TlsConfig(serverName = name) }
+        }
+    }
+
+    @Test
+    fun aPinnedTrustKeepsItsPinsWhateverHappensToTheSetItWasGiven() {
+        val pins = mutableSetOf(pinA)
+        val trust = TlsTrust.Pinned(pins)
+        pins.clear()
+        pins += pinB
+        assertEquals(setOf(pinA), trust.caSpkiSha256)
+        assertEquals(TlsTrust.Pinned(setOf(pinA)), trust)
     }
 
     @Test
@@ -215,7 +237,7 @@ class RetryPolicyTest {
     @Test
     fun neverRetriesSecurityAndClientFailures() {
         val never = listOf(
-            transport(TransportFailure.Tls),
+            transport(TransportFailure.Tls()),
             transport(TransportFailure.CaChanged(emptySet(), emptyList())),
             transport(TransportFailure.RedirectRefused),
             transport(TransportFailure.InsecureTransportRefused),
@@ -246,6 +268,8 @@ class RetryPolicyTest {
     fun configValidatesItsValues() {
         assertFailsWith<IllegalArgumentException> { TransportConfig(userAgent = "a\r\nX-Injected: 1") }
         assertFailsWith<IllegalArgumentException> { Timeouts(connect = 0.seconds) }
+        assertFailsWith<IllegalArgumentException> { Timeouts(http2Ping = (-1).seconds) }
+        assertEquals(0.seconds, Timeouts(http2Ping = 0.seconds).http2Ping)
         assertFailsWith<IllegalArgumentException> { RetryPolicy(maxAttempts = 0) }
         assertEquals(KubeLimits.MAX_BODY_BYTES, TransportLimits().maxBodyBytes)
     }
@@ -258,6 +282,9 @@ class SensitiveHeadersTest {
         assertEquals("***", SensitiveHeaders.redact("cookie", "a=b"))
         assertEquals("***", SensitiveHeaders.redact("X-Remote-User", "alice"))
         assertEquals("***", SensitiveHeaders.redact("Proxy-Authorization", "Basic x"))
+        for (name in listOf("X-Auth-Token", "X-CSRF-Token", "x-client-secret", "X-Api-Key", "ApiKey", "X-Password")) {
+            assertEquals("***", SensitiveHeaders.redact(name, "s"), name)
+        }
         assertEquals("application/json", SensitiveHeaders.redact("Accept", "application/json"))
         assertEquals(
             "v5.channel.k8s.io, base64url.bearer.authorization.k8s.io.***",
@@ -282,6 +309,24 @@ class EnginePoolTest {
     }
 
     private fun spec(tls: TlsConfig) = EngineSpec(tls, Timeouts(), TransportLimits())
+
+    @Test
+    fun evictAndCloseFinishWhenTheirCallerIsCancelled() = runTest {
+        for (end in listOf<suspend (EnginePool<FakeEngine>) -> Unit>({ it.evict(spec(TlsConfig())) }, { it.close() })) {
+            lateinit var pool: EnginePool<FakeEngine>
+            lateinit var ending: Job
+            pool = EnginePool { spec ->
+                // The pool holds its lock here, so the call waits for it, and is cancelled while it waits.
+                ending = launch(start = CoroutineStart.UNDISPATCHED) { end(pool) }
+                ending.cancel()
+                FakeEngine(spec)
+            }
+            val engine = pool.engineFor(spec(TlsConfig()))
+            ending.join()
+            assertTrue(engine.closed)
+            assertEquals(0, pool.size())
+        }
+    }
 
     @Test
     fun oneEnginePerTrustAndIdentity() = runTest {

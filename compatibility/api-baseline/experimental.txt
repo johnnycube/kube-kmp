@@ -1,4 +1,5 @@
-# Public declarations that an opt-in marker calls experimental: outside the promise of 1.x (rule 6 of the README).
+# Public declarations outside the promise of 1.x: those that an opt-in marker calls experimental (rule 6 of the README), and
+# those that only the iOS targets have (rule 7).
 # `api_baseline.py take` leaves them out of the baseline it writes, so a line added here later frees nothing that an
 # earlier baseline of 1.x holds. One per line, as the dumps have it: a class of the JVM dump (with what is nested in it); or
 # a member, by its JVM descriptor after the class and a dot, the `$default` twin too, and by what stands after // in the klib
@@ -8,4 +9,8 @@
 #   io/github/johnnycube/kubekmp/client/KubeClient.example (Ljava/lang/String;)V
 #   io.github.johnnycube.kubekmp.client/KubeClient.example|example(kotlin.String){}[0]
 #
-# There are none today.
+# Nothing of the JVM artifacts is experimental today. What is listed below only iOS has: iOS is not published and is outside
+# the promise (rule 7).
+
+io/github/johnnycube/kubekmp/transport/DarwinClientIdentity
+io/github/johnnycube/kubekmp/transport/DarwinEngineFactory

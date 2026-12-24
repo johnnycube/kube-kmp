@@ -2,6 +2,7 @@ package io.github.johnnycube.kubekmp.client
 
 import io.github.johnnycube.kubekmp.core.GroupVersion
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.InvalidPathException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.ResourceRef
@@ -130,9 +131,10 @@ public class DiscoveryIndex(
      *
      * Accepted forms: short name (`deploy`), plural (`deployments`), singular (`deployment`), kind
      * (`Deployment`), and the qualified forms `deployments.apps` and `deployments.v1.apps`. Matching ignores
-     * case. Precedence follows kubectl: short names before plurals, plurals before singulars, singulars before
-     * kinds; within one form the core group wins, then the server's group order. Unqualified input considers
-     * preferred versions only; the `name.version.group` form selects any served version.
+     * case. A full name comes before a short one, as in kubectl, so a CRD cannot take over `pods` with a short name:
+     * plurals, then singulars, then short names, then kinds; within one form the core group wins, then the server's
+     * group order. Unqualified input considers preferred versions only; the `name.version.group` form selects any
+     * served version.
      */
     public fun resolveAll(input: String): List<ApiResourceInfo> {
         val text = input.trim().lowercase()
@@ -149,9 +151,9 @@ public class DiscoveryIndex(
             if (qualified.isNotEmpty()) return qualified.sortedBy { nameRank(it, name) }
         }
         val result = LinkedHashSet<ApiResourceInfo>()
-        preferredResources.filterTo(result) { info -> info.shortNames.any { it.lowercase() == text } }
         preferredResources.filterTo(result) { it.resource.resource.lowercase() == text }
         preferredResources.filterTo(result) { it.singularName.lowercase() == text }
+        preferredResources.filterTo(result) { info -> info.shortNames.any { it.lowercase() == text } }
         preferredResources.filterTo(result) { it.kind.lowercase() == text }
         return result.toList()
     }
@@ -178,9 +180,9 @@ public class DiscoveryIndex(
     private fun nameRank(info: ApiResourceInfo, name: String): Int {
         val names = versionsOf(info.resource.group, info.resource.resource)
         val rank = when {
-            names.any { version -> version.shortNames.any { it.lowercase() == name } } -> 0
-            info.resource.resource.lowercase() == name -> 1
-            names.any { it.singularName.lowercase() == name } -> 2
+            info.resource.resource.lowercase() == name -> 0
+            names.any { it.singularName.lowercase() == name } -> 1
+            names.any { version -> version.shortNames.any { it.lowercase() == name } } -> 2
             else -> 3
         }
         return rank * 2 + if (info.preferred) 0 else 1
@@ -210,6 +212,7 @@ public class DiscoveryIndex(
 }
 
 /** A group of the legacy `APIGroupList`. */
+@InternalKubeKmpApi
 public class LegacyApiGroup(
     /** Group name. */
     public val name: String,
@@ -234,6 +237,7 @@ public class LegacyApiGroup(
 }
 
 /** The discovery document shapes the client understands. Anything else fails loudly. */
+@InternalKubeKmpApi
 public sealed interface DiscoveryDocument {
     /** `APIGroupDiscoveryList` (`apidiscovery.k8s.io/v2` or `v2beta1`): all resources of `/api` or `/apis` in one answer. */
     public class Aggregated(
@@ -303,6 +307,7 @@ public sealed interface DiscoveryDocument {
 }
 
 /** Parses discovery documents of either generation. */
+@InternalKubeKmpApi
 public object DiscoveryDocuments {
     /**
      * Detects the document kind and parses it. Throws [KubeException.Decode] for an unknown shape: a

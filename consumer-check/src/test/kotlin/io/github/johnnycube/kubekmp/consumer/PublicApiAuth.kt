@@ -300,17 +300,17 @@ private class OidcApi {
         val tokens = TokenSet(
             idToken = token,
             refreshToken = token,
-            expiresAtEpochSeconds = 100,
             obtainedAtEpochSeconds = 1,
+            expiresAtEpochSeconds = 100,
             accessToken = null,
             needsReauthentication = false,
         )
-        val short = TokenSet(idToken = token, refreshToken = null, expiresAtEpochSeconds = 100, obtainedAtEpochSeconds = 1)
+        val short = TokenSet(idToken = token, refreshToken = null, obtainedAtEpochSeconds = 1, expiresAtEpochSeconds = 100)
         val parts: List<Any?> = listOf(
             tokens.idToken,
             tokens.refreshToken,
-            tokens.expiresAtEpochSeconds,
             tokens.obtainedAtEpochSeconds,
+            tokens.expiresAtEpochSeconds,
             tokens.accessToken,
             tokens.needsReauthentication,
         )
@@ -458,19 +458,12 @@ private class OidcHttpApi {
         val result: LoginResult = flow.login(
             identity = identity,
             receivers = receivers,
-            openBrowser = { url -> check(url.isNotEmpty()) },
+            beforeExchange = {},
             extraParameters = emptyMap(),
+            openBrowser = { url -> check(url.isNotEmpty()) },
         )
         val resultByDefault: LoginResult = flow.login(identity = identity, receivers = receivers, openBrowser = {})
-        val beforeExchange: LoginResult = flow.login(
-            identity = identity,
-            receivers = receivers,
-            openBrowser = {},
-            extraParameters = emptyMap(),
-            beforeExchange = {},
-        )
-        val beforeExchangeByDefault: LoginResult = flow.login(identity = identity, receivers = receivers, openBrowser = {
-        }, beforeExchange = {})
+        val trailing: LoginResult = flow.login(identity, receivers) { url -> check(url.isNotEmpty()) }
         val loggedIn =
             LoggedInIdentity(identity = identity, issuer = "https://example.org", subject = "s", email = null, preferredUsername = "u")
         val loggedInParts: List<Any?> = listOf(

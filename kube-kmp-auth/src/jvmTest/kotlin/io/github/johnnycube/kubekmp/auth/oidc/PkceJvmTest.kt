@@ -4,6 +4,7 @@ import io.github.johnnycube.kubekmp.core.Secret
 import io.github.johnnycube.kubekmp.crypto.PlatformCrypto
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -23,6 +24,17 @@ class PkceJvmTest {
         assertEquals(43, pkce.verifier.reveal().length)
         assertTrue(pkce.verifier.reveal().all { it.isLetterOrDigit() || it in "-_" })
         assertEquals(43, pkce.challenge.length)
+    }
+
+    /** The set guards `state`, `nonce` and the PKCE parameters: nobody in the process may take one out of it. */
+    @Test
+    fun theReservedParametersCannotBeChangedThroughACast() {
+        assertFails {
+            @Suppress("UNCHECKED_CAST")
+            (AuthorizationRequest.RESERVED_PARAMETERS as MutableSet<String>).remove("state")
+        }
+        assertTrue("state" in AuthorizationRequest.RESERVED_PARAMETERS)
+        assertTrue("code_challenge" in AuthorizationRequest.RESERVED_PARAMETERS)
     }
 
     @Test

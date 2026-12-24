@@ -1,6 +1,10 @@
 package io.github.johnnycube.kubekmp.writes
 
-/** How the connection of a write verifies the server it goes to, see [ConnectionTrust]. */
+/**
+ * How the connection of a write verifies the server it goes to, see [ConnectionTrust].
+ *
+ * New kinds may come in a minor release, so a `when` over it needs an `else`; in a [SendCheck] that `else` answers false.
+ */
 public enum class TrustKind {
     /** The platform's system roots verify the server's certificate. */
     SYSTEM_ROOTS,
@@ -63,7 +67,10 @@ public class ConnectionTrust(
      */
     public val caCertificatesSha256: List<String> = ReadOnlyList(caCertificatesSha256.map(::digest))
 
-    /** The SHA-256 SPKI pins of a pinned trust, lowercase hex; empty without pins. Read-only, also through a cast. */
+    /**
+     * The SHA-256 SPKI pins of a pinned trust, lowercase hex; empty without pins. The same text as the pins of the
+     * transport: `trust.caSpkiSha256.map { it.hex }.toSet()` of a `TlsTrust.Pinned`. Read-only, also through a cast.
+     */
     public val pinnedCaSpkiSha256: Set<String> = ReadOnlySet(pinnedCaSpkiSha256.map(::digest))
 
     init {

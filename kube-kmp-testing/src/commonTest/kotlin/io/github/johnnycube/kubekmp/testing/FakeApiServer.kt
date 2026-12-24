@@ -298,7 +298,7 @@ internal class FakeApiServer(
      */
     private fun deleteOptions(body: String, query: Parameters): DeleteOptions {
         if (body.isBlank()) return DeleteOptions(dryRun = query["dryRun"] == "All")
-        val json = KubeJson.parseObject(body).element
+        val json = KubeJson.parseObject(body)
         val preconditions = json.obj("preconditions")
         return DeleteOptions(
             gracePeriodSeconds = json.long("gracePeriodSeconds"),

@@ -82,8 +82,8 @@ jobs:
         timeout-minutes: 1
         run: compatibility/images.sh --check
 
-      # The JDK of mise.toml, checked against its sum in mise.lock. Only main writes the cache.
-      - name: Set up the JDK
+      # The JDKs of mise.toml, checked against their sums in mise.lock. Only main writes the cache.
+      - name: Set up the JDKs
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.0
@@ -117,7 +117,9 @@ jobs:
           export ORG_GRADLE_PROJECT_signingInMemoryKey
           ./gradlew -Pkubekmp.publication checkPublication rehearsalConsumer --stacktrace
           ./gradlew -Pkubekmp.publication -Pkubekmp.next publishAllPublicationsToRehearsalRepository --stacktrace
-          ./gradlew -p build/publication/consumer check --stacktrace
+          # The consumer runs on Java 17, the second JDK of mise.toml.
+          java17="$(mise where java@temurin-17)"
+          ./gradlew -p build/publication/consumer "-Porg.gradle.java.installations.paths=$java17" check --stacktrace
           # checkPublication sees that every signature is there; this, that each is good. The key is the only one here.
           find build/publication/repository -name '*.asc' -print0 | while IFS= read -r -d '' signature; do
             gpg --batch --verify "$signature" "${signature%.asc}" 2>/dev/null || { echo "::error::$signature is no good signature"; exit 1; }

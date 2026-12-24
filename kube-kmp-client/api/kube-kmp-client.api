@@ -305,7 +305,8 @@ public final class io/github/johnnycube/kubekmp/client/KubeRequests {
 	public final fun create (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Ljava/lang/String;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 	public static synthetic fun create$default (Lio/github/johnnycube/kubekmp/client/KubeRequests;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/core/KubeObject;Lio/github/johnnycube/kubekmp/client/CreateOptions;Ljava/lang/String;ILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 	public final fun delete (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/DeleteOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
-	public final fun deleteCollection (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
+	public final fun deleteCollection (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;Z)Lio/github/johnnycube/kubekmp/client/RequestSpec;
+	public static synthetic fun deleteCollection$default (Lio/github/johnnycube/kubekmp/client/KubeRequests;Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;Lio/github/johnnycube/kubekmp/client/DeleteOptions;ZILjava/lang/Object;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 	public final fun exec (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/stream/ExecOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 	public final fun get (Lio/github/johnnycube/kubekmp/core/ObjectRef;Lio/github/johnnycube/kubekmp/client/GetOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
 	public final fun list (Lio/github/johnnycube/kubekmp/core/CollectionRef;Lio/github/johnnycube/kubekmp/client/ListOptions;)Lio/github/johnnycube/kubekmp/client/RequestSpec;
@@ -729,7 +730,6 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$
 
 public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Companion {
 	public final fun getLASTING_WATCH-UwyO8pc ()J
-	public final fun getWATCH_SETTLE-UwyO8pc ()J
 }
 
 public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$Phase : java/lang/Enum {
@@ -741,6 +741,7 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerMachine$
 }
 
 public final class io/github/johnnycube/kubekmp/client/informer/InformerOptions {
+	public static final field Companion Lio/github/johnnycube/kubekmp/client/informer/InformerOptions$Companion;
 	public fun <init> ()V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;IZLio/github/johnnycube/kubekmp/transport/Backoff;JLkotlin/ranges/IntRange;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;IZLio/github/johnnycube/kubekmp/transport/Backoff;JLkotlin/ranges/IntRange;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -754,6 +755,10 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerOptions 
 	public final fun getWatchTimeoutSeconds ()Lkotlin/ranges/IntRange;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/informer/InformerOptions$Companion {
+	public final fun getWATCH_SETTLE-UwyO8pc ()J
 }
 
 public final class io/github/johnnycube/kubekmp/client/informer/InformerPage {
@@ -806,6 +811,22 @@ public final class io/github/johnnycube/kubekmp/client/informer/InformerState$Lo
 }
 
 public final class io/github/johnnycube/kubekmp/client/informer/InformerState$NotFound : io/github/johnnycube/kubekmp/client/informer/InformerState {
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/KubeException$Api;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lio/github/johnnycube/kubekmp/core/KubeException$Api;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/informer/InformerState$OverLimit : io/github/johnnycube/kubekmp/client/informer/InformerState {
+	public fun <init> (Lio/github/johnnycube/kubekmp/core/KubeException;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lio/github/johnnycube/kubekmp/core/KubeException;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/johnnycube/kubekmp/client/informer/InformerState$Polling : io/github/johnnycube/kubekmp/client/informer/InformerState {
 	public fun <init> (Lio/github/johnnycube/kubekmp/core/KubeException$Api;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getError ()Lio/github/johnnycube/kubekmp/core/KubeException$Api;

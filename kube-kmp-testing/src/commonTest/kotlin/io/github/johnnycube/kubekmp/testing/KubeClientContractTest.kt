@@ -424,7 +424,7 @@ abstract class KubeClientContract {
         val client = connect(backing)
         assertEquals("""{"paths":{}}""", client.getRaw(RawGet.of(listOf("openapi", "v3"))).text())
         assertTrue(assertFailsWith<KubeException.Api> { client.getRaw(RawGet.of(listOf("openapi", "v2"))) }.isNotFound)
-        assertEquals("31", client.serverVersion().minor)
+        assertEquals("37", client.serverVersion().minor)
         client.close()
         assertFalse(assertFailsWith<KubeClientClosedException> { client.serverVersion() }.maybeSent, "nothing was sent")
     }

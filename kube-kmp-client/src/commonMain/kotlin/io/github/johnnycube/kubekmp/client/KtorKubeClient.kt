@@ -38,6 +38,7 @@ import io.github.johnnycube.kubekmp.transport.RetryDecision
 import io.github.johnnycube.kubekmp.transport.SendGates
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
 import io.github.johnnycube.kubekmp.transport.TlsTrust
+import io.github.johnnycube.kubekmp.transport.WebSocketQueues
 import io.github.johnnycube.kubekmp.writes.ConnectionTrust
 import io.github.johnnycube.kubekmp.writes.KubeWriteApi
 import io.github.johnnycube.kubekmp.writes.KubeWriter
@@ -47,6 +48,7 @@ import io.github.johnnycube.kubekmp.writes.TrustKind
 import io.github.johnnycube.kubekmp.writes.WriteKind
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.engine.ClientEngineClosedException
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
@@ -86,6 +88,8 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlin.time.Duration
@@ -115,11 +119,13 @@ import kotlin.time.TimeSource
  *    is not sent again. Watches and logs are retried only when the connection broke before any answer arrived (a
  *    pooled connection the server had closed), never after their answer started.
  * 4. Redirects are refused (`TransportFailure.RedirectRefused`); an error answer becomes
- *    `KubeException.Api.fromResponse` with the code from the status line; engine failures become
- *    `KubeException.Transport` without the engine exception as cause.
+ *    `KubeException.Api.fromResponse` with the code from the status line; the engine failures kube-kmp knows become
+ *    `KubeException.Transport` without the engine exception as cause. One it does not know, a fault of the engine and
+ *    not of the network, reaches the caller as it is.
  * 5. Bodies are read with the body limit, counted after decompression, and decoded with the JSON limits.
  * 6. The `Warning` headers of every answer, of every attempt, success or error, go to the innermost `collectWarnings`
- *    in the caller's coroutine context, and an error answer's also to its `KubeException.Api.warnings`.
+ *    in the caller's coroutine context, and an error answer's also to its `KubeException.Api.warnings`. Not those of
+ *    a read through a Service proxy ([serviceProxyGet]): there the workload writes them, not the API server.
  *
  * Watches ([watch], [watchTable]) run without a request timeout. Their headers must arrive within `Timeouts.read`,
  * else the flow fails with `Timeout(READ)`. Lines are framed with the watch line limit and decoded one by one into
@@ -148,7 +154,8 @@ import kotlin.time.TimeSource
  * [close] cancels calls in flight and releases the Ktor client; the engine belongs to the pool and stays open for
  * other clusters with the same TLS settings. A call after the close fails with `KubeClientClosedException` with
  * `maybeSent` false; a call the close cut short fails with it too, `maybeSent` true once the call had handed a request
- * to the engine. A request the fence of the OkHttp engines refuses fails with `KubeFenceRefusedException`.
+ * to the engine. So does a call on an engine that was closed under the client. A request the fence of the OkHttp
+ * engines refuses fails with `KubeFenceRefusedException`.
  *
  * Nothing is logged. Install an [HttpEventListener] for a redacted request log.
  */
@@ -165,6 +172,9 @@ public class KtorKubeClient(
     private val limits = transport.limits
     private val executor = CredentialExecutor(endpoint, connection.credentials)
     private val lifecycle = SupervisorJob()
+
+    /** Completes when the client is closed. An informer that waits between two calls ends with it. */
+    internal val closing: Job get() = lifecycle
 
     /** True on the OkHttp engines of kube-kmp, which ask a write's check again where it leaves their queue. */
     private val asksWhereItLeaves = SendGates.covers(engine)
@@ -192,8 +202,15 @@ public class KtorKubeClient(
         expectSuccess = false
         followRedirects = false
         install(HttpTimeout)
-        // No maxFrameSize: the OkHttp engine throws when it is set. The exec session checks the frame limit itself.
         install(WebSockets) {
+            // The engine refuses a larger frame by its header (one byte more: the channel byte). Ktor sets this when the
+            // client takes the session; for the frames before, the engine of PlainHttpEngineFactory has the limit itself.
+            // A CIO engine built elsewhere has none until then. OkHttp's engine throws when a limit is set; there
+            // KtorFrameSocket checks the message once it has arrived.
+            if (WebSocketQueues.takesFrameLimit(engine)) {
+                // Below Int.MAX_VALUE, which is Ktor's "no limit".
+                maxFrameSize = minOf(limits.maxWebSocketFrameBytes + 1L, Int.MAX_VALUE - 1L)
+            }
             // A bounded outgoing channel: sending waits while an engine that waits for the network is behind
             // (KtorFrameSocket). The incoming channel stays unbounded; OkHttp's engine refuses any other.
             channels {
@@ -338,8 +355,13 @@ public class KtorKubeClient(
             }
         }
 
-        override suspend fun deleteCollection(target: CollectionRef, list: ListOptions, options: DeleteOptions): DeleteCollectionResult {
-            val spec = KubeRequests.deleteCollection(target, list, options)
+        override suspend fun deleteCollection(
+            target: CollectionRef,
+            list: ListOptions,
+            options: DeleteOptions,
+            everything: Boolean,
+        ): DeleteCollectionResult {
+            val spec = KubeRequests.deleteCollection(target, list, options, everything)
             return exchange(spec, write = WriteIntent.of(WriteKind.DELETE_COLLECTION, target, check)) {
                 KubeResponses.deletedCollection(it.status.value, bodyText(it), limits.json)
             }
@@ -509,7 +531,7 @@ public class KtorKubeClient(
             if (response.status.value == NOT_MODIFIED) {
                 DiscoveryFetch.NotModified
             } else {
-                val document = KubeJson.parseObject(bodyText(response), limits.json, what = "discovery").element
+                val document = KubeJson.parseObject(bodyText(response), limits.json, what = "discovery")
                 DiscoveryFetch.Fetched(document, response.headers[HttpHeaders.ETag])
             }
         }
@@ -534,6 +556,7 @@ public class KtorKubeClient(
         // told, and the failures before it are its earlier failures.
         var sent = 0
         val earlier = ArrayList<KubeException>()
+        val singleAttempt = currentCoroutineContext()[SingleAttemptKey] != null
         while (result == null) {
             progress.reset()
             try {
@@ -565,7 +588,9 @@ public class KtorKubeClient(
                     // connection the workload may have worked on it.
                     spec.serviceProxy ->
                         if (progress.neverSent) transport.retry.decide(attempt, spec.method, e, random) else RetryDecision.GiveUp
-                    !spec.streaming -> transport.retry.decide(attempt, spec.method, e, random)
+                    // The caller waits and asks again itself (the informer): only the retry below, for a connection that
+                    // the server had closed, is left to do here.
+                    !spec.streaming && !singleAttempt -> transport.retry.decide(attempt, spec.method, e, random)
                     // A stream is retried only when its connection broke before any answer, as on a pooled connection
                     // the server had closed: nothing reached the collector yet. Once the answer started, never. A watch
                     // whose headers did not arrive in time (`Timeout(READ)` from untilHeaders) is not retried either:
@@ -603,17 +628,20 @@ public class KtorKubeClient(
         check(url.startsWith(endpoint.toString() + "/")) { "A request left the endpoint" }
         val started = TimeSource.Monotonic.markNow()
         var sentHeaders: List<Pair<String, String>> = emptyList()
-        trace.handed = true
-        try {
-            val statement = http.prepareRequest {
+        val statement = buildingRequest {
+            http.prepareRequest {
                 build(spec, body, url, credentials, headers + gateHeader)
                 sentHeaders = sent(this.headers.entries())
             }
+        }
+        val handedBefore = trace.handed
+        trace.handed = true
+        try {
             untilHeaders(spec, progress) {
                 statement.execute { response ->
                     progress.headersArrived()
                     report(spec, response.status.value, null, started, sentHeaders, response)
-                    val warnings = warnings(response)
+                    val warnings = if (spec.serviceProxy) emptyList() else warnings(response)
                     val status = response.status.value
                     when {
                         status == UNAUTHORIZED -> {
@@ -641,9 +669,12 @@ public class KtorKubeClient(
         } catch (e: DownstreamFailure) {
             throw e.original
         } catch (e: CancellationException) {
-            throw e
+            throw notOurs(e)
         } catch (e: KubeException) {
             throw e
+        } catch (_: ClientEngineClosedException) {
+            trace.handed = handedBefore // Ktor looks before it hands the request on: nothing of this attempt left.
+            throw KubeClientClosedException(maybeSent = handedBefore)
         } catch (e: Throwable) {
             // Refused where it left the engine's queue: nothing was sent, and there is no failure to report.
             gate?.failure?.let { throw it }
@@ -691,9 +722,8 @@ public class KtorKubeClient(
         }
         val started = TimeSource.Monotonic.markNow()
         var sentHeaders: List<Pair<String, String>> = emptyList()
-        trace.handed = true
-        try {
-            val statement = http.prepareRequest {
+        val statement = buildingRequest {
+            http.prepareRequest {
                 build(
                     spec,
                     null,
@@ -703,6 +733,9 @@ public class KtorKubeClient(
                 )
                 sentHeaders = sent(this.headers.entries())
             }
+        }
+        trace.handed = true
+        try {
             statement.execute { response ->
                 val status = response.status.value
                 report(spec, status, null, started, sentHeaders, response)
@@ -716,8 +749,6 @@ public class KtorKubeClient(
                     )
                 val result = try {
                     session(socket)
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: KubeException) {
                     throw e
                 } catch (e: Throwable) {
@@ -728,9 +759,12 @@ public class KtorKubeClient(
         } catch (e: DownstreamFailure) {
             throw e.original
         } catch (e: CancellationException) {
-            throw e
+            throw notOurs(e)
         } catch (e: KubeException) {
             throw e
+        } catch (_: ClientEngineClosedException) {
+            trace.handed = false
+            throw KubeClientClosedException(maybeSent = false)
         } catch (e: Throwable) {
             gate?.failure?.let { throw it }
             val refusal = EngineErrors.upgradeRefusal(e)
@@ -745,6 +779,14 @@ public class KtorKubeClient(
             throw mapped
         }
     }
+
+    /**
+     * [error] when the call was cancelled, by its caller or by [close]; otherwise the engine gave the request up on its
+     * own, which Ktor reports as a cancellation as well: a lost connection. A cancellation that nobody asked for would
+     * end the caller's coroutine without a word.
+     */
+    private suspend fun notOurs(error: CancellationException): Throwable =
+        if (!currentCoroutineContext().isActive) error else KubeException.Transport(TransportFailure.ConnectionLost)
 
     /**
      * The body of a refused upgrade that the engine handed over as a response (CIO), or null: Ktor's WebSockets
@@ -849,7 +891,8 @@ public class KtorKubeClient(
      * whose peer vanished) would wait for ever, and the watch idle timer starts only with the body. The read
      * timeout, not `watchIdle`, because the server answers a watch at once, as any other request; and `READ`, not
      * `WATCH_IDLE`, because the watch never started. Other requests run as they are: the engine's socket timeout
-     * covers their headers, and a followed log keeps only the connect timeout.
+     * covers their headers, and a followed log keeps only the connect timeout: the kubelet sends the headers with the
+     * first line, which a quiet container may never write. The HTTP/2 ping of the engine finds a dead connection there.
      */
     private suspend fun <R> untilHeaders(spec: RequestSpec, progress: AttemptProgress, block: suspend () -> R): R {
         if (spec.stream != StreamKind.WATCH) return block()
@@ -903,12 +946,10 @@ public class KtorKubeClient(
         channel.closedCause?.let { throw it }
     }
 
-    /** Emits to the collector; its exceptions pass through the engine error mapping untouched. */
+    /** Emits to the collector; its exceptions, cancellations included, pass through the engine error mapping untouched. */
     private suspend fun <T> FlowCollector<T>.emitDownstream(value: T) {
         try {
             emit(value)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Throwable) {
             throw DownstreamFailure(e)
         }
@@ -922,9 +963,15 @@ public class KtorKubeClient(
 
     private suspend fun bodyText(response: HttpResponse, spec: RequestSpec? = null): String = bodyBytes(response, spec).decodeToString()
 
-    /** The error body for the `Status` it may hold; dropped, never fatal, when it is larger than the body limit. */
+    /**
+     * The error body for the `Status` it may hold; dropped, never fatal, when it is larger than the body limit or does not
+     * arrive within the read timeout. A stream has no timeout of its own: its error would wait for ever on a server that
+     * sends the headers and stalls.
+     */
     private suspend fun errorBody(response: HttpResponse, spec: RequestSpec? = null): String? =
-        BoundedBody.readOrNull(response.bodyAsChannel(), bodyLimit(spec), response.contentLength())?.decodeToString()
+        withTimeoutOrNull(spec?.timeout ?: transport.timeouts.read) {
+            BoundedBody.readOrNull(response.bodyAsChannel(), bodyLimit(spec), response.contentLength())
+        }?.decodeToString()
 
     /**
      * For a write or an upgrade, whose caller reads `Unreachable` and a `Timeout` of the connect as "nothing was sent":
@@ -969,7 +1016,7 @@ public class KtorKubeClient(
                 failure = failure?.toString(),
                 elapsed = started.elapsedNow(),
                 requestHeaders = HttpEvent.redacted(sent),
-                responseHeaders = HttpEvent.redacted(received),
+                responseHeaders = if (spec.serviceProxy) HttpEvent.redactedOfWorkload(received) else HttpEvent.redacted(received),
             ),
         )
     }
@@ -993,6 +1040,10 @@ public class KtorKubeClient(
             }
         } catch (e: CancellationException) {
             if (closed && currentCoroutineContext().isActive) throw KubeClientClosedException(maybeSent = trace.handed)
+            throw e
+        } catch (e: KubeException.Transport) {
+            // The close may break the connection before its cancellation gets here.
+            if (closed && e.failure == TransportFailure.ConnectionLost) throw KubeClientClosedException(maybeSent = trace.handed)
             throw e
         }
     }
@@ -1035,7 +1086,7 @@ public class KtorKubeClient(
         }
     }
 
-    /** Wraps an exception of the flow collector so it is not mistaken for an engine failure. */
+    /** Wraps an exception of the flow collector or a session's block so it is not mistaken for an engine failure. */
     private class DownstreamFailure(val original: Throwable) : RuntimeException()
 
     private companion object {
@@ -1055,6 +1106,30 @@ public class KtorKubeClient(
         val SUCCESS = 200..299
     }
 }
+
+/**
+ * Runs [block], which builds a request and sends nothing. What the HTTP library throws for a header it does not take can
+ * name the header's value, and one of them is the token: a failure here is a [KubeException] with a fixed message and
+ * nothing of the original, no cause and no suppressed exception.
+ */
+internal suspend fun <T> buildingRequest(block: suspend () -> T): T = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: KubeException) {
+    throw e
+} catch (_: Exception) {
+    val failure = TransportFailure.Protocol("The request could not be built")
+    throw KubeException.Transport(failure, "The request could not be built; nothing was sent")
+}
+
+/**
+ * In the context of a call that its caller repeats itself, after a wait of its own: `RetryPolicy` stays out of it, so that
+ * two backoffs do not multiply. A connection the server had closed is still tried again.
+ */
+internal object SingleAttempt : AbstractCoroutineContextElement(SingleAttemptKey)
+
+internal object SingleAttemptKey : CoroutineContext.Key<SingleAttempt>
 
 /**
  * The trust of a client's writes to [endpoint] through an engine with [engine] as `OutgoingWrite.trust` describes it:

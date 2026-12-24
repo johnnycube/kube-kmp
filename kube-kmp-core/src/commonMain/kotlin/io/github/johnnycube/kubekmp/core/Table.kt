@@ -41,7 +41,10 @@ public class TableColumn(
  * `includeObject=Metadata`, the full object with `includeObject=Object`, nothing with `None`.
  */
 public class TableRow(
-    /** One cell per column. */
+    /**
+     * The cells, in the order of the columns. One per column from a server that keeps to the API, but the server decides how
+     * many it sends and the client does not correct it: read a cell with `getOrNull`.
+     */
     public val cells: List<JsonElement>,
     /** The object of the row, if requested. */
     public val obj: KubeObject?,
@@ -105,17 +108,26 @@ public class KubeTable(
         "continueToken=$continueToken, remainingItemCount=$remainingItemCount, serverRendered=$serverRendered)"
 
     public companion object {
-        /** Columns of a synthesized table: what kubectl prints for kinds without printer columns. */
-        public val SYNTHESIZED_COLUMNS: List<TableColumn> = listOf(
-            TableColumn(name = "Name", type = "string", format = "name", description = "Name of the object"),
-            TableColumn(name = "Age", type = "date", description = "creationTimestamp of the object"),
-        )
+        /**
+         * Columns of a synthesized table: what kubectl prints for kinds without printer columns. One list for the whole
+         * process, so it is read-only, also through a cast.
+         */
+        public val SYNTHESIZED_COLUMNS: List<TableColumn> = object : AbstractList<TableColumn>() {
+            private val columns = listOf(
+                TableColumn(name = "Name", type = "string", format = "name", description = "Name of the object"),
+                TableColumn(name = "Age", type = "date", description = "creationTimestamp of the object"),
+            )
+
+            override val size: Int get() = columns.size
+
+            override fun get(index: Int): TableColumn = columns[index]
+        }
 
         /** True when [json] is a Table. */
         public fun isTable(json: JsonObject): Boolean = json.string("kind") == "Table"
 
         /** Reads a Table. Throws [KubeException.Decode] when [json] is not one. Never throws on missing fields. */
-        public fun fromJson(json: JsonObject, truncated: Boolean = false): KubeTable {
+        public fun fromJson(json: JsonObject): KubeTable {
             if (!isTable(json)) throw KubeException.Decode("Expected a Table")
             val metadata = json.obj("metadata")
             return KubeTable(
@@ -124,7 +136,7 @@ public class KubeTable(
                     val row = element.asObjectOrNull() ?: return@mapNotNull null
                     TableRow(
                         cells = row.array("cells")?.toList() ?: emptyList(),
-                        obj = row.obj("object")?.let { KubeObject(it, truncated) },
+                        obj = row.obj("object")?.let { KubeObject(it) },
                     )
                 } ?: emptyList(),
                 resourceVersion = metadata?.string("resourceVersion")?.takeIf { it.isNotEmpty() },
@@ -137,13 +149,13 @@ public class KubeTable(
          * Reads the answer to a Table request: a Table, or a plain list (`items`) from a server that does not
          * render Tables, which becomes a synthesized table. Throws [KubeException.Decode] for anything else.
          */
-        public fun fromTableOrList(json: JsonObject, truncated: Boolean = false): KubeTable {
-            if (isTable(json)) return fromJson(json, truncated)
+        public fun fromTableOrList(json: JsonObject): KubeTable {
+            if (isTable(json)) return fromJson(json)
             val items = json.array("items") ?: throw KubeException.Decode("Expected a Table or a list")
             val metadata = json.obj("metadata")
             return KubeTable(
                 columns = SYNTHESIZED_COLUMNS,
-                rows = items.mapNotNull { it.asObjectOrNull()?.let { item -> synthesizeRow(KubeObject(item, truncated)) } },
+                rows = items.mapNotNull { it.asObjectOrNull()?.let { item -> synthesizeRow(KubeObject(item)) } },
                 resourceVersion = metadata?.string("resourceVersion")?.takeIf { it.isNotEmpty() },
                 continueToken = metadata?.string("continue")?.takeIf { it.isNotEmpty() },
                 remainingItemCount = metadata?.long("remainingItemCount"),
@@ -173,8 +185,8 @@ public class KubeTable(
 /**
  * One row event of a Table watch, with the columns in force when it arrived.
  *
- * The server sends column definitions only with the first event of a watch; [TableWatchDecoder] carries
- * them forward, so every event has them.
+ * The server sends column definitions only with the first event of a watch; the client carries them
+ * forward, so every event has them.
  */
 public class TableWatchEvent(
     /** Columns that apply to [event]. Empty only if the server never sent any. */
@@ -206,6 +218,7 @@ public class TableWatchEvent(
  * With [slim] true (the default, used for live lists with `includeObject=Object`), row objects lose
  * `managedFields` and the last-applied annotation on receipt; see [KubeObject.slimmed].
  */
+@InternalKubeKmpApi
 public class TableWatchDecoder(
     private val slim: Boolean = true,
     private val limits: JsonLimits = JsonLimits(),
@@ -217,24 +230,23 @@ public class TableWatchDecoder(
 
     /**
      * Decodes one line into zero or more events. `ERROR` throws [KubeException.Api]; unknown types yield
-     * nothing; a line that is not JSON throws [KubeException.Decode].
+     * nothing; a line that is not JSON, or exceeds the limits, throws [KubeException.Decode].
      */
     public fun decode(line: String): List<TableWatchEvent> {
-        val parsed = KubeJson.parse(line, limits, what = "watch frame")
-        val frame = parsed.element as? JsonObject ?: return emptyList()
+        val frame = KubeJson.parse(line, limits, what = "watch frame") as? JsonObject ?: return emptyList()
         val type = frame.string("type")
         val payload = frame.obj("object") ?: return emptyList()
         return when (type) {
-            "ADDED", "MODIFIED", "DELETED" -> rowEvents(type, payload, parsed.truncated)
+            "ADDED", "MODIFIED", "DELETED" -> rowEvents(type, payload)
             "BOOKMARK" -> bookmark(payload)
             "ERROR" -> throw KubeException.Api.fromWatchError(KubeStatus.fromJson(payload))
             else -> emptyList()
         }
     }
 
-    private fun rowEvents(type: String, payload: JsonObject, truncated: Boolean): List<TableWatchEvent> {
+    private fun rowEvents(type: String, payload: JsonObject): List<TableWatchEvent> {
         if (!KubeTable.isTable(payload)) {
-            val row = KubeTable.synthesizeRow(objectOf(payload, truncated))
+            val row = KubeTable.synthesizeRow(objectOf(payload))
             return listOf(TableWatchEvent(KubeTable.SYNTHESIZED_COLUMNS, wrap(type, row), serverRendered = false))
         }
         val newColumns = KubeTable.columnsOf(payload)
@@ -244,7 +256,7 @@ public class TableWatchDecoder(
             val row = element.asObjectOrNull() ?: return@mapNotNull null
             val tableRow = TableRow(
                 cells = row.array("cells")?.toList() ?: emptyList(),
-                obj = row.obj("object")?.let { objectOf(it, truncated) },
+                obj = row.obj("object")?.let { objectOf(it) },
             )
             TableWatchEvent(columns, wrap(type, tableRow))
         }
@@ -268,8 +280,8 @@ public class TableWatchDecoder(
         return listOf(TableWatchEvent(columns, WatchEvent.Bookmark(event.resourceVersion, initialEventsEnd = end)))
     }
 
-    private fun objectOf(json: JsonObject, truncated: Boolean): KubeObject {
-        val obj = KubeObject(json, truncated)
+    private fun objectOf(json: JsonObject): KubeObject {
+        val obj = KubeObject(json)
         return if (slim) obj.slimmed() else obj
     }
 

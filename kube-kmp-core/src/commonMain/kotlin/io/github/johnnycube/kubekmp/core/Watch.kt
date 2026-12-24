@@ -5,8 +5,8 @@ import kotlinx.serialization.json.JsonObject
 /**
  * One event of a watch. [T] is [KubeObject] for object watches and [TableRow] for Table watches.
  *
- * There is no error case: an `ERROR` frame ends the watch flow with [KubeException.Api] (see
- * [WatchEvents.parseLine]). Unknown event types are skipped.
+ * There is no error case: an `ERROR` event of the server ends the watch flow with [KubeException.Api]. Event types
+ * the client does not know are skipped. New kinds may be added; keep an `else` branch.
  */
 public sealed interface WatchEvent<out T> {
     /** An object was created, or is part of the initial state of a watch. */
@@ -58,9 +58,11 @@ public sealed interface WatchEvent<out T> {
     }
 }
 
-/** What one line of a watch stream decodes to. */
+/** What one line of a watch stream decodes to. Shared plumbing: a client shows [WatchEvent] only. */
+@InternalKubeKmpApi
 public sealed interface WatchFrame<out T> {
     /** A usable event. */
+    @InternalKubeKmpApi
     public class Event<out T>(public val event: WatchEvent<T>) : WatchFrame<T> {
         override fun equals(other: Any?): Boolean = other is Event<*> && other.event == event
 
@@ -70,6 +72,7 @@ public sealed interface WatchFrame<out T> {
     }
 
     /** The server ended the watch with an error, for example `410 Gone`. The watch flow fails with [KubeException.Api]. */
+    @InternalKubeKmpApi
     public class Error(public val status: KubeStatus) : WatchFrame<Nothing> {
         override fun equals(other: Any?): Boolean = other is Error && other.status == status
 
@@ -79,6 +82,7 @@ public sealed interface WatchFrame<out T> {
     }
 
     /** A frame of unknown type or without an object. Ignored, never fatal. [type] is the raw type, if any. */
+    @InternalKubeKmpApi
     public class Skipped(public val type: String?) : WatchFrame<Nothing> {
         override fun equals(other: Any?): Boolean = other is Skipped && other.type == type
 
@@ -88,21 +92,21 @@ public sealed interface WatchFrame<out T> {
     }
 }
 
-/** Parses the newline-delimited JSON frames of an object watch. */
+/** Parses the newline-delimited JSON frames of an object watch. Shared plumbing for the engines. */
+@InternalKubeKmpApi
 public object WatchEvents {
     /** Annotation on the bookmark that ends the initial events of a `sendInitialEvents` watch. */
     public const val INITIAL_EVENTS_END_ANNOTATION: String = "k8s.io/initial-events-end"
 
     /**
      * Parses one frame. Unknown types and frames without an object become [WatchFrame.Skipped]. A line that is
-     * not JSON at all means the stream is broken and throws [KubeException.Decode].
+     * not JSON, or exceeds [limits], means the stream is broken and throws [KubeException.Decode].
      */
     public fun parseLine(line: String, limits: JsonLimits = JsonLimits()): WatchFrame<KubeObject> {
-        val parsed = KubeJson.parse(line, limits, what = "watch frame")
-        val frame = parsed.element as? JsonObject ?: return WatchFrame.Skipped(null)
+        val frame = KubeJson.parse(line, limits, what = "watch frame") as? JsonObject ?: return WatchFrame.Skipped(null)
         val type = frame.string("type")
         val payload = frame.obj("object") ?: return WatchFrame.Skipped(type)
-        return decode(type, payload) { KubeObject(it, parsed.truncated) }
+        return decode(type, payload) { KubeObject(it) }
     }
 
     /**

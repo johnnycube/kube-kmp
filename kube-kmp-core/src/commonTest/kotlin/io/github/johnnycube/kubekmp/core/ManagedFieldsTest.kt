@@ -236,37 +236,17 @@ class ManagedFieldsTest {
     }
 
     @Test
-    fun aCutObjectNeverReadsAsNobodyOwnsThis() {
-        // Small element limits cut the entries themselves, or the array, or the metadata: all of it says unreadable.
-        for (max in listOf(3, 6, 12, 20, 40, 80, 120, 200)) {
-            val cut = KubeObject.parse(CONFIG_MAP, JsonLimits(maxElements = max))
-            if (!cut.truncated) continue
-            val entries = ManagedFields.of(cut)
-            assertTrue(entries.isNotEmpty(), "maxElements=$max")
-            assertTrue(entries.all { it.fieldsUnreadable && it.fields == null }, "maxElements=$max")
-            assertEquals(emptyList<Owner>(), ManagedFields.owners(cut, path("data", "a")), "maxElements=$max")
+    fun whatIsNotReadableNeverReadsAsNobodyOwnsThis() {
+        // A managedFields that is no array, an entry or metadata that is no object, a type that is no text.
+        for (text in listOf(
+            """{"metadata":{"managedFields":{"a":"b"}}}""",
+            """{"metadata":{"managedFields":["a"]}}""",
+            """{"metadata":{"managedFields":[{"manager":"m","fieldsType":{"a":"b"}}]}}""",
+            """{"metadata":"none"}""",
+        )) {
+            assertEquals(listOf(true), ManagedFields.of(KubeObject.parse(text)).map { it.fieldsUnreadable }, text)
         }
-        // Depth cuts too: the sets are deeper than 4 levels.
-        val shallow = KubeObject.parse(CONFIG_MAP, JsonLimits(maxDepth = 4))
-        assertTrue(shallow.truncated)
-        assertTrue(ManagedFields.of(shallow).all { it.fieldsUnreadable })
-        // A cut after the entries (in `data`) keeps the managers to name, and still reads no set: the cut may have
-        // taken the items a key names.
-        val late = (1..400).map { KubeObject.parse(CONFIG_MAP, JsonLimits(maxElements = it)) }.last { it.truncated }
-        assertEquals(listOf("alice", "pock8s", "bob", "kubectl-client-side-apply"), ManagedFields.of(late).map { it.manager })
-        assertTrue(ManagedFields.of(late).all { it.fieldsUnreadable })
-        // A managedFields that is no array, or a placeholder in place of an entry, of the metadata or of a value.
-        val notArray = KubeObject.parse("""{"metadata":{"managedFields":{"kubekmp.io/truncated":"elements"}}}""")
-        assertEquals(listOf(true), ManagedFields.of(notArray).map { it.fieldsUnreadable })
-        val placeholderEntry = KubeObject.parse("""{"metadata":{"managedFields":[{"kubekmp.io/truncated":"elements"}]}}""")
-        assertEquals(listOf(true), ManagedFields.of(placeholderEntry).map { it.fieldsUnreadable })
-        val placeholderType = KubeObject.parse(
-            """{"metadata":{"managedFields":[{"manager":"m","fieldsType":{"kubekmp.io/truncated":"elements"}}]}}""",
-        )
-        assertEquals(listOf(true), ManagedFields.of(placeholderType).map { it.fieldsUnreadable })
-        val placeholderMetadata = KubeObject.parse("""{"metadata":{"kubekmp.io/truncated":"depth"}}""")
-        assertEquals(listOf(true), ManagedFields.of(placeholderMetadata).map { it.fieldsUnreadable })
-        // An object that was not cut and has no managedFields has no entries.
+        // An object that has no managedFields has no entries.
         assertEquals(emptyList<ManagedFieldsEntry>(), ManagedFields.of(KubeObject.parse("""{"metadata":{"name":"x"}}""")))
     }
 
@@ -344,7 +324,7 @@ class ManagedFieldsTest {
             """{"k:{\"a\":1,\"b\":2}":{},"k:{\"b\":2,\"a\":1}":{}}""",
             """[]""",
             """"text"""",
-            """{"f:a":{"kubekmp.io/truncated":"depth"}}""",
+            """{"f:a":{"unknown":"depth"}}""",
         )
         for (fields in malformed) {
             val entry = entryOf(fields)

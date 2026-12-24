@@ -2,12 +2,15 @@ package io.github.johnnycube.kubekmp.client.informer
 
 import io.github.johnnycube.kubekmp.client.ListOptions
 import io.github.johnnycube.kubekmp.client.WatchOptions
+import io.github.johnnycube.kubekmp.core.CredentialProblem
+import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeLimits
 import io.github.johnnycube.kubekmp.core.ObjectKey
 import io.github.johnnycube.kubekmp.core.TableColumn
 import io.github.johnnycube.kubekmp.core.TimeoutPhase
 import io.github.johnnycube.kubekmp.core.TransportFailure
+import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.transport.Backoff
 import kotlinx.coroutines.flow.Flow
@@ -16,7 +19,10 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-/** Where an informer stands. Shown to the user as a banner or badge. */
+/**
+ * Where an informer stands. Shown to the user as a banner or badge. New states may be added; keep an `else` branch that
+ * treats the data as not current.
+ */
 public sealed interface InformerState {
     /** The first list is running; there is no data yet. */
     public data object Loading : InformerState
@@ -25,8 +31,11 @@ public sealed interface InformerState {
     public data object Synced : InformerState
 
     /**
-     * The connection failed; the informer retries with backoff. Data from the last sync is kept but stale
-     * (see [InformerSnapshot.isStale]). [attempt] counts failures since the last success.
+     * A call failed in a way that may pass: the connection broke, the server answered with an error such as a 500 or a
+     * 429, an answer could not be read, or there are no credentials at the moment
+     * ([UnauthenticatedReason.CREDENTIALS_UNAVAILABLE], for example while the identity provider cannot be reached or the
+     * store is locked; `KubeException.Unauthenticated.problem` of [cause] says which, if the source knows). The informer retries with backoff. Data from the last sync is kept but stale (see [InformerSnapshot.isStale]).
+     * [attempt] counts failures since a watch last worked.
      */
     public class Reconnecting(public val attempt: Int, public val cause: KubeException) : InformerState {
         override fun equals(other: Any?): Boolean = other is Reconnecting && other.attempt == attempt && other.cause == cause
@@ -58,7 +67,41 @@ public sealed interface InformerState {
         override fun toString(): String = "NotFound(error=$error)"
     }
 
-    /** No usable credentials. Terminal: the snapshot flow completes after this state. */
+    /**
+     * The server's answer is past a limit of this client: [error] is a [KubeException.Decode] with `overLimit`, or a
+     * [KubeException.Transport] with [TransportFailure.ResponseTooLarge]. One object that nests too deep is enough, and it
+     * blocks its whole collection, for each view that contains it. Data from the last sync is kept but stale. The informer
+     * retries rarely, because the same answer would come again: until the object is changed or deleted, or until a client
+     * with other limits (`TransportLimits`) or, for a page that is too large, a smaller [InformerOptions.pageLimit] is used.
+     */
+    public class OverLimit(public val error: KubeException) : InformerState {
+        override fun equals(other: Any?): Boolean = other is OverLimit && other.error == error
+
+        override fun hashCode(): Int = error.hashCode()
+
+        override fun toString(): String = "OverLimit(error=$error)"
+    }
+
+    /**
+     * The resource can be listed but not watched: the server answered the watch with 405 ([error]). The informer lists
+     * the collection again every [InformerOptions.parkedRetry] instead, so the data is up to that much behind, and
+     * [InformerSnapshot.isStale] is true. Lower [InformerOptions.parkedRetry] to poll more often.
+     */
+    public class Polling(public val error: KubeException.Api) : InformerState {
+        override fun equals(other: Any?): Boolean = other is Polling && other.error == error
+
+        override fun hashCode(): Int = error.hashCode()
+
+        override fun toString(): String = "Polling(error=$error)"
+    }
+
+    /**
+     * The credentials do not work and will not by waiting: someone has to log in ([UnauthenticatedReason.LOGIN_REQUIRED]),
+     * the server refused them ([UnauthenticatedReason.REJECTED]), or there is a [CredentialProblem] that a person has to
+     * solve, also with [UnauthenticatedReason.CREDENTIALS_UNAVAILABLE]: a malformed token, a server that is not confirmed, a CA
+     * that changed or is not verified, an address without https. Terminal: the snapshot flow completes after this state.
+     * Collect it again after the login or the correction.
+     */
     public class Unauthenticated(public val error: KubeException.Unauthenticated) : InformerState {
         override fun equals(other: Any?): Boolean = other is Unauthenticated && other.error == error
 
@@ -81,7 +124,7 @@ public class InformerSnapshot<out T>(
     /** True once the first sync completed. */
     public val hasSynced: Boolean = false,
 ) {
-    /** True when data from an earlier sync is shown while the informer is not synced. */
+    /** True when data from an earlier sync is shown while the informer is not synced; always while it polls. */
     public val isStale: Boolean get() = hasSynced && state != InformerState.Synced
 
     override fun equals(other: Any?): Boolean = other is InformerSnapshot<*> &&
@@ -153,7 +196,11 @@ public class InformerEvent<out T>(
 
 /** What an informer lists and watches. Adapters exist for objects and for Tables on top of `KubeClient`. */
 public interface InformerSource<T> {
-    /** One page. Throws [KubeException]. */
+    /**
+     * One page. Throws [KubeException]. The informer repeats a failed list itself, after its own backoff and from the first
+     * page; the adapters over `KtorKubeClient` therefore try the first page once per call. A later page they try as often as
+     * the client's `RetryPolicy` says, so that one failure does not cost the pages before it.
+     */
     public suspend fun list(options: ListOptions): InformerPage<T>
 
     /**
@@ -167,7 +214,12 @@ public interface InformerSource<T> {
     public fun watch(options: WatchOptions): Flow<InformerEvent<T>>
 }
 
-/** Settings of an informer. */
+/**
+ * Settings of an informer.
+ *
+ * An informer holds its whole collection in memory, and there is no limit on the number of items or pages: only each
+ * page and each watch line is bounded, by the client's limits. Narrow a large collection with a namespace or a selector.
+ */
 public class InformerOptions(
     /** Label selector of list and watch. */
     public val labelSelector: String? = null,
@@ -177,12 +229,15 @@ public class InformerOptions(
     public val pageLimit: Int = KubeLimits.DEFAULT_PAGE_LIMIT,
     /**
      * Start with a WatchList (`sendInitialEvents=true`) instead of list then watch. Falls back to list then
-     * watch for the informer's lifetime when the server rejects it with 400 or 422.
+     * watch for the informer's lifetime when the server rejects it with 400, 405 or 422.
      */
     public val useWatchList: Boolean = false,
     /** Backoff after failures. */
     public val backoff: Backoff = Backoff(initial = 1.seconds, max = 30.seconds),
-    /** Delay before retrying after 403 or 404, varied by the jitter of [backoff]. */
+    /**
+     * Delay before retrying after 403, 404 or an answer past a limit, and between two lists of a resource that cannot be
+     * watched ([InformerState.Polling]); varied by the jitter of [backoff].
+     */
     public val parkedRetry: Duration = 1.minutes,
     /** Server-side watch timeout, chosen at random from this range per watch so clients do not reconnect in step. */
     public val watchTimeoutSeconds: IntRange = 300..600,
@@ -215,12 +270,21 @@ public class InformerOptions(
 
     override fun toString(): String = "InformerOptions(labelSelector=$labelSelector, fieldSelector=$fieldSelector, pageLimit=$pageLimit, " +
         "useWatchList=$useWatchList, backoff=$backoff, parkedRetry=$parkedRetry, watchTimeoutSeconds=$watchTimeoutSeconds)"
+
+    /** Fixed timing of every informer. */
+    public companion object {
+        /**
+         * How long a resumed watch must stay open before the informer shows the data as synced, unless an event arrives
+         * first. For tests: advance the virtual time by it.
+         */
+        public val WATCH_SETTLE: Duration = 1.seconds
+    }
 }
 
 /**
- * The informer as a pure state machine: inputs are the results of list and watch calls, outputs are the next
- * [Command] and a new [version] whenever the visible snapshot changed. It performs no I/O and has no clock;
- * randomness for jitter is injected. [Informer] runs it against an [InformerSource].
+ * The informer as a pure state machine, plumbing of [Informer]: inputs are the results of list and watch calls, outputs
+ * are the next [Command] and a new [version] whenever the visible snapshot changed. It performs no I/O and has no
+ * clock; randomness for jitter is injected. [Informer] runs it against an [InformerSource].
  *
  * Rules:
  * - List pages are collected and applied in one [KeyedStore.replace] when the last page arrives.
@@ -234,7 +298,12 @@ public class InformerOptions(
  * - Transport failures during a watch: re-watch from the resume version after backoff, keeping the data.
  * - 429 on a watch: re-watch from the resume version after backoff, or after `Retry-After` when that is longer (at
  *   most the backoff's maximum). A throttled server gets no relist. Other API errors of a watch relist after backoff.
- * - A watch that ends normally re-watches at once; one that ends without any event backs off first.
+ * - A watch that ends normally re-watches at once; one that ends without any event, or before it was open for
+ *   [InformerOptions.WATCH_SETTLE], backs off first. Neither is a failure: the state stays as it is.
+ * - A list page that is empty but names a next page backs off before the next one. A page that names the continue token
+ *   it was asked with is a failure of the list.
+ * - 405 on a watch: list again every [InformerOptions.parkedRetry] instead ([InformerState.Polling]), for the informer's
+ *   lifetime or until the resource was gone (404). A WatchList refused with 405 falls back to list then watch first.
  * - A watch that resumes after a failure counts as synced once the server kept it open for a moment
  *   ([onWatchOpened]); a 2xx alone is not enough, because the server may still send an `ERROR` event at once.
  * - A watch that stays open for a minute ([onWatchLasted]) resets the backoff, even without events. When such a
@@ -244,10 +313,16 @@ public class InformerOptions(
  *   bookmark arrived, the server sends one about once a minute, so a silent watch is a dead connection and its
  *   idle end a failure like any other.
  * - 403 and 404 park the informer and retry after [InformerOptions.parkedRetry], with the backoff's jitter.
- *   Unauthenticated stops it.
+ * - Unauthenticated stops it when a person has to log in, the server refused the credentials, or the [CredentialProblem] is
+ *   one that waiting does not solve (a malformed token, a server or CA that is not confirmed). Without credentials for
+ *   the moment ([UnauthenticatedReason.CREDENTIALS_UNAVAILABLE]) it reconnects as after a transport failure: the
+ *   identity provider is often out of reach together with the cluster.
+ * - An answer past a limit of the client, of a list or a watch, parks it too ([InformerState.OverLimit]), and the retry is a
+ *   relist: a watch from the same version would stop at the same event for ever.
  * - Backoff grows with consecutive failures and resets only when a watch delivers an event or bookmark, or
  *   lasts: a list that works while every watch fails does not reset it.
  */
+@InternalKubeKmpApi
 public class InformerMachine<T>(
     private val identity: ItemIdentity<T>,
     private val options: InformerOptions = InformerOptions(),
@@ -309,6 +384,9 @@ public class InformerMachine<T>(
     private var gones = 0
     private var watchLasted = false
     private var bookmarksSeen = false
+    private var watchSettled = false
+    private var askedToken: String? = null
+    private var unwatchable: KubeException.Api? = null
 
     /** Current state. */
     public var state: InformerState = InformerState.Loading
@@ -348,10 +426,19 @@ public class InformerMachine<T>(
         }
         pages += page.items
         if (page.columns.isNotEmpty()) setColumns(page.columns)
-        page.continueToken?.let { return Command.List(listOptions().nextPage(it)) }
+        page.continueToken?.let { token ->
+            if (token == askedToken) {
+                return onFailure(KubeException.Decode("The server sent the same continue token again"), Phase.LIST)
+            }
+            askedToken = token
+            val next = Command.List(listOptions().nextPage(token))
+            return if (page.items.isEmpty()) backoffThen(next) else next
+        }
+        askedToken = null
         pendingPages = null
         lastRemovedKeys = store.replace(pages)
         resourceVersion = pendingVersion
+        unwatchable?.let { return poll(it) }
         markSynced()
         return watchFrom(resourceVersion)
     }
@@ -392,13 +479,14 @@ public class InformerMachine<T>(
 
     /**
      * The server accepted the watch (see [io.github.johnnycube.kubekmp.client.WatchOpenListener]) and kept it open
-     * for [WATCH_SETTLE] without an error. Returns true when the visible snapshot changed: a watch that resumes
-     * from the resume version after a failure makes the data current again, so the state is
+     * for [InformerOptions.WATCH_SETTLE] without an error. Returns true when the visible snapshot changed: a watch that
+     * resumes from the resume version after a failure makes the data current again, so the state is
      * [InformerState.Synced] before the first event, which on a quiet collection may take minutes. Changes nothing
-     * during the initial events of a WatchList, and leaves the backoff as it is: only an event or
-     * [onWatchLasted] shows that the watch also lasts.
+     * during the initial events of a WatchList, and leaves the backoff as it is: only an event or [onWatchLasted] shows
+     * that the watch also lasts.
      */
     public fun onWatchOpened(): Boolean {
+        watchSettled = true
         if (initialEvents != null || !hasSynced || resourceVersion == null || state !is InformerState.Reconnecting) return false
         markSynced()
         return true
@@ -418,15 +506,17 @@ public class InformerMachine<T>(
 
     /** The watch ended without error (server timeout). */
     public fun onWatchClosed(): Command {
-        val hadEvents = eventsInWatch > 0
+        // A server that ends every watch at once after an event must not be asked again without a pause.
+        val worked = eventsInWatch > 0 && watchSettled
         eventsInWatch = 0
         watchLasted = false
+        watchSettled = false
         if (initialEvents != null) {
             initialEvents = null
             return backoffThen(restart())
         }
         val next = watchFrom(resourceVersion)
-        return if (hadEvents) next else backoffThen(next)
+        return if (worked) next else backoffThen(next)
     }
 
     /** A call failed with [error] in [phase]. */
@@ -437,20 +527,32 @@ public class InformerMachine<T>(
         val quietEnd = watchLasted && !bookmarksSeen && phase == Phase.WATCH && error is KubeException.Transport &&
             error.failure == TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE)
         watchLasted = false
+        watchSettled = false
+        askedToken = null
         val wasInitialEvents = initialEvents != null
         initialEvents = null
         pendingPages = null
-        if (error is KubeException.Unauthenticated) {
+        if (error is KubeException.Unauthenticated && needsAPerson(error)) {
             setState(InformerState.Unauthenticated(error))
             return Command.Stop
         }
+        if (isOverLimit(error)) return park(InformerState.OverLimit(error))
         if (error is KubeException.Api) {
             when {
                 error.isForbidden -> return park(InformerState.Forbidden(error))
-                error.isNotFound -> return park(InformerState.NotFound(error))
-                wasInitialEvents && (error.isBadRequest || error.isInvalid) -> {
+                error.isNotFound -> {
+                    // What comes back under this name may be another resource, one that can be watched.
+                    unwatchable = null
+                    return park(InformerState.NotFound(error))
+                }
+                wasInitialEvents && (error.isBadRequest || error.isInvalid || error.isMethodNotAllowed) -> {
                     watchListSupported = false
                     return restart()
+                }
+                error.isMethodNotAllowed && phase == Phase.WATCH -> {
+                    unwatchable = error
+                    setState(InformerState.Polling(error))
+                    return parkedThen(restart())
                 }
             }
         }
@@ -472,6 +574,12 @@ public class InformerMachine<T>(
             else -> backoffThen(watchFrom(resourceVersion))
         }
     }
+
+    private fun needsAPerson(error: KubeException.Unauthenticated): Boolean =
+        error.reason != UnauthenticatedReason.CREDENTIALS_UNAVAILABLE || error.problem in SOLVED_BY_A_PERSON
+
+    private fun isOverLimit(error: KubeException): Boolean = (error is KubeException.Decode && error.overLimit) ||
+        (error is KubeException.Transport && error.failure is TransportFailure.ResponseTooLarge)
 
     private fun restart(): Command {
         pendingPages = null
@@ -503,9 +611,26 @@ public class InformerMachine<T>(
     private fun park(newState: InformerState): Command {
         failures = 0
         setState(newState)
+        return parkedThen(restart())
+    }
+
+    /**
+     * The list of a resource that cannot be watched arrived: publish it, and list again after
+     * [InformerOptions.parkedRetry].
+     */
+    private fun poll(refused: KubeException.Api): Command {
+        failures = 0
+        gones = 0
+        hasSynced = true
+        state = InformerState.Polling(refused)
+        version++
+        return parkedThen(restart())
+    }
+
+    private fun parkedThen(next: Command): Command {
         // Informers refused together (one RBAC change, one deleted CRD) must not retry together for ever.
         val jitter = options.backoff.jitter
-        return Command.Wait(options.parkedRetry * (1.0 - jitter + 2.0 * jitter * random.nextDouble()), restart())
+        return Command.Wait(options.parkedRetry * (1.0 - jitter + 2.0 * jitter * random.nextDouble()), next)
     }
 
     /** Waits the backoff, or the error's `Retry-After` when that is longer, at most the backoff's maximum. */
@@ -539,12 +664,18 @@ public class InformerMachine<T>(
 
     private fun versionOf(item: T): String? = identity.resourceVersion(item)
 
-    /** Timing the runner applies around [onWatchOpened] and [onWatchLasted]. */
+    /** Timing the runner applies before [onWatchLasted]; [InformerOptions.WATCH_SETTLE] comes before [onWatchOpened]. */
     public companion object {
-        /** How long a watch must stay open before the informer shows a resumed watch as synced. */
-        public val WATCH_SETTLE: Duration = 1.seconds
-
         /** How long a watch must stay open to reset the backoff. */
         public val LASTING_WATCH: Duration = 1.minutes
+
+        /** Without credentials for one of these, asking again brings the same answer until a person did something. */
+        private val SOLVED_BY_A_PERSON = setOf(
+            CredentialProblem.MALFORMED_TOKEN,
+            CredentialProblem.SERVER_NOT_CONFIRMED,
+            CredentialProblem.CA_CHANGED,
+            CredentialProblem.CA_NOT_VERIFIED,
+            CredentialProblem.NOT_HTTPS,
+        )
     }
 }

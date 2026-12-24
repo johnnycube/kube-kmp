@@ -152,11 +152,13 @@ class FakeExecTest {
         val cat = ExecOptions(listOf("cat"), stdin = true)
         val v4 = assertFailsWith<KubeException.Transport> { client.writer().execAndCollect(web, cat, input = "x".encodeToByteArray()) }
         assertEquals(ExecFailureReason.PROTOCOL_NOT_SUPPORTED, v4.execFailureReason)
-        assertFalse(client.openedExecs.single().isOpen, "the session is closed at once")
+        assertEquals(emptyList(), client.openedExecs, "the command never starts")
+        val v4Only = ExecOptions(listOf("cat"), stdin = true, protocols = listOf(ChannelProtocol.V4))
+        assertFailsWith<IllegalArgumentException> { client.writer().execAndCollect(web, v4Only, input = "x".encodeToByteArray()) }
 
         val tooMuch = ByteArray(1024 * 1024 + 1)
         assertFailsWith<IllegalArgumentException> { client.writer().execAndCollect(web, cat, input = tooMuch) }
-        assertEquals(1, client.openedExecs.size, "nothing is opened for input over the limit")
+        assertEquals(0, client.openedExecs.size, "nothing is opened for input over the limit")
 
         launch { client.awaitExec { it.options.command == listOf("true") }.exit(0) }
         assertEquals(0, client.writer().execAndCollect(web, ExecOptions(listOf("true"))).exit.code, "without input v4 is fine")

@@ -1,6 +1,6 @@
 package io.github.johnnycube.kubekmp.core
 
-/** The part of a request path that failed validation. */
+/** The part of a request path that failed validation. New parts may be added; keep an `else` branch. */
 public enum class PathComponent {
     /** API group. */
     GROUP,
@@ -40,7 +40,7 @@ public class InvalidPathException(
  * Where a collection lives: cluster wide, all namespaces, or one namespace.
  *
  * There is deliberately no "null means all namespaces": an empty or missing namespace was the cause of
- * accidental cluster-wide calls. Every scope is explicit.
+ * accidental cluster-wide calls. Every scope is explicit. New scopes may be added; keep an `else` branch.
  */
 public sealed interface Scope {
     /** The collection of a cluster-scoped resource such as nodes. */
@@ -79,6 +79,15 @@ public class ResourceRef(
         ResourcePaths.requireSegment(resource.version, PathComponent.VERSION)
         ResourcePaths.requireSegment(resource.resource, PathComponent.RESOURCE)
     }
+
+    /** The API group, empty for the core group. The same as `resource.group`. */
+    public val group: String get() = resource.group
+
+    /** The API version, for example `v1`. The same as `resource.version`. */
+    public val version: String get() = resource.version
+
+    /** The plural name, for example `deployments`. The same as `resource.resource`. */
+    public val plural: String get() = resource.resource
 
     /** The collection in one namespace. Throws [InvalidPathException] for cluster-scoped resources. */
     public fun inNamespace(namespace: String): CollectionRef = CollectionRef(this, Scope.Namespace(namespace))
@@ -129,6 +138,15 @@ public class CollectionRef(
         }
     }
 
+    /** The API group, empty for the core group. */
+    public val group: String get() = resource.group
+
+    /** The API version, for example `v1`. */
+    public val version: String get() = resource.version
+
+    /** The plural name, for example `deployments`. */
+    public val plural: String get() = resource.plural
+
     /** The namespace, or null for [Scope.Cluster] and [Scope.AllNamespaces]. */
     public val namespace: String? get() = (scope as? Scope.Namespace)?.name
 
@@ -152,10 +170,14 @@ public class CollectionRef(
 }
 
 /**
- * One object, optionally one of its subresources. Validated when built: the namespace must fit the scope
- * of the resource, and every segment must pass [ResourcePaths.requireSegment].
+ * One object, optionally one of its subresources. Built with [ResourceRef.obj], [ResourceRef.of], [CollectionRef.obj] and
+ * [subresource], which name what they take, so that a namespace and a name cannot be swapped unnoticed. Validated when built:
+ * the namespace must fit the scope of the resource, and every segment must pass [ResourcePaths.requireSegment].
+ *
+ * A Namespace has the subresources `status` and `finalize` only. Any other is refused, because the API server reads
+ * `/api/v1/namespaces/shop/pods` as all the pods of `shop`: a delete of that "subresource" would delete them.
  */
-public class ObjectRef(
+public class ObjectRef internal constructor(
     /** The resource. */
     public val resource: ResourceRef,
     /** Namespace for namespaced resources, null for cluster-scoped ones. */
@@ -175,8 +197,22 @@ public class ObjectRef(
             throw InvalidPathException(PathComponent.NAMESPACE, "a cluster-scoped resource has no namespace", namespace)
         }
         ResourcePaths.requireSegment(name, PathComponent.NAME)
-        if (subresource != null) ResourcePaths.requireSegment(subresource, PathComponent.SUBRESOURCE)
+        if (subresource != null) {
+            ResourcePaths.requireSegment(subresource, PathComponent.SUBRESOURCE)
+            if (resource.group.isEmpty() && resource.plural == "namespaces" && subresource !in NAMESPACE_SUBRESOURCES) {
+                throw InvalidPathException(PathComponent.SUBRESOURCE, "a namespace has no such subresource", subresource)
+            }
+        }
     }
+
+    /** The API group, empty for the core group. */
+    public val group: String get() = resource.group
+
+    /** The API version, for example `v1`. */
+    public val version: String get() = resource.version
+
+    /** The plural name, for example `deployments`. */
+    public val plural: String get() = resource.plural
 
     /** The same object addressed through [subresource]. */
     public fun subresource(subresource: String): ObjectRef = ObjectRef(resource, namespace, name, subresource)
@@ -203,6 +239,10 @@ public class ObjectRef(
     }
 
     override fun toString(): String = "ObjectRef(resource=$resource, namespace=$namespace, name=$name, subresource=$subresource)"
+
+    private companion object {
+        val NAMESPACE_SUBRESOURCES = setOf("status", "finalize")
+    }
 }
 
 /**

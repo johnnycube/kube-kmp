@@ -34,6 +34,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -45,6 +46,14 @@ import kotlin.time.Duration.Companion.seconds
 /** The loopback receiver on real sockets: what it accepts, what it refuses, and that it always closes. */
 class LoopbackRedirectReceiverTest {
     private val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+
+    private val ipv6 = InetAddress.getByName("::1")
+    private val ipv6Loopback = try {
+        ServerSocket(0, 1, ipv6).close()
+        true
+    } catch (_: java.io.IOException) {
+        false
+    }
 
     private fun receiver() = LoopbackRedirectReceiver.bind(listOf(LoopbackPort.Ephemeral), timeout = 20.seconds)
 
@@ -324,6 +333,120 @@ class LoopbackRedirectReceiverTest {
             scope.cancel()
             executor.shutdownNow()
         }
+    }
+
+    /** Browsers open connections ahead of use and send nothing on them; any program on the device can do the same. */
+    @Test
+    fun aSilentConnectionDoesNotHoldUpTheCallback(): Unit = runBlocking {
+        val receiver = receiver()
+        val pending = pending(receiver)
+        val result = await(receiver, pending.validator())
+        Socket(loopback, receiver.port).use { silent ->
+            silent.getOutputStream().write("GET / HT".encodeToByteArray())
+            delay(200)
+            val response = withTimeout(5.seconds) { get(receiver.port, "/?code=c&state=${pending.state.reveal()}") }
+            assertEquals(200, status(response))
+            assertIs<CallbackResult.Success>(withTimeout(5.seconds) { result.await() })
+        }
+    }
+
+    @Test
+    fun manySilentConnectionsDoNotHoldUpTheCallback(): Unit = runBlocking {
+        val receiver = receiver()
+        val pending = pending(receiver)
+        val result = await(receiver, pending.validator())
+        val silent = List(40) { Socket(loopback, receiver.port) }
+        try {
+            val response = withTimeout(8.seconds) { get(receiver.port, "/?code=c&state=${pending.state.reveal()}") }
+            assertEquals(200, status(response))
+            assertIs<CallbackResult.Success>(withTimeout(5.seconds) { result.await() })
+        } finally {
+            silent.forEach { it.close() }
+        }
+    }
+
+    /** The connection that pushed out the oldest one must not stay open when the oldest turns out to be the callback. */
+    @Test
+    fun theConnectionAfterTheLastOneIsClosedWhenTheOldestIsTheCallback(): Unit = runBlocking {
+        val receiver = receiver()
+        val pending = pending(receiver)
+        val validator = pending.validator()
+        val sockets = CopyOnWriteArrayList<Socket>()
+        fun open() = Socket(loopback, receiver.port).also { sockets += it }
+        fun Socket.request(target: String) =
+            getOutputStream().write("GET $target HTTP/1.1\r\nHost: localhost:${receiver.port}\r\n\r\n".encodeToByteArray())
+        try {
+            val oldest = open()
+            val foreign = open()
+            repeat(14) { open() }
+            var filled = false
+            // The receiver's thread is in the validator for the second connection, past the oldest: what happens here
+            // is seen only when it takes new connections, and the second new one is one too many.
+            val result = await(receiver) { uri ->
+                if (!filled) {
+                    filled = true
+                    oldest.request("/?code=c&state=${pending.state.reveal()}")
+                    repeat(2) { open() }
+                }
+                validator(uri)
+            }
+            delay(200)
+            foreign.request("/?code=c&state=foreign")
+            assertIs<CallbackResult.Success>(withTimeout(5.seconds) { result.await() })
+            assertEquals(18, sockets.size)
+            withContext(Dispatchers.IO) {
+                for (socket in sockets.takeLast(2)) {
+                    socket.soTimeout = 2_000
+                    assertEquals(-1, socket.getInputStream().read())
+                }
+            }
+        } finally {
+            sockets.forEach { it.close() }
+        }
+    }
+
+    /**
+     * `localhost` is `::1` too, and a browser may try that first: a program that listens there would get the code.
+     * So the receiver holds both addresses, or the port counts as taken.
+     */
+    @Test
+    fun itAnswersOnTheIpv6LoopbackToo(): Unit = runBlocking {
+        if (!ipv6Loopback) return@runBlocking
+        val receiver = receiver()
+        val pending = pending(receiver)
+        val result = await(receiver, pending.validator())
+        val port = receiver.port
+        val response = withContext(Dispatchers.IO) {
+            Socket(ipv6, port).use { socket ->
+                val target = "/?code=c&state=${pending.state.reveal()}"
+                socket.getOutputStream().write("GET $target HTTP/1.1\r\nHost: [::1]:$port\r\n\r\n".encodeToByteArray())
+                socket.getInputStream().readBytes().decodeToString()
+            }
+        }
+        assertEquals(200, status(response))
+        assertIs<CallbackResult.Success>(result.await())
+        assertFailsWith<ConnectException> { Socket(ipv6, port).close() }
+    }
+
+    @Test
+    fun aPortTakenOnTheIpv6LoopbackIsTaken() {
+        if (!ipv6Loopback) return
+        ServerSocket(0, 1, ipv6).use { taken ->
+            assertFailsWith<RedirectPortUnavailableException> {
+                LoopbackRedirectReceiver.bind(listOf(LoopbackPort.Fixed(taken.localPort)))
+            }
+            // Nothing is left behind on the IPv4 address.
+            assertTrue(refused(taken.localPort))
+        }
+    }
+
+    @Test
+    fun theLoginPortsCannotBeChangedThroughACast() {
+        assertFails {
+            @Suppress("UNCHECKED_CAST")
+            (LoopbackPort.KUBELOGIN as MutableList<LoopbackPort>)[0] = LoopbackPort.Fixed(1)
+        }
+        assertEquals(listOf(8000, 18000), LoopbackPort.KUBELOGIN.map { it.number })
     }
 
     @Test

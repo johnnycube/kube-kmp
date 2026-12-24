@@ -10,6 +10,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 internal val CERT_DATA = Base64.encode("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n".encodeToByteArray())
 internal val KEY_PEM = "-----BEGIN EC PRIVATE KEY-----\nMHcC\n-----END EC PRIVATE KEY-----\n"
@@ -84,15 +86,53 @@ class KubeconfigTest {
     }
 
     @Test
-    fun parseErrorsCarryTheOffsetButNoContent() {
+    fun parseErrorsCarryThePlaceButNoContent() {
         val error = assertFailsWith<KubeconfigException> {
             Kubeconfig.parseJson("""{"users": [{"name": "a", "user": {"token": "s3cr3t" """)
         }
         assertEquals(KubeconfigProblem.MALFORMED, error.problem)
+        assertTrue(error.location.orEmpty().startsWith("line 1, column "), "${error.location}")
         assertFalse("s3cr3t" in error.message.orEmpty())
         assertFalse("s3cr3t" in error.stackTraceToString())
         assertEquals(KubeconfigProblem.NOT_AN_OBJECT, assertFailsWith<KubeconfigException> { Kubeconfig.parseJson("[]") }.problem)
         assertEquals(listOf("a"), Kubeconfig.parseJson("""{"users": [{"name": "a"}]}""").users.map { it.name })
+    }
+
+    /** JSON gets what YAML gets: the limits, and no second `server:` that a reader could take for the first. */
+    @Test
+    fun jsonIsReadWithTheRulesOfYaml() {
+        fun problem(text: String) = assertFailsWith<KubeconfigException> { Kubeconfig.parseJson(text) }.problem
+        assertEquals(
+            KubeconfigProblem.DUPLICATE_KEY,
+            problem("""{"clusters": [{"name": "c", "cluster": {"server": "https://a", "server": "https://b"}}]}"""),
+        )
+        assertEquals(KubeconfigProblem.TOO_LARGE, problem("""{"kind": "${"x".repeat(1024 * 1024)}"}"""))
+        assertEquals(KubeconfigProblem.TOO_LARGE, problem("""{"a": ${"[".repeat(5_000)}${"]".repeat(5_000)}}"""))
+    }
+
+    @Test
+    fun jsonAsProgramsWriteItIsRead() {
+        val json = "{\n\t\"clusters\": [\n\t\t{\n\t\t\t\"name\": \"\\u0063\\/\\ud83d\\ude00 yes\",\n" +
+            "\t\t\t\"cluster\": {\"server\":\"https://a\",\"insecure-skip-tls-verify\":true}\n\t\t}\n\t],\r\n\t\"users\": null\n}\n"
+        val cluster = Kubeconfig.parseJson(json).clusters.single()
+        assertEquals("c/\uD83D\uDE00 yes", cluster.name)
+        assertEquals("https://a", cluster.server)
+        assertTrue(cluster.insecureSkipTlsVerify)
+    }
+
+    /** The arguments are shown redacted; one of a megabyte must not stall the review screen. */
+    @Test
+    fun aLongArgumentIsRedactedInOnePass() {
+        val long = "eyJ".repeat(100_000)
+        val start = TimeSource.Monotonic.markNow()
+        val shown = DisplayText.redactArgs(
+            listOf(long, "x.$long.", "a eyJhbGciOiJ9.e30 b", "eyJshort.a", "eyJhbGciOiJ9.", "zeyJhbGciOiJ9._"),
+        )
+        // Quadratic, this took about a minute.
+        assertTrue(start.elapsedNow() < 10.seconds, "${start.elapsedNow()}")
+        assertEquals(DisplayText.sanitize(long), shown[0])
+        assertEquals(DisplayText.sanitize("x.$long."), shown[1])
+        assertEquals(listOf("***", "eyJshort.a", "eyJhbGciOiJ9.", "***"), shown.drop(2))
     }
 
     @Test

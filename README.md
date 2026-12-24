@@ -26,6 +26,16 @@ dependencies {
 }
 ```
 
+| Artifact | What it is for |
+| --- | --- |
+| `kube-kmp-client` | Discovery, reads, watches, the informer and logs, and what its writer does. It brings core, transport and stream |
+| `kube-kmp-writes` | The write API: name it in the module that writes, runs commands or forwards ports, and in no other |
+| `kube-kmp-config` | Parses kubeconfig files and says per context what they ask for |
+| `kube-kmp-auth-ktor` | The OIDC login, refresh and revocation over HTTP. It brings `kube-kmp-auth`, the session and token logic |
+| `kube-kmp-testing` | `FakeKubeClient`, for your tests: `testImplementation` |
+| `kube-kmp-core`, `kube-kmp-transport`, `kube-kmp-stream` | The object model and the errors, the connection and the engines, exec and port-forward sessions. The client brings them |
+| `kube-kmp-yaml`, `kube-kmp-crypto` | YAML with limits into the JSON tree; SHA-256, random bytes and CA pins. Name one only if you call it yourself |
+
 From 1.0.0 on the artifacts go to Maven Central, some time after the tag, and Gradle reads them with `mavenCentral()` in its
 repositories. A Maven build names the JVM artifacts, `kube-kmp-client-jvm` and so on, see rule 9 of "What 1.x will keep". Each
 file there is signed with the GnuPG key `86E2D3362C4E133B43CD617B22F84D113BE538BB`; `SECURITY.md` says how to check it.
@@ -56,7 +66,7 @@ suspend fun printPods(url: String, caPem: String, token: Secret) {
     val engines = KubeEngines.platformDefault()
     try {
         KubeClients.create(connection, engines).use { client ->
-            val page = client.list(pods.inNamespace("shop"), ListOptions(limit = 100))
+            val page = client.list(pods.inNamespace("shop"), ListOptions(limit = 100)) // one page; listAll reads every page
             page.items.forEach { println("${it.name}: ${it.string("status", "phase")}") }
         }
     } finally {
@@ -107,11 +117,14 @@ What is tested, and where:
   410, 429, 500, 504, 403, 404, compactions, quiet watches and replays against a simulated API server, and checks
   every snapshot against the server's history.
 - Live tests: `LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest`, `LiveInformerTest` (the
-  informer while a proxy resets its connections) and `LiveWriteContractTest`, the write contract of the fake client
-  run against a real API server, need a real cluster (a throwaway k3d or kind cluster, via `KUBEKMP_IT_KUBECONFIG`) and
+  informer while a proxy resets its connections), `LiveServiceProxyTest` and `LiveWriteContractTest`, the write contract of
+  the fake client run against a real API server, need a real cluster (a throwaway k3d or kind cluster, via
+  `KUBEKMP_IT_KUBECONFIG`) and
   `LiveDexLoginTest` a Dex container (`kube-kmp-auth-ktor/dex`). They are skipped unless their variables are set, so
-  the build skips them. The workflow `compatibility.yml` runs the first six against a kind cluster of each of the
-  four newest Kubernetes minors, weekly and on changes to `main`.
+  the build skips them. The workflow `compatibility.yml` runs all of them but the Dex login against a kind cluster of each of
+  the four newest Kubernetes minors, weekly and on changes to `main`, and `release.yml` runs it on a tag before the upload.
+- Java 17 is what the library is compiled for. The tests run on JDK 27. On a Java 17 runtime CI runs one small program against
+  the artifacts, on every commit: it parses a kubeconfig and YAML, starts a TLS handshake through OkHttp and uses the fake client.
 
 Not there yet: attach, a local port-forward listener on iOS, cloud provider logins, typed models.
 
@@ -134,15 +147,18 @@ where that test checks the values; for a few calls it only compiles them.
 1. No public class is a data class. A new property comes last in the constructor and has a default; the old constructor
    stays for compiled code, hidden and with the defaults it had. Do not rely on the text of `toString`. The default of a
    setting (`KubeClientConfig`, `TransportConfig`, the limits) may change, with a note.
-2. `KubeClient`, `KubeWriter`, `ExecSession`, `PortForwardConnection` and `LocalPortForward` are implemented by this library
-   only, and may get members in a minor release. Call them; do not implement them, `by` included. The compiler asks for an
-   opt-in (`KubeClientImplementation`, `KubeHandleImplementation`), and who gives it accepts that a minor release may break
-   that class. Java, `java.lang.reflect.Proxy` and the mocking libraries are not stopped, and no promise holds for them. For
-   tests there is `FakeKubeClient`.
+2. `KubeClient`, `KubeWriter`, `ExecSession`, `PortForwardConnection`, `LocalPortForward` and `DiscoveryCache` are
+   implemented by this library only, and may get members in a minor release. Call them; do not implement them, `by` included.
+   The compiler asks for an opt-in (`KubeClientImplementation`, `KubeHandleImplementation`), and who gives it accepts that a
+   minor release may break that class. Java, `java.lang.reflect.Proxy` and the mocking libraries are not stopped, and no
+   promise holds for them. For tests there is `FakeKubeClient`. A wrapper around a `KubeClient` covers the reads:
+   `writer(check)` refuses it, and the writer comes from the wrapped client.
 3. An enum may get a constant in a minor release, and a sealed type other than `KubeException` another kind, because
-   Kubernetes adds reasons and kinds. Write an `else`.
+   Kubernetes adds reasons and kinds. Write an `else`. In a `SendCheck` that `else` answers false.
 4. The five direct kinds of `KubeException` (`Api`, `Unauthenticated`, `Transport`, `Decode`, `NotSent`) are fixed. A new
    failure comes inside one of them, such as a new kind of `TransportFailure`. A `when` over the five needs no `else`.
+   Exceptions are not declared with `@Throws`, and will not be in 1.x: the Java compiler does not let
+   a `catch` name one of them, so Java code catches `Exception` and looks at the type.
 5. A function never gets a further parameter, not even one with a default. It gets an overload.
 6. Declarations marked `@InternalKubeKmpApi` are outside the promise: the plumbing the modules share, which needs an opt-in
    and may change in any release. So are experimental declarations; there are none. A declaration that a release promised
@@ -153,13 +169,28 @@ where that test checks the values; for a few calls it only compiles them.
    build compiles against the class library of Java 17. Either level rises only in a minor release, with a note, never in a
    patch. The Kubernetes versions are the four newest minors, by the
    [support policy](docs/COMPATIBILITY.md#3-support-policy): a Kubernetes version is dropped only in a minor release too.
+   The JARs belong on the class path. They are no JPMS modules: the package `io.github.johnnycube.kubekmp.client` is in two
+   of them, `kube-kmp-core` and `kube-kmp-client`, which a module path refuses.
 9. Use all kube-kmp artifacts at one version. An interface in one of them is implemented in another, so a mix may lack a
    method that a caller compiled against. Gradle sees to it: each artifact has constraints on the others, so the highest
-   version asked for is the version of all. Maven does not read the constraints of a dependency: a Maven build names every
-   kube-kmp artifact it uses, with one version property.
+   version asked for is the version of all. The constraints are on the names without `-jvm`, so a Gradle build names the
+   artifacts that way. Maven does not read the constraints of a dependency: a Maven build names every kube-kmp artifact it
+   uses, as `-jvm`, with one version property.
+10. What a write sends stays the same for the same call within 1.x: the body of `create` and `update` is the JSON of the
+    object as it was given, and an option that is not set adds nothing to the request. The order of query parameters is not
+    promised.
+11. Types of three other libraries are in the signatures: `HttpClientEngine` of Ktor 3, `JsonElement` and its kinds of
+    kotlinx.serialization 1, and `Flow` and `CoroutineScope` of kotlinx.coroutines 1. 1.x stays on these major versions; a new
+    major of one of them needs a new major of kube-kmp. Their minor versions may rise in a minor release. OkHttp and
+    snakeyaml-engine-kmp are in no signature, and any release may raise them or replace them.
 
-A consumer compiles with Kotlin 2.3.0 or newer, and resolves the standard library 2.4.10, which kotlinx.serialization and
-snakeyaml-engine-kmp ask for.
+kube-kmp is tested with the versions of Ktor, OkHttp and kotlinx.coroutines that its artifacts ask for, and leans on how those
+behave in a few places, such as how Ktor hands a WebSocket to OkHttp. A build that forces other versions should run its own tests of
+exec, port-forward and the OIDC login.
+
+A consumer compiles with Kotlin 2.3.0 or newer. A Gradle build resolves the standard library 2.4.10, which kotlinx.serialization
+and snakeyaml-engine-kmp ask for. A Maven build takes the version nearest to it, 2.3.21 from the kube-kmp POMs: put
+`kotlin-stdlib` 2.4.10 into its `dependencyManagement`. No Maven build was run with kube-kmp yet.
 
 ## Android
 

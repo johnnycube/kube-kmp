@@ -1,6 +1,6 @@
 # Compatibility
 
-Which kube-kmp version can talk to which Kubernetes version. As of 9 December 2026.
+Which kube-kmp version can talk to which Kubernetes version. As of 24 December 2026.
 
 A cell has one of three states:
 
@@ -25,18 +25,22 @@ the tested window, and nothing is promised for them. Below the floor the state i
 | 0.1.3 | best effort (expected down to the floor below) | expected | expected | expected | expected (2) |
 | 0.1.4 | best effort (expected down to the floor below) | expected (4) | expected (4) | expected (4) | expected (3, 4) |
 | 0.2.0 | best effort (expected down to the floor below) | expected (6) | expected (6) | expected (6) | expected (3, 5, 6) |
-| next (`main`) | best effort (expected down to the floor below) | expected (8) | expected | expected | expected (3, 5, 7, 8) |
+| 0.3.0 | best effort (expected down to the floor below) | expected (9) | expected (9) | expected (9) | expected (9) |
+| 0.3.1 | best effort (expected down to the floor below) | expected (9) | expected (9) | expected (9) | expected (9) |
+| 0.4.0 | best effort (expected down to the floor below) | expected (9) | expected (9) | expected (9) | expected (9) |
+| 0.5.0 | best effort (expected down to the floor below) | expected (9) | expected (9) | expected (9) | expected (9) |
+| next (`main`) | best effort (expected down to the floor below) | expected (8, 10) | expected (10) | expected (10) | expected (3, 5, 7, 8, 10) |
 
 No cell is "tested": no results of a live run have been committed so far.
 
 The four numbered columns are the four newest Kubernetes minors: the window kube-kmp tests, as decided on
 7 December 2026. Older versions are best effort down to the floor the feature list gives: "expected", never
-promised. 1.37 is the newest minor this repository has met: kubectl v1.37.3 and k3s v1.37.3+k3s1 on the development
-machine. On 7 December 2026 it is also the newest Kubernetes minor released (release tags of the upstream
+promised. 1.37 is the newest minor this repository has met: kubectl v1.37.3 and k3s v1.37.3+k3s1. On
+7 December 2026 it is also the newest Kubernetes minor released (release tags of the upstream
 repository); the workflow warns when a newer one appears.
 
 1. The live suite was run by hand before the tag; the run and the server version were not recorded.
-   `LiveConformanceTest` (`kube-kmp-client`, `jvmTest`) ran against the throwaway k3d cluster `k3d-test` while
+   `LiveConformanceTest` (`kube-kmp-client`, `jvmTest`) ran against a throwaway k3d cluster while
    0.1.0 and 0.1.1 were written: commit ca54a72 changed the test after a run against a cluster seconds old, commit
    11159a8 says for 0.1.0 "live tests only against k3d or Dex", and commit af7d3f8 describes the log tests against
    the sample workloads of that cluster. Code changed between those commits and the tags, and no run was made or
@@ -45,16 +49,16 @@ repository); the workflow warns when a newer one appears.
 2. No run was made for 0.1.2 and 0.1.3. 0.1.2 changed the README and the version only. 0.1.3 changed the loopback
    redirect receiver of `kube-kmp-auth-ktor`. `kube-kmp-client` is the code of 0.1.1 in both.
 3. The live suite was run by hand on 7 December 2026 while server-side apply and dry run were written:
-   `LiveConformanceTest`, `LiveApplyTest` and `LiveWriteContractTest` against the throwaway k3d cluster
-   `k3d-test`, which answered `v1.37.3+k3s1`. The run is not recorded as "tested" demands: no result per test is
+   `LiveConformanceTest`, `LiveApplyTest` and `LiveWriteContractTest` against a throwaway k3d cluster, which
+   answered `v1.37.3+k3s1`. The run is not recorded as "tested" demands: no result per test is
    kept, and the commit that holds this line is later than the one that ran. What the code and its documentation
    say about the wording of the server's answers ("observed on Kubernetes 1.37") comes from that one cluster, a k3s.
 4. 0.1.4 holds the library code of commit 091c555; its release commit changes only the version and the
    documentation. For 091c555, `compatibility.yml` passed against all four minors of the table on 7 December 2026,
    run 47893698662 after the push to `main`. Its result files are artifacts of that run and are not committed, so
    the cells say "expected" until results are committed at a release, see "Plan", part 2.
-5. `LiveExecTest` was run by hand on 8 December 2026 while exec was written, against the throwaway k3d cluster
-   `k3d-test` (`v1.37.3+k3s1`), and passed; not recorded as "tested" demands. It passed too against throwaway
+5. `LiveExecTest` was run by hand on 8 December 2026 while exec was written, against a throwaway k3d cluster
+   (`v1.37.3+k3s1`), and passed; not recorded as "tested" demands. It passed too against throwaway
    k3s clusters `v1.34.11+k3s1`, in the review and with its RBAC cases. It has not run on kind yet. The wording of
    the exec failures in the code ("seen on 1.37") comes from k3s.
 6. 0.2.0 holds the library code of commit c60616a; its release commit changes only the documentation.
@@ -64,12 +68,12 @@ repository); the workflow warns when a newer one appears.
    - 1.34: server `v1.34.11+k3s1`, image `rancher/k3s:v1.34.11-k3s1`, a throwaway cluster;
    - 1.35: server `v1.35.5+k3s1`, image `rancher/k3s:v1.35.5-k3s1`, a throwaway cluster;
    - 1.36: server `v1.36.7+k3s1`, image `rancher/k3s:v1.36.7-k3s1`, a throwaway cluster;
-   - 1.37: server `v1.37.3+k3s1`, image `rancher/k3s:v1.37.3-k3s1`, the throwaway cluster `k3d-test`.
+   - 1.37: server `v1.37.3+k3s1`, image `rancher/k3s:v1.37.3-k3s1`, a throwaway cluster.
 
    45 of 45 passed per minor, run by hand on k3s, not kind. The result files are not committed, so the cells say
    "expected", see "Plan", part 2.
-7. `LivePortForwardTest` was run by hand on 8 December 2026 while port-forward was written, against the throwaway
-   k3d cluster `k3d-test` (`v1.37.3+k3s1`), and passed; not recorded as "tested" demands. The protocol, the
+7. `LivePortForwardTest` was run by hand on 8 December 2026 while port-forward was written, against a throwaway
+   k3d cluster (`v1.37.3+k3s1`), and passed; not recorded as "tested" demands. The protocol, the
    wording of the failures and the RBAC verbs were measured there first with a WebSocket client of its own. It has
    not run against 1.34, 1.35, 1.36 or on kind yet. The wording of the port-forward failures in the code ("seen on
    1.37") comes from k3s with containerd. The changes after the review (send backpressure, close codes other than
@@ -80,15 +84,28 @@ repository); the workflow warns when a newer one appears.
    `LiveInformerTest`, `LiveWriteContractTest`) was run by hand on 9 December 2026 on the library code of commit
    dd05eb7, against k3d clusters, each run recorded with `compatibility/results.py record`:
    - 1.34: server `v1.34.11+k3s1`, image `rancher/k3s:v1.34.11-k3s1`, a throwaway cluster;
-   - 1.37: server `v1.37.3+k3s1`, image `rancher/k3s:v1.37.3-k3s1`, the throwaway cluster `k3d-test`.
+   - 1.37: server `v1.37.3+k3s1`, image `rancher/k3s:v1.37.3-k3s1`, a throwaway cluster.
 
    53 of 53 passed per minor, run by hand on k3s, not kind; 1.35 and 1.36 were not run. It is the first run of
    `LiveInformerTest` against a cluster, and the first of `LiveExecTest` and `LivePortForwardTest` with the changes
-   that footnote 7 names. The run before it, on d5617bd against `k3d-test`, failed 4 of 53: two tests that held
+   that footnote 7 names. The run before it, on d5617bd against the 1.37 cluster, failed 4 of 53: two tests that held
    only on a fresh cluster (the informer's comparison did not allow for `kube-root-ca.crt`, and the sample pods had
    restarted with their node; 60d026e), the end of a WatchList in Table form, which the informer never saw
    (b61adbb), and an exec after a refused one, which went out on a connection the server had closed (dd05eb7). The
    result files are not committed, so the cells say "expected", see "Plan", part 2.
+9. No run of the live suite was recorded for 0.3.0, 0.3.1, 0.4.0 or 0.5.0. The notes of 0.4.0 name `LiveApplyTest`, run by
+   hand on k3s v1.37.3.
+10. The live suite of the workflow, with `LiveServiceProxyTest` now, was run by hand on 24 December 2026 on the code with the
+   fixes of the review before 1.0, against throwaway k3d clusters:
+   - 1.34: server `v1.34.11+k3s1`, image `rancher/k3s:v1.34.11-k3s1`;
+   - 1.35: server `v1.35.5+k3s1`, image `rancher/k3s:v1.35.5-k3s1`;
+   - 1.36: server `v1.36.7+k3s1`, image `rancher/k3s:v1.36.7-k3s1`;
+   - 1.37: server `v1.37.3+k3s1`, image `rancher/k3s:v1.37.3-k3s1`.
+
+   62 of 62 passed per minor, none was skipped, on k3s, not kind: `LiveServiceProxyTest` has not run on kind yet. The run
+   on 1.37 was made first. The first one on 1.34 failed one test: without a port number 1.34 to 1.36 answer 404 for a
+   missing Service, where 1.37 finds no endpoints. The test now takes either answer, and the KDoc of `ServiceProxyFailure`
+   says so; the code that reads the answer is unchanged. The result files are not committed.
 
 `ci.yml` sets neither `KUBEKMP_IT_KUBECONFIG` nor `KUBEKMP_IT_DEX_ISSUER`, so the build skips the live tests. The
 workflow `compatibility.yml` runs them against every supported minor, see "The test matrix".
@@ -97,8 +114,8 @@ workflow `compatibility.yml` runs them against every supported minor, see "The t
 
 `.github/workflows/compatibility.yml` creates one throwaway kind cluster per minor of the table below, applies the
 sample workloads of `compatibility/samples.yaml` and runs the live suite against it: `LiveConformanceTest` (with the
-informer and the 410 test), `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest` and `LiveInformerTest` (the
-informer while its connections are reset) in `kube-kmp-client`, `LiveWriteContractTest` in `kube-kmp-testing`.
+informer and the 410 test), `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest`, `LiveInformerTest` (the
+informer while its connections are reset) and `LiveServiceProxyTest` in `kube-kmp-client`, `LiveWriteContractTest` in `kube-kmp-testing`.
 `LiveDexLoginTest` is not part of it: it tests a login against Dex and says nothing about a Kubernetes version.
 
 It runs every Monday on `main`, on every push to `main` that changes the library, its build or the test setup, and by
@@ -173,7 +190,7 @@ compatibility/images.sh matrix-1-37-control-plane
 compatibility/samples.sh matrix-1-37-control-plane
 KUBEKMP_IT_KUBECONFIG=/tmp/matrix-1-37.yaml ./gradlew --no-build-cache \
   :kube-kmp-client:jvmTest --rerun --tests '*.LiveConformanceTest' --tests '*.LiveApplyTest' --tests '*.LiveExecTest' \
-  --tests '*.LivePortForwardTest' --tests '*.LiveInformerTest' \
+  --tests '*.LivePortForwardTest' --tests '*.LiveInformerTest' --tests '*.LiveServiceProxyTest' \
   :kube-kmp-testing:jvmTest --rerun --tests '*.LiveWriteContractTest'
 kind delete cluster --name matrix-1-37
 ```
@@ -211,9 +228,9 @@ feature is on by default.
 | `get` and `create` on `pods/portforward` for a WebSocket port-forward | The RBAC a user needs; a 403 is `PortForwardFailureReason.FORBIDDEN` | As for exec: `get` alone before 1.35, `get` and `create` from 1.35 (`AuthorizePodWebsocketUpgradeCreatePermission`). Measured on k3s 1.37.3: `get` alone is 403 `pods "p" is forbidden: `, `create` alone 403 "cannot get", both work. On k3s 1.34.11 (`LivePortForwardTest`, 9 December 2026): `get` alone works, `create` alone is 403 | A role with `create` only, which was enough for kubectl's SPDY port-forward, fails with 403 |
 
 **The floor.** Nothing the released versions call is newer than Kubernetes 1.28 without a fallback: the newest such
-feature is `SelfSubjectReview`, which pock8s uses through the library. The library's own calls reach further back,
-to server-side apply in 1.22. So "expected down to the floor" means down to 1.28 for a consumer that does what
-pock8s does. This is derived from the table, not tested (?).
+feature is `SelfSubjectReview`, which a consumer sends through the library. The library's own calls reach further back,
+to server-side apply in 1.22. So "expected down to the floor" means down to 1.28 for a consumer that
+sends one. This is derived from the table, not tested (?).
 
 Exec over WebSocket will not move the floor, because it falls back to `v4.channel.k8s.io`. Port-forward does not move
 it either, as far as known: it uses only `v4.channel.k8s.io`, which the API server passes through to the kubelet,
@@ -242,8 +259,8 @@ weekly, by pushes to `main` that touch the library, by hand, and by `workflow_ca
 starts from. Choices the step made, and why:
 
 - **kind, not k3d:** kind runs the upstream API server on etcd, which is what a column "1.36" should mean; k3s is a
-  distribution with its own datastore layer. The k3d cluster `k3d-test` stays the cluster for work by hand.
-- **What the first runs found,** by hand against kind on the development machine on 7 December 2026: two tests
+  distribution with its own datastore layer. k3d is used for work by hand.
+- **What the first runs found,** by hand against kind on 7 December 2026: two tests
   of `LiveConformanceTest` held only on a long-lived k3s cluster. One expected more than one deployment in `kube-system`, where kind has only CoreDNS; it
   now pages through namespaces. The other asked for a 410 with a ConfigMap watch from version 1, which a cluster
   minutes old answers by replaying every object from its watch cache; it now watches a custom resource whose
@@ -273,10 +290,9 @@ starts from. Choices the step made, and why:
   1.34 and 1.37 and k3s 1.37 in 8 to 20 seconds. Watched on k3s 1.37 every 2 seconds, the failure lasted about as
   long as the back-off, at most about 85 seconds: about 13, 28, 46, 85 and 81 seconds after crashes with back-offs
   of 10 to 160 seconds.
-- **The gate before a tag:** kube-kmp has no release workflow that calls this one. Its tags are made by hand, as
-  `CONTRIBUTING.md`, "The tag", says. Until the library has a release workflow that calls `compatibility.yml`, the gate
-  is a line in those steps: a green run of the workflow for the commit that gets the tag. Nothing enforces it
-  until then.
+- **The gate before a tag:** `release.yml` calls this workflow on the tagged commit, and the job that uploads to Maven Central
+  waits for it: without a pass on every minor nothing is uploaded. A tag cannot move, so `CONTRIBUTING.md`, "The tag", asks
+  for a green run on the commit before it is tagged.
 
 ### 2. The matrix is generated
 

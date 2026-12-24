@@ -340,7 +340,7 @@ class KtorWriteCheckTest {
             { it.patch(web, Patch.Apply.of(KubeObject.parse(DEPLOYMENT), "pock8s")) },
             { it.delete(web) },
             { it.delete(web, DeleteOptions(dryRun = true)) },
-            { it.deleteCollection(deployments.inNamespace("shop")) },
+            { it.deleteCollection(deployments.inNamespace("shop"), ListOptions(), everything = true) },
         )
         for ((code, reason, message) in answers) {
             for ((index, write) in writes.withIndex()) {
@@ -430,10 +430,8 @@ class KtorWriteCheckTest {
         val api = MockApi(this)
         val check = Recording(true)
         val writer = api.client().writer(check)
-        val truncated = KubeObject.parse(DEPLOYMENT).let { KubeObject(it.raw, truncated = true) }
-        assertFailsWith<IllegalArgumentException> { writer.create(deployments.inNamespace("shop"), truncated) }
         assertFailsWith<InvalidPathException> { writer.create(deployments.allNamespaces(), KubeObject.parse(DEPLOYMENT)) }
-        assertFailsWith<InvalidPathException> { writer.deleteCollection(deployments.allNamespaces()) }
+        assertFailsWith<InvalidPathException> { writer.deleteCollection(deployments.allNamespaces(), ListOptions(labelSelector = "a=b")) }
         assertTrue(check.seen.isEmpty())
         assertTrue(api.seen.isEmpty())
     }
@@ -503,9 +501,6 @@ class KtorWriteCheckTest {
         )
         assertTrue(api.seen.all { it.method == "POST" && it.body == review && it.contentType == "application/json" })
         assertTrue(answers.all { """"status":{"allowed":true}""" in it.raw.toString() })
-        val truncated = KubeObject(KubeObject.parse(review).raw, truncated = true)
-        assertFailsWith<IllegalArgumentException> { client.review(ReviewResource.SELF_SUBJECT_REVIEWS, truncated) }
-        assertEquals(3, api.seen.size)
     }
 
     @Test

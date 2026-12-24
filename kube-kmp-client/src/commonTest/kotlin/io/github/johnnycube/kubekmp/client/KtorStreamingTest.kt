@@ -250,13 +250,26 @@ class KtorStreamingTest {
         body.line(tableEvent("ADDED", "a", withColumns = true))
         body.line(tableEvent("MODIFIED", "a", withColumns = false))
         body.end()
-        val events: List<TableWatchEvent> = api.client().watchTable(pods.inNamespace("shop")).toList()
+        val table = TableOptions(IncludeObject.OBJECT)
+        val events: List<TableWatchEvent> = api.client().watchTable(pods.inNamespace("shop"), table = table).toList()
         assertEquals(2, events.size)
         assertEquals(listOf("Name", "Ready"), events[1].columns.map { it.name })
         assertEquals("a", assertIs<WatchEvent.Modified<TableRow>>(events[1].event).obj.obj?.name)
         val request = api.seen.single()
         assertEquals(KubeMediaTypes.TABLE, request.headers["Accept"])
         assertEquals("Object", request.url.parameters["includeObject"])
+    }
+
+    @Test
+    fun aTableAndItsWatchAskForTheSameRowsByDefault() = runTest {
+        val body = WatchBody()
+        body.end()
+        val api = MockApi(this)
+            .json("""{"kind":"Table","apiVersion":"meta.k8s.io/v1","metadata":{},$TABLE_COLUMNS,"rows":[]}""")
+            .stream(body.channel)
+        api.client().listTable(pods.inNamespace("shop"))
+        api.client().watchTable(pods.inNamespace("shop")).toList()
+        assertEquals(listOf<String?>("Metadata", "Metadata"), api.seen.map { it.url.parameters["includeObject"] })
     }
 
     @Test

@@ -2,10 +2,12 @@ package io.github.johnnycube.kubekmp.client.informer
 
 import io.github.johnnycube.kubekmp.client.ListOptions
 import io.github.johnnycube.kubekmp.client.ResourceVersionMatch
+import io.github.johnnycube.kubekmp.core.CredentialProblem
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
 import io.github.johnnycube.kubekmp.core.ObjectKey
+import io.github.johnnycube.kubekmp.core.SizeLimit
 import io.github.johnnycube.kubekmp.core.TableColumn
 import io.github.johnnycube.kubekmp.core.TimeoutPhase
 import io.github.johnnycube.kubekmp.core.TransportFailure
@@ -105,8 +107,139 @@ class InformerMachineTest {
         assertEquals("12", m.resourceVersion)
         assertFalse(m.onWatchEvent(event(WatchEvent.Bookmark("20"))))
         assertEquals("20", m.resourceVersion)
+        m.onWatchOpened()
         val rewatch = assertIs<InformerMachine.Command.Watch>(m.onWatchClosed())
         assertEquals("20", rewatch.options.resourceVersion)
+    }
+
+    @Test
+    fun aWatchThatEndsBeforeItSettledBacksOffWithoutBeingAFailure() {
+        // A server or proxy that ends every watch right after an event: without a pause this is a loop of requests.
+        val m = machine()
+        m.start()
+        m.onListPage(page())
+        repeat(3) {
+            m.onWatchEvent(event(WatchEvent.Bookmark("2$it")))
+            val wait = assertIs<InformerMachine.Command.Wait>(m.onWatchClosed())
+            assertEquals(1.seconds, wait.delay)
+            assertEquals("2$it", assertIs<InformerMachine.Command.Watch>(wait.then).options.resourceVersion)
+            assertEquals(InformerState.Synced, m.state)
+        }
+        m.onWatchOpened()
+        m.onWatchEvent(event(WatchEvent.Bookmark("30")))
+        assertIs<InformerMachine.Command.Watch>(m.onWatchClosed())
+        m.onWatchEvent(event(WatchEvent.Bookmark("31")))
+        assertIs<InformerMachine.Command.Wait>(m.onWatchClosed(), "each watch has to settle for itself")
+    }
+
+    @Test
+    fun aListThatDoesNotMoveOnIsNotAskedInALoop() {
+        val m = machine()
+        m.start()
+        val second = assertIs<InformerMachine.Command.List>(m.onListPage(page(pod("a", "1"), next = "c1")))
+        assertEquals("c1", second.options.continueToken)
+        val empty = assertIs<InformerMachine.Command.Wait>(m.onListPage(page(next = "c2")))
+        assertEquals(1.seconds, empty.delay)
+        assertEquals("c2", assertIs<InformerMachine.Command.List>(empty.then).options.continueToken)
+        val again = assertIs<InformerMachine.Command.Wait>(m.onListPage(page(pod("b", "2"), next = "c2")))
+        assertNull(assertIs<InformerMachine.Command.List>(again.then).options.continueToken, "from the first page")
+        assertIs<KubeException.Decode>(assertIs<InformerState.Reconnecting>(m.state).cause)
+        m.onListPage(page(pod("z", "3")))
+        assertEquals(listOf("z"), m.snapshot().items.map { it.name })
+    }
+
+    @Test
+    fun aResourceWithoutWatchIsListedAgainAndAgain() {
+        val refused = KubeException.Api.fromResponse(405, null)
+        assertTrue(refused.isMethodNotAllowed)
+        val m = machine()
+        m.start()
+        m.onListPage(page(pod("a", "5")))
+        val wait = assertIs<InformerMachine.Command.Wait>(m.onFailure(refused, InformerMachine.Phase.WATCH))
+        assertEquals(1.minutes, wait.delay)
+        assertIs<InformerMachine.Command.List>(wait.then)
+        assertEquals(InformerState.Polling(refused), m.state)
+        assertEquals(listOf("a"), m.snapshot().items.map { it.name })
+        assertTrue(m.snapshot().isStale)
+        val before = m.version
+        val next = assertIs<InformerMachine.Command.Wait>(m.onListPage(page(pod("b", "6"), version = "11")))
+        assertIs<InformerMachine.Command.List>(next.then)
+        assertEquals(1.minutes, next.delay)
+        assertTrue(m.version > before)
+        assertEquals(listOf("b"), m.snapshot().items.map { it.name })
+        assertEquals(InformerState.Polling(refused), m.state)
+        // A failed list between two of them is a failure like any other, and does not bring the watch back.
+        assertIs<InformerMachine.Command.List>(
+            assertIs<InformerMachine.Command.Wait>(m.onFailure(transportLost, InformerMachine.Phase.LIST)).then,
+        )
+        assertEquals(InformerState.Reconnecting(1, transportLost), m.state)
+        m.onListPage(page())
+        assertEquals(InformerState.Polling(refused), m.state)
+        // Gone and back: it may be another resource.
+        m.onFailure(KubeException.Api.fromResponse(404, null), InformerMachine.Phase.LIST)
+        assertIs<InformerMachine.Command.Watch>(m.onListPage(page()))
+    }
+
+    @Test
+    fun aListRefusedWith405IsAnOrdinaryFailure() {
+        val m = machine()
+        m.start()
+        val refused = KubeException.Api.fromResponse(405, null)
+        m.onFailure(refused, InformerMachine.Phase.LIST)
+        assertEquals(InformerState.Reconnecting(1, refused), m.state)
+    }
+
+    @Test
+    fun aWatchListRefusedWith405FallsBackToAListFirst() {
+        val m = machine(watchListOptions)
+        m.start()
+        val refused = KubeException.Api.fromResponse(405, null)
+        assertIs<InformerMachine.Command.List>(m.onFailure(refused, InformerMachine.Phase.WATCH))
+        assertEquals(InformerState.Loading, m.state)
+        assertIs<InformerMachine.Command.Watch>(m.onListPage(page()))
+        m.onFailure(refused, InformerMachine.Phase.WATCH)
+        assertEquals(InformerState.Polling(refused), m.state)
+    }
+
+    @Test
+    fun withoutCredentialsForTheMomentTheInformerKeepsTrying() {
+        // The identity provider is out of reach together with the cluster: a phone without network.
+        val offline = KubeException.Unauthenticated(UnauthenticatedReason.CREDENTIALS_UNAVAILABLE, "offline", transportLost)
+        val m = machine()
+        m.start()
+        val list = assertIs<InformerMachine.Command.Wait>(m.onFailure(offline, InformerMachine.Phase.LIST))
+        assertIs<InformerMachine.Command.List>(list.then)
+        m.onListPage(page(pod("a", "5"), version = "10"))
+        val watch = assertIs<InformerMachine.Command.Wait>(m.onFailure(offline, InformerMachine.Phase.WATCH))
+        assertEquals("10", assertIs<InformerMachine.Command.Watch>(watch.then).options.resourceVersion)
+        assertEquals(InformerState.Reconnecting(2, offline), m.state)
+        assertEquals(listOf("a"), m.snapshot().items.map { it.name })
+    }
+
+    @Test
+    fun credentialsThatOnlyAPersonCanFixStopTheInformer() {
+        val forGood = setOf(
+            CredentialProblem.MALFORMED_TOKEN,
+            CredentialProblem.SERVER_NOT_CONFIRMED,
+            CredentialProblem.CA_CHANGED,
+            CredentialProblem.CA_NOT_VERIFIED,
+            CredentialProblem.NOT_HTTPS,
+        )
+        for (problem in CredentialProblem.entries) {
+            val error = KubeException.Unauthenticated(UnauthenticatedReason.CREDENTIALS_UNAVAILABLE, "no", problem = problem)
+            for (phase in InformerMachine.Phase.entries) {
+                val m = machine()
+                m.start()
+                val next = m.onFailure(error, phase)
+                if (problem in forGood) {
+                    assertEquals(InformerMachine.Command.Stop, next, "$problem")
+                    assertEquals(InformerState.Unauthenticated(error), m.state)
+                } else {
+                    assertIs<InformerMachine.Command.Wait>(next, "$problem")
+                    assertEquals(InformerState.Reconnecting(1, error), m.state)
+                }
+            }
+        }
     }
 
     @Test
@@ -384,11 +517,13 @@ class InformerMachineTest {
 
     @Test
     fun unauthenticatedStops() {
-        val m = machine()
-        m.start()
-        val error = KubeException.Unauthenticated(UnauthenticatedReason.LOGIN_REQUIRED)
-        assertEquals(InformerMachine.Command.Stop, m.onFailure(error, InformerMachine.Phase.LIST))
-        assertEquals(InformerState.Unauthenticated(error), m.state)
+        for (reason in listOf(UnauthenticatedReason.LOGIN_REQUIRED, UnauthenticatedReason.REJECTED)) {
+            val m = machine()
+            m.start()
+            val error = KubeException.Unauthenticated(reason)
+            assertEquals(InformerMachine.Command.Stop, m.onFailure(error, InformerMachine.Phase.LIST))
+            assertEquals(InformerState.Unauthenticated(error), m.state)
+        }
     }
 
     @Test
@@ -437,5 +572,40 @@ class InformerMachineTest {
         assertTrue(m.onWatchEvent(InformerEvent(WatchEvent.Bookmark("2"), wider)))
         assertTrue(m.version > before)
         assertEquals(wider, m.snapshot().columns)
+    }
+
+    @Test
+    fun anAnswerPastALimitParksTheInformerAndListsAgain() {
+        // Asking again at once gets the same answer: a watch from the same version would stop at the same event for ever.
+        for (error in listOf(
+            KubeException.Decode("The watch frame nests deeper than 256 levels", overLimit = true),
+            KubeException.Transport(TransportFailure.ResponseTooLarge(SizeLimit.WATCH_LINE, 8)),
+        )) {
+            for (phase in InformerMachine.Phase.entries) {
+                val m = machine()
+                m.start()
+                m.onListPage(page(pod("a", "5"), version = "10"))
+                val wait = assertIs<InformerMachine.Command.Wait>(m.onFailure(error, phase))
+                assertEquals(1.minutes, wait.delay, "$error in $phase")
+                assertIs<InformerMachine.Command.List>(wait.then)
+                assertEquals(InformerState.OverLimit(error), m.state)
+                assertEquals(listOf("a"), m.snapshot().items.map { it.name })
+                assertTrue(m.snapshot().isStale)
+                m.onListPage(page(pod("a", "12"), version = "12"))
+                assertEquals(InformerState.Synced, m.state)
+            }
+        }
+    }
+
+    @Test
+    fun anAnswerThatIsNoJsonIsTriedAgainAsALostConnection() {
+        val m = machine()
+        m.start()
+        m.onListPage(page())
+        val broken = KubeException.Decode("The watch frame is not valid JSON")
+        val wait = assertIs<InformerMachine.Command.Wait>(m.onFailure(broken, InformerMachine.Phase.WATCH))
+        assertEquals(1.seconds, wait.delay)
+        assertIs<InformerMachine.Command.Watch>(wait.then)
+        assertEquals(InformerState.Reconnecting(1, broken), m.state)
     }
 }

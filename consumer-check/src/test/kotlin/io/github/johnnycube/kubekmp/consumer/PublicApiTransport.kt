@@ -2,6 +2,7 @@
 
 package io.github.johnnycube.kubekmp.consumer
 
+import io.github.johnnycube.kubekmp.core.CredentialProblem
 import io.github.johnnycube.kubekmp.core.JsonLimits
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.Secret
@@ -14,12 +15,10 @@ import io.github.johnnycube.kubekmp.crypto.PlatformCrypto
 import io.github.johnnycube.kubekmp.crypto.SecureRandomBytes
 import io.github.johnnycube.kubekmp.crypto.Sha256
 import io.github.johnnycube.kubekmp.crypto.Spki
-import io.github.johnnycube.kubekmp.transport.AttemptOutcome
 import io.github.johnnycube.kubekmp.transport.Backoff
 import io.github.johnnycube.kubekmp.transport.CaPinning
 import io.github.johnnycube.kubekmp.transport.ClientIdentity
 import io.github.johnnycube.kubekmp.transport.ClusterConnection
-import io.github.johnnycube.kubekmp.transport.CredentialExecutor
 import io.github.johnnycube.kubekmp.transport.CredentialSource
 import io.github.johnnycube.kubekmp.transport.Credentials
 import io.github.johnnycube.kubekmp.transport.EngineFactory
@@ -33,7 +32,6 @@ import io.github.johnnycube.kubekmp.transport.JvmClientIdentity
 import io.github.johnnycube.kubekmp.transport.NoCredentialSource
 import io.github.johnnycube.kubekmp.transport.OkHttpEngineFactory
 import io.github.johnnycube.kubekmp.transport.PlainHttpEngineFactory
-import io.github.johnnycube.kubekmp.transport.RetryDecision
 import io.github.johnnycube.kubekmp.transport.RetryPolicy
 import io.github.johnnycube.kubekmp.transport.SensitiveHeaders
 import io.github.johnnycube.kubekmp.transport.ServerEndpoint
@@ -59,8 +57,6 @@ import kotlin.time.Duration.Companion.seconds
 
 // Every public declaration of kube-kmp-crypto, kube-kmp-yaml and kube-kmp-transport, as PublicApiCore.kt says.
 
-private const val USER_AGENT: String = TransportConfig.DEFAULT_USER_AGENT
-
 private class CryptoApi {
     fun ports(der: ByteArray) {
         val sha256: Sha256 = PlatformCrypto.sha256
@@ -83,14 +79,14 @@ private class CryptoApi {
 
 private class YamlApi {
     fun decode(text: String, element: JsonElement) {
-        val one: JsonElement = KubeYaml.decode(text = text, limits = YamlLimits.Kubeconfig, schema = YamlSchema.Kubernetes)
+        val one: JsonElement = KubeYaml.decode(text = text, limits = YamlLimits.Kubeconfig, schema = YamlSchema.KUBERNETES)
         val oneByDefault: JsonElement = KubeYaml.decode(text = text)
-        val all: List<JsonElement> = KubeYaml.decodeAll(text = text, limits = YamlLimits.Manifests, schema = YamlSchema.Core)
+        val all: List<JsonElement> = KubeYaml.decodeAll(text = text, limits = YamlLimits.Manifests, schema = YamlSchema.CORE)
         val allByDefault: List<JsonElement> = KubeYaml.decodeAll(text = text)
         val positioned: List<YamlDocument> = KubeYaml.decodeAllWithPositions(
             text = text,
-            limits = YamlLimits.Descriptor,
-            schema = YamlSchema.Kubernetes,
+            limits = YamlLimits.Small,
+            schema = YamlSchema.KUBERNETES,
         )
         val positionedByDefault: List<YamlDocument> = KubeYaml.decodeAllWithPositions(text = text)
         val written: String = KubeYaml.encode(element = element, options = YamlEncodeOptions(sortKeys = true, maxDepth = 64))
@@ -122,32 +118,38 @@ private class YamlApi {
             limits.maxDocuments,
             limits.maxKeyChars,
         )
-        val schemas: List<YamlSchema> = listOf(YamlSchema.Core, YamlSchema.Kubernetes)
-        val failure = YamlDecodeException(kind = YamlDecodeException.Kind.Syntax, line = 1, column = 1, reason = "bad")
+        val schemas: List<YamlSchema> = listOf(YamlSchema.CORE, YamlSchema.KUBERNETES)
+        val failure = YamlDecodeException(kind = YamlDecodeException.Kind.SYNTAX, line = 1, column = 1, reason = "bad")
         val failureParts: List<Any> = listOf(failure.kind, failure.line, failure.column, failure.reason)
         val kinds: List<YamlDecodeException.Kind> = listOf(
-            YamlDecodeException.Kind.DuplicateKey,
-            YamlDecodeException.Kind.InvalidValue,
-            YamlDecodeException.Kind.Limit,
-            YamlDecodeException.Kind.Syntax,
-            YamlDecodeException.Kind.Unsupported,
+            YamlDecodeException.Kind.DUPLICATE_KEY,
+            YamlDecodeException.Kind.INVALID_VALUE,
+            YamlDecodeException.Kind.LIMIT,
+            YamlDecodeException.Kind.SYNTAX,
+            YamlDecodeException.Kind.UNSUPPORTED,
         )
     }
 }
 
 private class TransportApi {
-    suspend fun credentials(token: Secret, error: KubeException.Api, endpoint: ServerEndpoint) {
+    suspend fun credentials(token: Secret) {
         val all: List<Credentials> = listOf(
             Credentials.Bearer(token = token),
             Credentials.None,
+            Credentials.LoginRequired(reason = "expired", problem = CredentialProblem.SESSION_EXPIRED),
             Credentials.LoginRequired(reason = "expired"),
-            Credentials.Unavailable(reason = "no helper", cause = IllegalStateException()),
+            Credentials.Unavailable(
+                reason = "no helper",
+                cause = IllegalStateException(),
+                problem = CredentialProblem.PROVIDER_UNREACHABLE,
+            ),
             Credentials.Unavailable(reason = "no helper"),
         )
         val bearerToken: Secret = Credentials.Bearer(token = token).token
-        val loginReason: String = Credentials.LoginRequired(reason = "x").reason
+        val login = Credentials.LoginRequired(reason = "x")
+        val loginParts: List<Any> = listOf(login.reason, login.problem)
         val unavailable = Credentials.Unavailable(reason = "x")
-        val unavailableParts: List<Any?> = listOf(unavailable.reason, unavailable.cause)
+        val unavailableParts: List<Any?> = listOf(unavailable.reason, unavailable.cause, unavailable.problem)
         val static = StaticTokenCredentialSource(token = token)
         val fromStatic: Credentials = static.credentials()
         val renewedStatic: Credentials = static.onUnauthorized(rejected = fromStatic)
@@ -156,13 +158,6 @@ private class TransportApi {
         val source: CredentialSource = static
         val fromSource: Credentials = source.credentials()
         val renewedSource: Credentials = source.onUnauthorized(rejected = fromSource)
-        val done = AttemptOutcome.Done(value = 1)
-        val doneValue: Int = done.value
-        val unauthorized = AttemptOutcome.Unauthorized(error = error)
-        val unauthorizedError: KubeException.Api = unauthorized.error
-        val executor = CredentialExecutor(endpoint = endpoint, source = source)
-        val executed: Int = executor.execute { credentials -> AttemptOutcome.Done(value = 1) }
-        val executedOnce: Int = executor.executeOnce { credentials -> AttemptOutcome.Done(value = 1) }
     }
 
     fun endpoints(url: WebUrl, origin: ServerOrigin) {
@@ -243,14 +238,23 @@ private class TransportApi {
         pool.close()
     }
 
-    fun settings(failure: KubeException) {
-        val timeouts = Timeouts(connect = 5.seconds, read = 10.seconds, request = 20.seconds, watchIdle = 60.seconds)
+    fun settings() {
+        val timeouts = Timeouts(
+            connect = 5.seconds,
+            read = 10.seconds,
+            request = 20.seconds,
+            watchIdle = 60.seconds,
+            webSocketPing = 30.seconds,
+            http2Ping = 30.seconds,
+        )
+        val timeoutsShort = Timeouts(connect = 5.seconds)
         val timeoutParts: List<Duration> = listOf(
             timeouts.connect,
             timeouts.read,
             timeouts.request,
             timeouts.watchIdle,
             timeouts.webSocketPing,
+            timeouts.http2Ping,
         )
         val backoff = Backoff(initial = 1.seconds, max = 10.seconds, multiplier = 2.0)
         val backoffParts: List<Any> = listOf(backoff.initial, backoff.max, backoff.multiplier, backoff.jitter)
@@ -266,9 +270,6 @@ private class TransportApi {
         val idempotent: Boolean = HttpMethod.GET.idempotent
         val retry = RetryPolicy(maxAttempts = 2, backoff = backoff)
         val retryParts: List<Any> = listOf(retry.maxAttempts, retry.backoff, retry.maxRetryAfter)
-        val decision: RetryDecision = retry.decide(attempt = 1, method = HttpMethod.GET, failure = failure, random = Random(1))
-        val retryDelay: Duration? = (decision as? RetryDecision.Retry)?.delay
-        val giveUp: RetryDecision = RetryDecision.GiveUp
         val limits = TransportLimits(
             maxBodyBytes = 1024,
             maxWatchLineBytes = 1024,
@@ -290,7 +291,7 @@ private class TransportApi {
             timeouts = timeouts,
             retry = retry,
             limits = limits,
-            userAgent = USER_AGENT,
+            userAgent = "app/1.0",
             gzip = true,
         )
         val configShort = TransportConfig(gzip = false)
@@ -300,5 +301,9 @@ private class TransportApi {
     }
 }
 
-// A companion that holds only constants is never named by a call: this names it.
-private val transportCompanions: List<Any> = listOf(TransportConfig.Companion)
+/** The key of a consumer's own store: an interface that turned sealed would not compile here. */
+private class OwnIdentity(private val keys: X509KeyManager) : JvmClientIdentity {
+    override val id: String = "own"
+
+    override fun keyManager(): X509KeyManager = keys
+}

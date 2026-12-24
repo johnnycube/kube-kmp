@@ -1,5 +1,6 @@
 package io.github.johnnycube.kubekmp.client.informer
 
+import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.ObjectKey
 import io.github.johnnycube.kubekmp.core.TableRow
@@ -36,7 +37,7 @@ public object TableRowIdentity : ItemIdentity<TableRow> {
 }
 
 /**
- * The local copy of one collection. A plain data structure without concurrency of its own: one owner
+ * The local copy of one collection, plumbing of [Informer]. A plain data structure without concurrency of its own: one owner
  * applies changes from a single coroutine.
  *
  * - Items without a key (no name) are never stored and are counted in [dropped], so they cannot collide
@@ -46,6 +47,7 @@ public object TableRowIdentity : ItemIdentity<TableRow> {
  * - The store does not track resource versions of the collection: that is the informer's job, because the
  *   rules differ between a list, events and the initial events of a WatchList.
  */
+@InternalKubeKmpApi
 public class KeyedStore<T>(private val identity: ItemIdentity<T>) {
     private val items = LinkedHashMap<ObjectKey, T>()
 

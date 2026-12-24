@@ -3,7 +3,6 @@ package io.github.johnnycube.kubekmp.client
 import io.github.johnnycube.kubekmp.core.InternalKubeKmpApi
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeLimits
-import io.github.johnnycube.kubekmp.core.KubeObject
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -20,7 +19,10 @@ import kotlinx.serialization.json.put
 // KubeClient stay stable. Plain classes, not data classes (docs/decisions/0004-api-that-can-grow.md): a new property goes
 // last in the constructor, with a default, and into equals, hashCode and toString.
 
-/** How a list or watch interprets [ListOptions.resourceVersion] / [WatchOptions.resourceVersion]. */
+/**
+ * How a list or watch interprets [ListOptions.resourceVersion] / [WatchOptions.resourceVersion]. New ways may be added;
+ * keep an `else` branch.
+ */
 public enum class ResourceVersionMatch(
     /** Query value. */
     public val value: String,
@@ -32,7 +34,7 @@ public enum class ResourceVersionMatch(
     EXACT("Exact"),
 }
 
-/** Server-side field validation of writes. */
+/** Server-side field validation of writes. New levels may be added; keep an `else` branch. */
 public enum class FieldValidation(
     /** Query value. */
     public val value: String,
@@ -47,7 +49,7 @@ public enum class FieldValidation(
     STRICT("Strict"),
 }
 
-/** What happens to dependents when an object is deleted. */
+/** What happens to dependents when an object is deleted. New policies may be added; keep an `else` branch. */
 public enum class PropagationPolicy(
     /** Body value. */
     public val value: String,
@@ -238,15 +240,6 @@ public class WriteOptions(
     override fun toString(): String = "WriteOptions(dryRun=$dryRun, fieldManager=$fieldManager, fieldValidation=$fieldValidation)"
 }
 
-/** Refuses to write an object that the JSON limits cut when it was read. Shared plumbing for the client and the patches. */
-@InternalKubeKmpApi
-public fun requireComplete(obj: KubeObject) {
-    require(!obj.truncated) {
-        "The object is truncated: parts of it were cut by the JSON limits when it was read, and writing it would delete them. " +
-            "Read it again with limits that fit it."
-    }
-}
-
 private const val MAX_FIELD_MANAGER_BYTES = 128
 
 /**
@@ -312,7 +305,13 @@ public class CreateOptions(
     override fun toString(): String = "CreateOptions(write=$write)"
 }
 
-/** Options of an update (PUT) call. The object's `metadata.resourceVersion` makes it a compare-and-swap. */
+/**
+ * Options of an update (PUT) call. The object's `metadata.resourceVersion` makes it a compare-and-swap: the server refuses
+ * the write with a 409 when the object has changed since. Send the object as `get` returned it to keep that.
+ *
+ * Without a `metadata.resourceVersion` nothing protects the changes of others: most built-in kinds take the object as it
+ * is and overwrite what is there; a custom resource is refused with a 422.
+ */
 public class UpdateOptions(
     /** Dry run, field manager and validation. */
     public val write: WriteOptions = WriteOptions(),
@@ -365,12 +364,12 @@ public class DeleteOptions(
      */
     public val gracePeriodSeconds: Long? = null,
     /**
-     * What happens to dependents, the objects whose owner reference names the deleted one. Null leaves it to the
-     * resource's default, and that is not the same everywhere: a `batch/v1` Job deleted without a policy keeps its
-     * pods, orphaned (observed on Kubernetes 1.37; the server says so in a `Warning` header, which a `collectWarnings`
-     * around the call receives). Always pass a policy, as kubectl does with [PropagationPolicy.BACKGROUND].
+     * What happens to dependents, the objects whose owner reference names the deleted one. [PropagationPolicy.BACKGROUND]
+     * unless said otherwise, as kubectl does it. Null sends no policy and leaves it to the resource's default, which is not
+     * the same everywhere: a `batch/v1` Job deleted without a policy keeps its pods, orphaned (observed on Kubernetes
+     * 1.37; the server says so in a `Warning` header, which a `collectWarnings` around the call receives).
      */
-    public val propagationPolicy: PropagationPolicy? = null,
+    public val propagationPolicy: PropagationPolicy? = PropagationPolicy.BACKGROUND,
     /** Preconditions. */
     public val preconditions: Preconditions? = null,
     /**

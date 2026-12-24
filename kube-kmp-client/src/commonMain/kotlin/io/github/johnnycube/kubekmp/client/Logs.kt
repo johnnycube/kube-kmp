@@ -259,7 +259,7 @@ private const val BAD_REQUEST = 400
 @InternalKubeKmpApi
 public class LogLineFramer(private val maxLineBytes: Int, private val timestamps: Boolean) {
     // Without timestamps the limit counts the text only, so a line may need room for its prefix as well.
-    private val capacity = maxLineBytes + if (timestamps) 0 else PREFIX_MAX
+    private val capacity = minOf(maxLineBytes.toLong() + if (timestamps) 0 else PREFIX_MAX, Int.MAX_VALUE - 8L).toInt()
     private var buffer = ByteArray(minOf(INITIAL, capacity))
     private var size = 0
     private var pendingCarriageReturn = false
@@ -319,9 +319,9 @@ public class LogLineFramer(private val maxLineBytes: Int, private val timestamps
     private fun append(byte: Byte, lines: MutableList<LogLine>): Boolean {
         if (!timestamps && textStart == UNDECIDED) decide(byte)
         val limit = when {
-            timestamps -> maxLineBytes
+            timestamps -> minOf(maxLineBytes, capacity)
             textStart == UNDECIDED -> Int.MAX_VALUE // at most PREFIX_MAX bytes, see decide
-            else -> textStart + maxLineBytes
+            else -> minOf(textStart.toLong() + maxLineBytes, capacity.toLong()).toInt()
         }
         if (size >= limit) {
             val start = textStart.coerceAtLeast(0)
@@ -331,7 +331,7 @@ public class LogLineFramer(private val maxLineBytes: Int, private val timestamps
             skipping = true
             return false
         }
-        if (size == buffer.size) buffer = buffer.copyOf(minOf(buffer.size * 2, capacity))
+        if (size == buffer.size) buffer = buffer.copyOf(minOf(buffer.size * 2L, capacity.toLong()).toInt())
         buffer[size++] = byte
         return true
     }

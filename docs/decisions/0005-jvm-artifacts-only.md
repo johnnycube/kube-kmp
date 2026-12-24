@@ -18,4 +18,6 @@ publication leaves them out, and nothing about iOS is promised in 1.x. Nothing a
 - The promise of 1.x covers the JVM artifacts, which Android uses.
 - The publication leaves the iOS targets out, and `checkPublication` checks that nothing it publishes names iOS
   ([0009](0009-maven-central-by-plugin.md)).
+- The JVM entry points are top-level functions, so their classes have names of their own (`KubeEngines_jvmKt`,
+  `LocalPortForward_jvmKt`) that compiled callers hold. A separate Android target later has to keep these names.
 - Same as for talos-kmp, the sibling library: its decision 0004.

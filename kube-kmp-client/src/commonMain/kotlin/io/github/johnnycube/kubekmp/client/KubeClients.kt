@@ -5,6 +5,8 @@ import io.github.johnnycube.kubekmp.transport.EnginePool
 import io.github.johnnycube.kubekmp.transport.EngineSpec
 import io.github.johnnycube.kubekmp.transport.NoCredentialSource
 import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 /**
@@ -22,10 +24,16 @@ public class KubeEngines(
     /** Engines for opted-in `http` endpoints, or null when the consumer never allows http. */
     public val plainHttp: EnginePool<HttpClientEngine>? = null,
 ) {
-    /** Closes every engine of both pools. Clients built on them fail afterwards. */
+    /**
+     * Closes both pools: no client can be built on them any more. A client that is still open keeps working, and its engine
+     * stops once it is closed too, so close the clients first.
+     */
     public suspend fun close() {
-        tls.close()
-        plainHttp?.close()
+        try {
+            tls.close()
+        } finally {
+            withContext(NonCancellable) { plainHttp?.close() }
+        }
     }
 
     public companion object
@@ -59,7 +67,9 @@ public object KubeClients {
      *   plain http pool.
      *
      * [listener] receives a redacted event per HTTP exchange; null (the default) means no request log at all.
-     * Throws [IllegalStateException] when the pool is closed.
+     * Throws [IllegalStateException] when the pool is closed. The engine is built here when the pool has none that fits, so
+     * this also throws [IllegalArgumentException] for a CA bundle that the platform cannot read and for a client identity
+     * the engine does not support, and whatever the identity's own `keyManager()` throws, a locked key store for one.
      */
     public suspend fun create(
         connection: ClusterConnection,

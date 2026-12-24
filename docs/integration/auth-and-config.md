@@ -1,14 +1,13 @@
 # Integrating kube-kmp-auth and kube-kmp-config
 
-How a consumer (the pock8s app first) uses the OIDC and kubeconfig APIs after the security hardening of
-5 December 2026. Background: `docs/reviews/2026-12-05-security-review.md`, `docs/decisions/0001-review-decisions.md`.
-The KDoc of each type is authoritative; this page explains how the pieces fit together.
+How an app uses the OIDC and kubeconfig APIs. The KDoc of each type is authoritative; this page explains how the pieces fit
+together. What a 1.x release may change is in the README, "What 1.x will keep".
 
-## Public API added or changed
+## The API
 
 ### kube-kmp-core
 
-One new file, `ServerOrigin.kt`, shared by auth, config and the coming transport.
+`ServerOrigin.kt`, shared by auth, config and transport.
 
 | Declaration | Purpose |
 | --- | --- |
@@ -18,10 +17,9 @@ One new file, `ServerOrigin.kt`, shared by auth, config and the coming transport
 
 ### kube-kmp-crypto (`io.github.johnnycube.kubekmp.crypto`)
 
-`Sha256` and `SecureRandomBytes` moved here from `kube-kmp-auth` (update imports; auth exposes the module through
-`api`). `PlatformCrypto.sha256` and `PlatformCrypto.secureRandom` are the platform implementations to pass to
-`PendingAuthorization.create` and `Pkce`. `Spki.certificatesFromPem`, `Spki.fromCertificate`, `Spki.pinSha256` and
-`Spki.pinSha256Hex` compute CA pins; the hex form goes into `ServerOrigin.withCaSpkiSha256`.
+`kube-kmp-auth` exposes the module through `api`. `PlatformCrypto.sha256` and `PlatformCrypto.secureRandom` are the platform
+implementations to pass to `PendingAuthorization.create` and `Pkce`. `Spki.certificatesFromPem`, `Spki.fromCertificate`,
+`Spki.pinSha256` and `Spki.pinSha256Hex` compute CA pins; the hex form goes into `ServerOrigin.withCaSpkiSha256`.
 
 ### kube-kmp-auth (`io.github.johnnycube.kubekmp.auth.oidc`)
 
@@ -29,7 +27,7 @@ Identity and binding
 
 | Declaration | Notes |
 | --- | --- |
-| `OidcIdentity(issuer, clientId, scopes, importedSessionId = null)` | Now a class. `issuer` is kept as configured (exact comparisons); `canonicalIssuer` and the length-prefixed `key` (`oidc1:…`) are normalised. `scopes` always contains `openid`. `imported(sessionId)` and `isImported` for tokens from an imported file. Throws for a non-https issuer, blank client id or invalid scope token |
+| `OidcIdentity(issuer, clientId, scopes, importedSessionId = null)` | `issuer` is kept as configured (exact comparisons); `canonicalIssuer` and the length-prefixed `key` (`oidc1:…`) are normalised. `scopes` always contains `openid`. `imported(sessionId)` and `isImported` for tokens from an imported file. Throws for a non-https issuer, blank client id or invalid scope token |
 | `ServerAllowList(identityKey, servers)` | `check(identity, server): ServerBinding`, `allow(server)`, `remove(server)`. One entry per endpoint |
 | `ServerBinding.Allowed(updatedList?)`, `ConsentRequired(server, reason, allowedServerCount)`, `Refused(reason)` | Outcome of `check` |
 | `ConsentReason { NEW_SERVER, CA_CHANGED }`, `RefusalReason { NOT_HTTPS, CA_NOT_VERIFIED }` | |
@@ -38,12 +36,12 @@ Tokens and ports
 
 | Declaration | Notes |
 | --- | --- |
-| `TokenSet(idToken: Secret?, refreshToken: Secret?, expiresAtEpochSeconds, obtainedAtEpochSeconds, accessToken: Secret? = null, needsReauthentication = false)` | New fields `obtainedAtEpochSeconds` and `needsReauthentication` must be persisted. `TokenSet.fromResponse(response, now)` |
+| `TokenSet(idToken: Secret?, refreshToken: Secret?, obtainedAtEpochSeconds, expiresAtEpochSeconds, accessToken: Secret? = null, needsReauthentication = false)` | Persist every property. An expiry before the issue time is refused: the two are swapped then. A store that does not know the issue time passes 0. `TokenSet.fromResponse(response, now)` |
 | `TokenResponse(idToken, refreshToken, accessToken, expiresInSeconds: Long?)` | Parsed token endpoint response |
 | `TokenExpiry.expiresAt(idTokenExpiresAt, expiresInSeconds, now)`, `refreshSkew(tokens)` | `min(exp, now + expires_in)` clamped to [30 s, 24 h]; skew `min(60 s, lifetime / 2)` |
-| `TokenStore` | Unchanged signature. May throw; failures reach the caller |
+| `TokenStore` | `load` runs before every request, under the identity's lock: fast, never waiting for the user, a throw while locked. The library keeps no copy. Failures reach the caller |
 | `TokenEndpoint.refresh(identity, refreshToken: Secret): RefreshResult` | Contract in KDoc: `InvalidGrant` only for `invalid_grant`; may throw; no redirects; nothing returned or thrown carries tokens or bodies |
-| `RefreshResult.Success(tokens: TokenResponse)`, `InvalidGrant(description)`, `TransientFailure(cause)` | `Success` now wraps a `TokenResponse` |
+| `RefreshResult.Success(tokens: TokenResponse)`, `InvalidGrant(description)`, `TransientFailure(cause)` | `Success` wraps a `TokenResponse` |
 | `TokenRevocation.revoke(identity, token: Secret, hint: TokenTypeHint): RevocationResult` | Optional, RFC 7009. `RevocationResult.Revoked`, `NotSupported`, `Failed(cause)` |
 | `IdTokenClaims.decode(idToken: Secret): IdTokenClaims?`, `validate(expectedIssuer, clientId, nonce: Secret?, now, skew = 60)`, `sameIdentityAs(other)` | Payload only, no signature check. `IdTokenProblem` enum. `email` and `preferredUsername` are sanitized display values |
 
@@ -53,8 +51,8 @@ Sessions
 | --- | --- |
 | `OidcSessionRegistry(store, endpoint, clock, scope, revocation = null, refreshTimeout = 30.seconds)` | One per process. `session(identity)` returns the one manager per identity key |
 | `OidcSessionManager` | Constructor internal. `bearerToken()`, `onUnauthorized(rejectedToken: Secret)`, `storeLogin(tokens)`, `logout(): LogoutResult`. Constants `REFRESH_COOLDOWN_SECONDS = 10`, `MIN_TOKEN_AGE_FOR_REACTIVE_REFRESH_SECONDS = 30` |
-| `SessionResult.Valid(bearerToken: Secret)`, `LoginRequired(reason)`, `Unavailable(cause)`, `RejectedByServer` | `RejectedByServer` is new |
-| `LoginReason` | Adds `ID_TOKEN_REJECTED`, `NEEDS_REAUTHENTICATION` |
+| `SessionResult.Valid(bearerToken: Secret)`, `LoginRequired(reason)`, `Unavailable(cause)`, `RejectedByServer` | `RejectedByServer`: the API server refused a fresh token |
+| `LoginReason` | Among others `ID_TOKEN_REJECTED`, `NEEDS_REAUTHENTICATION` |
 | `LogoutResult { REVOKED, NOTHING_TO_REVOKE, REVOCATION_NOT_SUPPORTED, REVOCATION_FAILED }` | Local session is gone in every case |
 | `TokenEndpointTimeoutException(timeout)` | Cause of `Unavailable` after a timeout |
 
@@ -77,29 +75,29 @@ Model and parsing
 
 | Declaration | Notes |
 | --- | --- |
-| `ClusterEntry` | Adds `certificateAuthorityFile`; `proxyUrl` replaced by `hasProxyUrl` (the value may hold proxy credentials). `toString` drops user info from `server` |
-| `UserEntry` | `token`, `clientKeyData`, `password` are `Secret`. Adds `tokenFile`, `clientCertificateFile`, `clientKeyFile`, `impersonates` |
-| `ExecConfig(command, args, env: Map<String, Secret>, apiVersion)` | Now a class; `toString` shows command, arg count, env names |
-| `AuthProviderConfig(name, config)` | Now a class; `toString` shows keys only |
+| `ClusterEntry` | `certificateAuthorityFile`; `hasProxyUrl` instead of the address (the value may hold proxy credentials). `toString` drops user info from `server` |
+| `UserEntry` | `token`, `clientKeyData`, `password` are `Secret`. `tokenFile`, `clientCertificateFile`, `clientKeyFile`, `impersonates` |
+| `ExecConfig(command, args, env: Map<String, Secret>, apiVersion)` | `toString` shows command, arg count, env names |
+| `AuthProviderConfig(name, config)` | `toString` shows keys only |
 | `Kubeconfig.fromJson(root)` | Rejects duplicate cluster, user and context names. Lists skipped entries in `skippedEntries` |
 | `Kubeconfig.fromYaml(text)` | Reads a kubeconfig file (YAML or JSON) through `KubeYaml` with `YamlLimits.Kubeconfig` and kubectl's scalar semantics. One document |
 | `Kubeconfig.fromYamlAll(text)` | Reads a `---` separated paste of several files, one `Kubeconfig` each; empty documents are skipped |
-| `Kubeconfig.parseJson(text)` | For JSON kubeconfigs |
-| `KubeconfigException(problem: KubeconfigProblem, location, detail = null)` | `MALFORMED` (location `offset N` or `line L, column C`), `NOT_AN_OBJECT`, `DUPLICATE_NAME` (location like `users[3]`, in `fromYamlAll` `document 2, users[3]`), `DUPLICATE_KEY` (a second `server:` and the like), `TOO_LARGE`, `UNSUPPORTED_YAML`, `MULTIPLE_DOCUMENTS`. `detail` is a fixed YAML reason. Never carries content |
+| `Kubeconfig.parseJson(text)` | The same as `fromYaml`, since JSON is YAML: the same limits, and a duplicate key is rejected |
+| `KubeconfigException(problem: KubeconfigProblem, location, detail = null)` | `MALFORMED` (location `line L, column C`), `NOT_AN_OBJECT`, `DUPLICATE_NAME` (location like `users[3]`, in `fromYamlAll` `document 2, users[3]`), `DUPLICATE_KEY` (a second `server:` and the like), `TOO_LARGE`, `UNSUPPORTED_YAML`, `MULTIPLE_DOCUMENTS`. `detail` is a fixed YAML reason. Never carries content |
 
 Credential plans (`CredentialPlanner.plan(user)`)
 
 | Plan | Meaning |
 | --- | --- |
 | `StaticToken(token: Secret)` | |
-| `ClientCertificate(certificatePem, privateKey: PrivateKeyMaterial)` | Not a data class. `PrivateKeyMaterial.pemBytes()`, `wipe()`, `isWiped` |
+| `ClientCertificate(certificatePem, privateKey: PrivateKeyMaterial)` | `PrivateKeyMaterial.pemBytes()`, `wipe()`, `isWiped` |
 | `Oidc(issuerUrl, clientId, clientSecret: Secret?, extraScopes)` | Issuer validated https, kept as written |
-| `ImportedOidcSession(oidc, idToken: Secret?, refreshToken: Secret?)` | New. Legacy `auth-provider: oidc` with tokens |
-| `UnsupportedUntilCloudLogin(cloud: CloudLogin)` | New. Replaces `Eks`, `Gke`, `Aks`. `CloudLogin.Eks/Gke/Aks` carry validated values and `droppedParameters`; `AzureEnvironment` enum |
-| `NeedsFiles(references: List<FileReference>)` | New. `FileReference(field: FileField, path)` with sanitized path |
+| `ImportedOidcSession(oidc, idToken: Secret?, refreshToken: Secret?)` | Legacy `auth-provider: oidc` with tokens |
+| `UnsupportedUntilCloudLogin(cloud: CloudLogin)` | `CloudLogin.Eks/Gke/Aks` carry validated values and `droppedParameters`; `AzureEnvironment` enum |
+| `NeedsFiles(references: List<FileReference>)` | `FileReference(field: FileField, path)` with sanitized path |
 | `UnsupportedExec(command, args, envNames)` | Display-safe: redacted, sanitized, env names only |
 | `UnsupportedAuthProvider(name)`, `BasicAuthUnsupported`, `Anonymous` | |
-| `Rejected(reason: RejectionReason)` | New. `INVALID_ISSUER_URL`, `INVALID_CERTIFICATE_DATA`, `INVALID_KEY_DATA`, `INCOMPLETE_CLIENT_CERTIFICATE` |
+| `Rejected(reason: RejectionReason)` | `INVALID_ISSUER_URL`, `INVALID_CERTIFICATE_DATA`, `INVALID_KEY_DATA`, `INCOMPLETE_CLIENT_CERTIFICATE` |
 
 Import report
 
@@ -239,10 +237,10 @@ class OidcLoginFlow(http: KtorOidcClient, registry: OidcSessionRegistry, random:
     suspend fun login(
         identity: OidcIdentity,
         receivers: RedirectReceiverFactory,
-        openBrowser: suspend (authorizationUrl: String) -> Unit,
+        beforeExchange: suspend () -> Unit = {},
         extraParameters: Map<String, String> = emptyMap(),
+        openBrowser: suspend (authorizationUrl: String) -> Unit,       // last: the lambda after the parentheses
     ): LoginResult
-    suspend fun login(identity, receivers, openBrowser, extraParameters = emptyMap(), beforeExchange: suspend () -> Unit): LoginResult
 }
 sealed interface LoginResult { Success(loggedIn: LoggedInIdentity); ProviderError(error, description); CallbackRejected(problem); IdTokenRejected(problem) }
 class LoggedInIdentity(identity, issuer, subject, email: String?, preferredUsername: String?) { val displayName: String }
@@ -261,8 +259,8 @@ class LoopbackRedirectReceiver : RedirectReceiver {
 ### Redirect URI
 
 The caller chooses the redirect of each login by the `RedirectReceiverFactory` it passes to `login`: the loopback
-receiver or `AppLinkRedirects`. pock8s uses the loopback redirect by default and the app link where the user turned it
-on for a cluster, as decided on 7 December 2026.
+receiver or `AppLinkRedirects`. An app can use the loopback redirect by default and the app link where the user
+turned it on for a cluster.
 
 #### Loopback
 
@@ -272,13 +270,15 @@ The redirect is RFC 8252 section 7.3 loopback, in kubelogin's form: `http://loca
 for kubelogin therefore works unchanged. `LoopbackPort.Ephemeral` picks a free port; it needs a provider that
 accepts any loopback port, as RFC 8252 requires and Dex does for public clients.
 
-The listener binds `127.0.0.1` only, before the browser opens, and fails closed with
-`RedirectPortUnavailableException` when no candidate port is free. It accepts exactly one `GET /` with a
-`Host` of `localhost:<port>` or `127.0.0.1:<port>`, passes it to `PendingAuthorization.validateCallback` (state
+The listener binds `127.0.0.1` and, where the device has it, `::1` on the same port, before the browser opens: `localhost`
+is both, and a browser may try either first. It fails closed with `RedirectPortUnavailableException` when no candidate
+port is free on both, so no other program can hold the second address and get the code. It accepts exactly one `GET /`
+with a `Host` of `localhost:<port>`, `127.0.0.1:<port>` or `[::1]:<port>`, passes it to `PendingAuthorization.validateCallback` (state
 before code; a request without the login's one `state` does not end the login, however malformed), answers with a
 static page that reflects no input (`no-store`, `no-referrer`, CSP `default-src
 'none'`) and closes. Other paths, methods, hosts and malformed heads get a static error and do not count. Heads
-are limited to 8 KiB and 10 s per connection; the whole wait to 5 minutes (`RedirectTimeoutException`);
+are limited to 8 KiB and 10 s per connection, and up to 16 connections are served side by side, so a silent one does not
+hold up the callback; the whole wait to 5 minutes (`RedirectTimeoutException`);
 cancellation closes the socket at once.
 
 #### App link
@@ -319,7 +319,8 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
   `client_secret_post`.
 - Refresh follows the `TokenEndpoint` contract: `invalid_grant` with status 400 or 401 is `InvalidGrant` (sanitized
   description), everything else `TransientFailure(OidcHttpException)`, including other OAuth errors, discovery
-  failures, timeouts and redirects. `CancellationException` is rethrown.
+  failures, timeouts and redirects. `CancellationException` is rethrown. The session manager passes on only the
+  cancellation of its own scope; one that the endpoint threw by itself is a transient failure.
 - Revocation: RFC 7009 form `token`, `token_type_hint`, client authentication. `NotSupported` without
   `revocation_endpoint`, `Failed` for anything but 200.
 - `OidcHttpException` carries operation, problem, status, the OAuth error code and the transport failure; never a
@@ -343,7 +344,9 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
 
 2. `TokenStore` on the vault. Persist every field of `TokenSet`, including `obtainedAtEpochSeconds` and
    `needsReauthentication`; call `reveal()` only to write the encrypted record. `save` must be durable before it
-   returns. Example record: `{idToken, refreshToken, accessToken, expiresAt, obtainedAt, needsReauthentication}`
+   returns, and `load` must neither be slow nor wait for the user: it runs before every request, under the identity's
+   lock. Throw while the vault is locked. A later minor release may add a property to `TokenSet`, with a default that
+   is safe for a store that does not keep it yet. Example record: `{idToken, refreshToken, accessToken, expiresAt, obtainedAt, needsReauthentication}`
    encrypted with a non-exportable Keystore key, under `identity.key`.
 
 3. Identity from a kubeconfig `Oidc(issuerUrl, clientId, clientSecret, extraScopes)` plan:
@@ -357,8 +360,8 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
    val result = loginFlow.login(
        identity,
        receivers = LoopbackRedirectReceiver.factory(),                      // 8000, then 18000
-       openBrowser = { url -> CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url)) },
-   )
+       beforeExchange = { foreground.first { it } },                        // see below
+   ) { url -> CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url)) }
    ```
 
    The app needs the `INTERNET` permission for the listener; the network security config does not apply to it,
@@ -397,8 +400,11 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
 6. Per cluster: `ClusterConnection(endpoint, tls, OidcCredentialSource(registry.session(identity),
    endpoint.origin.withCaSpkiSha256(pin.hex), allowListStore))`. `ServerAllowListStore` is the app's persisted
    allow-list per identity key. The source maps session results and bindings as in
-   `transport-and-client.md`, "Mapping the OIDC session onto CredentialSource"; it never throws except
-   cancellation.
+   `transport-and-client.md`, "Mapping the OIDC session onto CredentialSource"; it never throws except when the
+   caller is cancelled. Make one source per connection, from that connection's own `endpoint`: nothing compares the two.
+   Only use it with a connection whose certificate is verified. The allow-list sees the address and the pin, not the
+   TLS trust: a server allowed without a pin passes also over `InsecureAcknowledged`, where anybody in between would
+   get the token.
 
 7. Logout: `registry.session(identity).logout()`; revocation runs when the provider advertises an endpoint.
 
@@ -411,7 +417,7 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
 - `commonTest`: `KtorOidcClientTest` (discovery and cache, issuer and https checks, typed failures, no redirects,
   body limits declared and streamed, code exchange form, basic and post client authentication, refresh parsing,
   error mapping, timeout on virtual time, cancellation, no secrets in errors or events, provider trust, revocation),
-  `OidcCredentialSourceTest` (the mapping table, binding before every token, after a 401 too),
+  `OidcCredentialSourceTest` (the mapping table with its problems, binding before every token, after a 401 too),
   `OidcLoginFlowTest` (whole flow with a fake provider and a fake browser: success, forged state, provider error,
   nonce mismatch, missing ID token, refused code, the exchange waiting for `beforeExchange`, a failing
   `beforeExchange`, a cancel during it, also one it swallows), `AppLinkRedirectsTest` (the whole flow through the app
@@ -422,7 +428,7 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
   form).
 - `jvmTest`: `LoopbackRedirectReceiverTest` on real sockets (redirect URI form, loopback only, callback page,
   forged state, malformed queries without the one right state, wrong path, method, absolute target, oversized head,
-  Host header, taken and wildcard-held ports, fallback port, timeout, cancellation), `LoopbackLoginFlowTest` (fake provider, real loopback, simulated browser).
+  Host header, taken and wildcard-held ports, `::1`, silent connections, fallback port, timeout, cancellation), `LoopbackLoginFlowTest` (fake provider, real loopback, simulated browser).
 - Live: `LiveDexLoginTest`, gated by `KUBEKMP_IT_DEX_ISSUER`; see `kube-kmp-auth-ktor/dex/README.md`.
 
 ## Kubeconfig import
@@ -463,13 +469,13 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
 | --- | --- | --- | --- |
 | `CLUSTER_NOT_FOUND` | BLOCKING | `context.cluster` | "The context points to a cluster that is not in the file." Skip the context |
 | `USER_NOT_FOUND` | BLOCKING | `context.user` | "The context points to a user that is not in the file." Skip the context |
-| `SERVER_URL_INVALID` | BLOCKING | `cluster.server` | "The server address is not a valid http or https URL." Skip |
+| `SERVER_URL_INVALID` | BLOCKING | `cluster.server` | "The server address is not a valid http or https URL." Skip. The rules are those of `ServerEndpoint`: no `_` in the host, plain names in the path |
 | `SERVER_URL_HAS_USER_INFO` | BLOCKING | `cluster.server` | "The server address contains a user name or password." Skip; never show the URL as written |
 | `SERVER_URL_HAS_QUERY` | BLOCKING | `cluster.server` | "The server address contains a query." Skip |
 | `SERVER_URL_HAS_FRAGMENT` | BLOCKING | `cluster.server` | "The server address contains a fragment." Skip |
 | `SKIP_VERIFY_WITH_CA` | BLOCKING | `cluster.insecure-skip-tls-verify` | "The file both disables certificate checks and provides a CA." Skip; the user must choose one in the file |
-| `CA_DATA_INVALID` | BLOCKING | `cluster.certificate-authority-data` | "The CA certificate in the file is not valid." Skip |
-| `TLS_SERVER_NAME_INVALID` | BLOCKING | `cluster.tls-server-name` | "The TLS server name is not a host name." Skip |
+| `CA_DATA_INVALID` | BLOCKING | `cluster.certificate-authority-data` | "The CA certificate in the file is not valid." Skip. Also a bundle that holds a private key |
+| `TLS_SERVER_NAME_INVALID` | BLOCKING | `cluster.tls-server-name` | "The TLS server name is not a host name." Skip. The rules are those of `TlsConfig.serverName`: a DNS name, no `_`, no dot at the end |
 | `PLAINTEXT_HTTP` | NEEDS_OPT_IN | `cluster.server` | Opt-in "Connect without encryption". Badge permanently. Credentials are never sent (see next row) |
 | `INSECURE_SKIP_TLS_VERIFY` | NEEDS_OPT_IN | `cluster.insecure-skip-tls-verify` | Opt-in "Connect without verifying the certificate". Badge permanently. Never on production. Without opt-in, offer to import with verification on |
 | `FILE_NOT_READ` | NEEDS_INPUT | `cluster.certificate-authority`, `user.client-certificate`, `user.client-key`, `user.tokenFile` | "The file refers to a file on another computer." Offer a file picker for that field; show the sanitized path from the plan's `FileReference` as a hint. Never resolve the path |
@@ -478,7 +484,7 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
 | `AUTH_PROVIDER_UNSUPPORTED` | NEEDS_INPUT | `user.auth-provider` | Show the provider name and ask for a replacement credential |
 | `BASIC_AUTH_UNSUPPORTED` | NEEDS_INPUT | `user.username` | "Kubernetes no longer supports user name and password." Ask for a replacement credential |
 | `CREDENTIAL_INVALID` | NEEDS_INPUT | `user` | Show the plan's `RejectionReason` and ask for a replacement credential |
-| `PROXY_URL_UNSUPPORTED` | WARNING | `cluster.proxy-url` | "Proxies are not supported; the app connects directly." The cluster may be unreachable |
+| `PROXY_URL_UNSUPPORTED` | WARNING | `cluster.proxy-url` | "The proxy in the file is ignored." The connection is direct, or goes through the proxy of the system if one is set. The cluster may be unreachable |
 | `CREDENTIALS_WITHHELD_OVER_HTTP` | WARNING | `cluster.server` | "Your credential will not be sent over an unencrypted connection; requests run anonymously" |
 | `IMPERSONATION_UNSUPPORTED` | WARNING | `user.as` | "Impersonation is ignored; requests run as the user itself, which may have more rights" |
 | `IMPORTED_SESSION_UNVERIFIED` | WARNING | `user.auth-provider` | "Uses a session copied from the file. Log in to replace it." Mark the identity as unverified until login |

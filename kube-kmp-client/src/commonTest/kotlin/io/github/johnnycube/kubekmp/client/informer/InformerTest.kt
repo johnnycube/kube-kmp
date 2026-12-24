@@ -1,10 +1,13 @@
 package io.github.johnnycube.kubekmp.client.informer
 
+import io.github.johnnycube.kubekmp.client.KubeClient
 import io.github.johnnycube.kubekmp.client.ListOptions
 import io.github.johnnycube.kubekmp.client.MockApi
 import io.github.johnnycube.kubekmp.client.WatchBody
 import io.github.johnnycube.kubekmp.client.WatchOptions
+import io.github.johnnycube.kubekmp.client.podList
 import io.github.johnnycube.kubekmp.core.GroupVersionResource
+import io.github.johnnycube.kubekmp.core.KubeClientClosedException
 import io.github.johnnycube.kubekmp.core.KubeException
 import io.github.johnnycube.kubekmp.core.KubeObject
 import io.github.johnnycube.kubekmp.core.KubeStatus
@@ -15,6 +18,7 @@ import io.github.johnnycube.kubekmp.core.UnauthenticatedReason
 import io.github.johnnycube.kubekmp.core.WatchEvent
 import io.github.johnnycube.kubekmp.transport.Backoff
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -145,7 +150,7 @@ class InformerTest {
         assertEquals("10", api.seen.last().url.parameters["resourceVersion"])
         // A 2xx alone is not enough: the server may still refuse the watch with an ERROR event.
         assertIs<InformerState.Reconnecting>(snapshots.last().state)
-        testScheduler.advanceTimeBy(InformerMachine.WATCH_SETTLE)
+        testScheduler.advanceTimeBy(InformerOptions.WATCH_SETTLE)
         runCurrent()
         assertEquals(InformerState.Synced, snapshots.last().state)
         assertFalse(snapshots.last().isStale)
@@ -176,7 +181,7 @@ class InformerTest {
         runCurrent()
         val reconnecting = assertIs<InformerState.Reconnecting>(states.last())
         assertEquals(TransportFailure.Timeout(TimeoutPhase.READ), assertIs<KubeException.Transport>(reconnecting.cause).failure)
-        testScheduler.advanceTimeBy(1.seconds + InformerMachine.WATCH_SETTLE)
+        testScheduler.advanceTimeBy(1.seconds + InformerOptions.WATCH_SETTLE)
         runCurrent()
         assertEquals(4, api.seen.size)
         assertEquals(InformerState.Synced, states.last())
@@ -204,7 +209,7 @@ class InformerTest {
         runCurrent()
         val reconnecting = assertIs<InformerState.Reconnecting>(states.last())
         assertEquals(TransportFailure.Timeout(TimeoutPhase.WATCH_IDLE), assertIs<KubeException.Transport>(reconnecting.cause).failure)
-        testScheduler.advanceTimeBy(1.seconds + InformerMachine.WATCH_SETTLE)
+        testScheduler.advanceTimeBy(1.seconds + InformerOptions.WATCH_SETTLE)
         runCurrent()
         assertEquals("11", api.seen.last().url.parameters["resourceVersion"])
         assertEquals(InformerState.Synced, states.last())
@@ -236,11 +241,11 @@ class InformerTest {
         testScheduler.advanceTimeBy(1.seconds + 1.milliseconds)
         runCurrent()
         val expired = """{"kind":"Status","status":"Failure","reason":"Expired","message":"too old resource version","code":410}"""
-        testScheduler.advanceTimeBy(InformerMachine.WATCH_SETTLE / 2)
+        testScheduler.advanceTimeBy(InformerOptions.WATCH_SETTLE / 2)
         second.line("""{"type":"ERROR","object":$expired}""")
         second.end()
         runCurrent()
-        testScheduler.advanceTimeBy(InformerMachine.WATCH_SETTLE)
+        testScheduler.advanceTimeBy(InformerOptions.WATCH_SETTLE)
         runCurrent()
         val afterTheFailure = states.drop(states.indexOfFirst { it.first is InformerState.Reconnecting })
         assertEquals(listOf(InformerState.Synced to "50"), afterTheFailure.filter { it.first == InformerState.Synced }, "$states")
@@ -271,6 +276,123 @@ class InformerTest {
         source.listResults += { throw KubeException.Unauthenticated(UnauthenticatedReason.LOGIN_REQUIRED, "login") }
         val all = Informer(source, KubeObjectIdentity, options, Random(1)).snapshots.toList()
         assertIs<InformerState.Unauthenticated>(all.last().state)
+    }
+
+    @Test
+    fun aClosedClientCompletesTheSnapshotsWhereverItIsFound() = runTest {
+        val closedOnList = FakeSource()
+        closedOnList.listResults += { throw KubeClientClosedException(maybeSent = false) }
+        val first = Informer(closedOnList, KubeObjectIdentity, options, Random(1)).snapshots.toList()
+        assertEquals(listOf<InformerState>(InformerState.Loading), first.map { it.state })
+
+        val closedOnWatch = FakeSource()
+        closedOnWatch.listResults += { InformerPage(listOf(pod("a", "1")), "10", null) }
+        val second = async { Informer(closedOnWatch, KubeObjectIdentity, options, Random(1)).snapshots.toList() }
+        closedOnWatch.watches.receive().send(KubeClientClosedException(maybeSent = true))
+        assertEquals(InformerState.Synced, second.await().last().state)
+        assertEquals(1, closedOnWatch.watchCalls.size)
+    }
+
+    @Test
+    fun closingTheRealClientCompletesTheSnapshots() = runTest {
+        val watch = WatchBody()
+        val api = MockApi(this)
+            .json("""{"kind":"PodList","metadata":{"resourceVersion":"10"},"items":[]}""")
+            .stream(watch.channel)
+        val client = api.client()
+        val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
+        val snapshots = async { client.informer(pods.inNamespace("shop"), options, Random(1)).snapshots.toList() }
+        runCurrent()
+        assertEquals(2, api.seen.size)
+        client.close()
+        assertEquals(InformerState.Synced, snapshots.await().last().state)
+        assertEquals(2, api.seen.size)
+    }
+
+    @Test
+    fun closingTheRealClientEndsAWaitAtOnce() = runTest {
+        val table = """{"kind":"Table","metadata":{"resourceVersion":"10"},"columnDefinitions":[],"rows":[]}"""
+        val refused = MockApi(this).status(403, "Forbidden")
+        val broken = MockApi(this).status(500, "InternalError")
+        val unwatchable = MockApi(this).json(table).status(405, "MethodNotAllowed").json(table)
+        val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true).inNamespace("shop")
+        val long = InformerOptions(backoff = Backoff(initial = 1.minutes, max = 1.minutes), parkedRetry = 10.minutes)
+        val waits = mapOf<String, Pair<MockApi, (KubeClient) -> Informer<*>>>(
+            "forbidden" to (refused to { it.informer(pods, long, Random(1)) }),
+            "backoff" to (broken to { it.informer(pods, long, Random(1)) }),
+            "polling" to (unwatchable to { it.tableInformer(pods, long, Random(1)) }),
+        )
+        for ((name, wait) in waits) {
+            val (api, informer) = wait
+            val client = api.client()
+            val snapshots = async { informer(client).snapshots.toList() }
+            runCurrent()
+            val asked = api.seen.size
+            val before = testScheduler.currentTime
+            client.close()
+            val last = snapshots.await().last()
+            assertEquals(before, testScheduler.currentTime, "$name: no time passed")
+            assertEquals(asked, api.seen.size, name)
+            assertTrue(last.state != InformerState.Loading && last.state != InformerState.Synced, "$name: ${last.state}")
+        }
+    }
+
+    @Test
+    fun aFailedLaterPageIsAskedAgainAndTheEarlierPagesAreKept() = runTest {
+        val api = MockApi(this)
+            .json(podList("10", "next", "a"))
+            .status(429, "TooManyRequests", "slow down", "Retry-After" to "2")
+            .json(podList("10", null, "b"))
+            .stream(WatchBody().channel)
+        val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
+        val snapshots = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch { api.client().informer(pods.inNamespace("shop"), options, Random(1)).snapshots.collect { snapshots += it } }
+        testScheduler.advanceTimeBy(2.seconds - 1.milliseconds)
+        runCurrent()
+        assertEquals(2, api.seen.size, "Retry-After counts")
+        testScheduler.advanceTimeBy(2.milliseconds)
+        runCurrent()
+        assertEquals(listOf(null, "next", "next"), api.seen.take(3).map { it.url.parameters["continue"] })
+        assertEquals(listOf("a", "b"), snapshots.last().items.map { it.name })
+        assertEquals(listOf(InformerState.Loading, InformerState.Synced), snapshots.map { it.state })
+        job.cancel()
+    }
+
+    @Test
+    fun aCancellationOfTheSourceIsALostConnectionAndNoSilentEnd() = runTest {
+        val source = FakeSource()
+        source.listResults += { throw CancellationException("the source's own") }
+        source.listResults += { InformerPage(listOf(pod("a", "1")), "10", null) }
+        val snapshots = mutableListOf<InformerSnapshot<KubeObject>>()
+        val job = launch { Informer(source, KubeObjectIdentity, options, Random(1)).snapshots.collect { snapshots += it } }
+        runCurrent()
+        assertIs<InformerState.Reconnecting>(snapshots.last().state)
+        testScheduler.advanceTimeBy(1.seconds + 1.milliseconds)
+        source.watches.receive().send(CancellationException("the source's own"))
+        runCurrent()
+        assertIs<InformerState.Reconnecting>(snapshots.last().state)
+        testScheduler.advanceTimeBy(2.seconds + 1.milliseconds)
+        source.watches.receive().send(WatchEvent.Bookmark("11"))
+        runCurrent()
+        assertEquals(InformerState.Synced, snapshots.last().state)
+        job.cancel()
+    }
+
+    @Test
+    fun aFailedListIsShownAtOnceAndNotRepeatedUnderneath() = runTest {
+        val api = MockApi(this).status(503, "ServiceUnavailable")
+            .json("""{"kind":"PodList","metadata":{"resourceVersion":"10"},"items":[]}""")
+            .stream(WatchBody().channel)
+        val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
+        val states = mutableListOf<InformerState>()
+        val job = launch { api.client().informer(pods.inNamespace("shop"), options, Random(1)).snapshots.collect { states += it.state } }
+        runCurrent()
+        assertIs<InformerState.Reconnecting>(states.last())
+        assertEquals(1, api.seen.size)
+        testScheduler.advanceTimeBy(1.seconds + 1.milliseconds)
+        runCurrent()
+        assertEquals(InformerState.Synced, states.last())
+        job.cancel()
     }
 
     @Test
@@ -356,5 +478,39 @@ class InformerTest {
         advanceUntilIdle()
         assertEquals(0, source.listCalls.size)
         assertEquals(0, source.watchCalls.size)
+    }
+
+    @Test
+    fun oneObjectPastTheDepthLimitParksTheInformerUntilItIsGone() = runTest {
+        val deep = """{"kind":"Pod","metadata":{"name":"deep","resourceVersion":"11"},"spec":${"[".repeat(300)}${"]".repeat(300)}}"""
+        val watch = WatchBody()
+        val last = WatchBody()
+        val api = MockApi(this)
+            .json("""{"kind":"PodList","metadata":{"resourceVersion":"10"},"items":[]}""")
+            .stream(watch.channel)
+            .json("""{"kind":"PodList","metadata":{"resourceVersion":"11"},"items":[$deep]}""")
+            .json("""{"kind":"PodList","metadata":{"resourceVersion":"12"},"items":[]}""")
+            .stream(last.channel)
+        val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
+        val states = mutableListOf<InformerState>()
+        val job = launch {
+            api.client().informer(pods.inNamespace("shop"), options, Random(1)).snapshots.collect { states += it.state }
+        }
+        runCurrent()
+        watch.line("""{"type":"ADDED","object":$deep}""")
+        runCurrent()
+        assertIs<KubeException.Decode>(assertIs<InformerState.OverLimit>(states.last()).error)
+        testScheduler.advanceTimeBy(59.seconds)
+        runCurrent()
+        assertEquals(2, api.seen.size, "nothing is asked again meanwhile")
+        testScheduler.advanceTimeBy(1.seconds + 1.milliseconds)
+        runCurrent()
+        assertEquals(3, api.seen.size, "a list, which has the object too")
+        assertIs<InformerState.OverLimit>(states.last())
+        testScheduler.advanceTimeBy(1.minutes + 1.milliseconds)
+        runCurrent()
+        assertEquals("12", api.seen.last().url.parameters["resourceVersion"])
+        assertEquals(InformerState.Synced, states.last())
+        job.cancel()
     }
 }

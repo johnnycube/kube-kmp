@@ -13,7 +13,7 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * YAML for Kubernetes: decoding to and encoding from the kotlinx.serialization JSON tree.
  *
- * Exists because YAML is the format of kubeconfigs, manifests and descriptors, and because every general-purpose
+ * Exists because YAML is the format of kubeconfigs and manifests, and because every general-purpose
  * YAML library either gets Kubernetes semantics wrong (`on` versus `"on"`, `0644`) or is unsafe on hostile input
  * (stack overflow on deep nesting, billion laughs, input echoed in error messages). See decision 0002.
  *
@@ -23,18 +23,18 @@ import kotlin.coroutines.cancellation.CancellationException
  * thread for large inputs.
  *
  * Accepted: YAML 1.1 and 1.2 streams, anchors and aliases within one document, merge keys (with
- * [YamlSchema.Kubernetes]), the core tags `!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!map`, `!!seq`, and
+ * [YamlSchema.KUBERNETES]), the core tags `!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!map`, `!!seq`, and
  * `!!binary` and `!!timestamp` as strings. Rejected: duplicate keys, non-scalar keys, every other tag, aliases to
  * anchors in other documents or to nodes that are still open, and numbers JSON cannot hold (`.inf`, `.nan`).
  */
 public object KubeYaml {
     /**
-     * Decodes a stream that holds at most one document, such as a kubeconfig or a descriptor. An empty stream gives
-     * `JsonNull`. Throws [YamlDecodeException] of kind [YamlDecodeException.Kind.Unsupported] for several documents.
+     * Decodes a stream that holds at most one document, such as a manifest. An empty stream gives
+     * `JsonNull`. Throws [YamlDecodeException] of kind [YamlDecodeException.Kind.UNSUPPORTED] for several documents.
      */
-    public fun decode(text: String, limits: YamlLimits = YamlLimits.Kubeconfig, schema: YamlSchema = YamlSchema.Kubernetes): JsonElement {
+    public fun decode(text: String, limits: YamlLimits = YamlLimits.Manifests, schema: YamlSchema = YamlSchema.KUBERNETES): JsonElement {
         val documents = build(text, limits, schema, withPositions = false).documents
-        if (documents.size > 1) throw YamlDecodeException(Kind.Unsupported, 0, 0, "expected one document, found ${documents.size}")
+        if (documents.size > 1) throw YamlDecodeException(Kind.UNSUPPORTED, 0, 0, "expected one document, found ${documents.size}")
         return documents.firstOrNull() ?: JsonNull
     }
 
@@ -42,7 +42,7 @@ public object KubeYaml {
     public fun decodeAll(
         text: String,
         limits: YamlLimits = YamlLimits.Manifests,
-        schema: YamlSchema = YamlSchema.Kubernetes,
+        schema: YamlSchema = YamlSchema.KUBERNETES,
     ): List<JsonElement> = build(text, limits, schema, withPositions = false).documents
 
     /**
@@ -52,7 +52,7 @@ public object KubeYaml {
     public fun decodeAllWithPositions(
         text: String,
         limits: YamlLimits = YamlLimits.Manifests,
-        schema: YamlSchema = YamlSchema.Kubernetes,
+        schema: YamlSchema = YamlSchema.KUBERNETES,
     ): List<YamlDocument> {
         val builder = build(text, limits, schema, withPositions = true)
         return builder.documents.mapIndexed { index, element -> YamlDocument(element, builder.positions[index]) }
@@ -82,7 +82,7 @@ public object KubeYaml {
     private fun build(text: String, limits: YamlLimits, schema: YamlSchema, withPositions: Boolean): TreeBuilder {
         // codePointLimit of the parser is per document; this bound covers the whole stream and costs nothing.
         if (text.length > limits.maxInputChars) {
-            throw YamlDecodeException(Kind.Limit, 0, 0, "input exceeds ${limits.maxInputChars} characters")
+            throw YamlDecodeException(Kind.LIMIT, 0, 0, "input exceeds ${limits.maxInputChars} characters")
         }
         val settings = LoadSettings(
             label = "yaml",
@@ -100,15 +100,15 @@ public object KubeYaml {
             throw e
         } catch (e: MarkedYamlEngineException) {
             val mark = e.problemMark ?: e.contextMark
-            throw YamlDecodeException(Kind.Syntax, mark.line1(), mark.column1(), ParserErrors.reason(e.problem))
+            throw YamlDecodeException(Kind.SYNTAX, mark.line1(), mark.column1(), ParserErrors.reason(e.problem))
         } catch (e: ReaderException) {
             val (line, column) = ParserErrors.position(text, e.position)
-            throw YamlDecodeException(Kind.Syntax, line, column, "special characters are not allowed")
+            throw YamlDecodeException(Kind.SYNTAX, line, column, "special characters are not allowed")
         } catch (_: YamlEngineException) {
-            throw YamlDecodeException(Kind.Syntax, 0, 0, "malformed YAML")
+            throw YamlDecodeException(Kind.SYNTAX, 0, 0, "malformed YAML")
         } catch (_: Exception) {
             // Anything else from the parser is a defect there. Its message may quote input, so none of it is kept.
-            throw YamlDecodeException(Kind.Syntax, 0, 0, "malformed YAML")
+            throw YamlDecodeException(Kind.SYNTAX, 0, 0, "malformed YAML")
         }
         return builder
     }

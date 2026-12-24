@@ -145,7 +145,7 @@ class KubeExceptionTest {
     @Test
     fun statusReadsExpiredContinueToken() {
         val status = KubeStatus.fromJson(
-            KubeJson.parseObject("""{"kind":"Status","code":410,"reason":"Expired","metadata":{"continue":"abc"}}""").element,
+            KubeJson.parseObject("""{"kind":"Status","code":410,"reason":"Expired","metadata":{"continue":"abc"}}"""),
         )
         assertEquals("abc", status.continueToken)
     }

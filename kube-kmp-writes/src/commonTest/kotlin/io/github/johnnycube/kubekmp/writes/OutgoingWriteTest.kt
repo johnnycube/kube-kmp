@@ -20,6 +20,7 @@ class OutgoingWriteTest {
         body: ByteArray? = """{"data":{"password":"aHVudGVyMg=="}}""".encodeToByteArray(),
         query: List<Pair<String, String>> = listOf("dryRun" to "All", "fieldManager" to "pock8s"),
         group: String = "",
+        subresource: String? = null,
         attempt: Int = 1,
         earlierFailures: List<KubeException> = emptyList(),
     ) = OutgoingWrite(
@@ -31,7 +32,7 @@ class OutgoingWriteTest {
         group = group,
         version = version,
         resource = resource,
-        subresource = null,
+        subresource = subresource,
         namespace = "shop",
         name = "db",
         query = query,
@@ -77,6 +78,14 @@ class OutgoingWriteTest {
         assertFailsWith<IllegalArgumentException> { write(server = "") }
         assertFailsWith<IllegalArgumentException> { write(version = "") }
         assertFailsWith<IllegalArgumentException> { write(resource = "") }
+    }
+
+    @Test
+    fun anObjectWriteNamesNoSubresourceThatLeadsIntoAWorkload() {
+        for (name in listOf("exec", "attach", "portforward", "proxy")) {
+            assertFailsWith<IllegalArgumentException>(name) { write(resource = "pods", subresource = name) }
+        }
+        assertEquals("scale", write(resource = "replicasets", group = "apps", subresource = "scale").subresource)
     }
 
     @Test

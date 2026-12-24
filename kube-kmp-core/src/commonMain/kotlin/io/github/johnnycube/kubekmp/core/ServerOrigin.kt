@@ -190,7 +190,10 @@ public class WebUrl private constructor(
     }
 }
 
-/** Why a URL was rejected. The input itself is never part of an exception, because it may carry a password. */
+/**
+ * Why a URL was rejected. The input itself is never part of an exception, because it may carry a password. New values may be
+ * added; keep an `else` branch.
+ */
 public enum class UrlProblem {
     EMPTY,
     TOO_LONG,
