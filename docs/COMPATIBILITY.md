@@ -2,14 +2,14 @@
 
 Which kube-kmp version can talk to which Kubernetes version. As of 24 December 2026.
 
-No version is recorded as tested yet: that takes result files committed with a release, and none are. The last run by hand,
-of `main` on 24 December 2026, passed all 62 live tests on each of 1.34, 1.35, 1.36 and 1.37, on k3s.
+1.0.0 is tested on each of 1.34, 1.35, 1.36 and 1.37: all 62 live tests passed on 24 December 2026, by hand on a development machine,
+on k3s and not on kind (note 6). No version before it has committed result files, so none of them is recorded as tested.
 
 A cell has one of three states:
 
 | State | Meaning |
 | --- | --- |
-| **tested** | A live test of that library version ran against a cluster of that Kubernetes minor and passed, and its result file is committed under `docs/compatibility/<version>/`: library commit, server version, result per test. The run is of the release's last commit that changes the library; the release commit after it changes only the version, the API baseline and the documents |
+| **tested** | A live test of that library version ran against a cluster of that Kubernetes minor (kind in the workflow; k3s for 1.0.0, note 6) and passed, and its result file is committed under `docs/compatibility/<version>/`: library commit, server version, result per test. The run is of the release's last commit that changes the library; the release commit after it changes only the version, the API baseline and the documents |
 | **expected** | No recorded test. The server features that library version uses exist in that Kubernetes minor, see "What decides compatibility" |
 | **not supported** | Below the floor of the feature list. It may work; nobody checks it and no fix is promised |
 
@@ -32,7 +32,8 @@ the tested window, and nothing is promised for them. Below the floor the state i
 | 0.3.1 | best effort (expected down to the floor below) | expected (5) | expected (5) | expected (5) | expected (5) |
 | 0.4.0 | best effort (expected down to the floor below) | expected (5) | expected (5) | expected (5) | expected (5) |
 | 0.5.0 | best effort (expected down to the floor below) | expected (5) | expected (5) | expected (5) | expected (5) |
-| next (`main`) | best effort (expected down to the floor below) | expected (6) | expected (6) | expected (6) | expected (6) |
+| 1.0.0 | best effort (expected down to the floor below) | tested (6) | tested (6) | tested (6) | tested (6) |
+| next (`main`) | best effort (expected down to the floor below) | expected | expected | expected | expected |
 
 The four numbered columns are the four newest Kubernetes minors: the window kube-kmp tests, as decided on
 7 December 2026. Older versions are best effort down to the floor the feature list gives: "expected", never
@@ -53,10 +54,19 @@ The runs behind the numbers. "The live suite" is the one of the version it ran o
 5. 0.3.0 to 0.5.0: no run of the whole suite for a released version. On 9 December 2026, before 0.3.0, 53 of 53 passed by hand on
    k3s `v1.34.11+k3s1` and `v1.37.3+k3s1`; the library changed between that run and the tag. For 0.4.0, `LiveApplyTest` was run by
    hand on k3s `v1.37.3+k3s1`.
-6. `main`, the code that becomes 1.0.0: no run on kind yet. On 24 December 2026, by hand on k3s, 62 of 62 passed, none
-   skipped, on each of `v1.34.11+k3s1`, `v1.35.5+k3s1`, `v1.36.7+k3s1` and `v1.37.3+k3s1`. That run showed one difference between
-   the minors: for a missing Service, asked for without a port number, 1.34 to 1.36 answer 404, where 1.37 finds no
-   endpoints. The KDoc of `ServiceProxyFailure` says so, and the test takes either answer.
+6. 1.0.0: 62 of 62 passed, none skipped, on each of `v1.34.11+k3s1`, `v1.35.5+k3s1`, `v1.36.7+k3s1` and `v1.37.3+k3s1`, on
+   24 December 2026, for commit 03be92d, the last one that changes the library. No run on GitHub and none on kind is recorded for it:
+   this one was made by hand on a development machine, with `images.sh`, `samples.sh`, the test classes and `results.py` of
+   `compatibility.yml`, against one throwaway k3d cluster per minor, one at a time, from the images `rancher/k3s:v1.34.11-k3s1`,
+   `rancher/k3s:v1.35.5-k3s1`, `rancher/k3s:v1.36.7-k3s1` and `rancher/k3s:v1.37.3-k3s1`. So the patch versions are those of k3s, not
+   those of the kind images below. The result files in [docs/compatibility/1.0.0/](compatibility/1.0.0/) name each image by digest,
+   and the last commit that changes the library, the one directly before the release commit.
+   What differed from the workflow, beside k3d and k3s: `samples.sh` reads the admin kubeconfig where kind has it,
+   `/etc/kubernetes/admin.conf`, and in each k3s node that path was a symlink to k3s's own kubeconfig, made by hand; the cluster had no
+   Traefik, no k3d load balancer, and three CPUs at most; Gradle ran with the limits of that machine. The tests, the images they
+   start and the rule that none may be skipped were the same.
+   The minors differ in one answer the suite sees: for a missing Service, asked for without a port number, 1.34 to 1.36 answer 404,
+   where 1.37 finds no endpoints. The KDoc of `ServiceProxyFailure` says so, and the test takes either answer.
 
 What the code and its documentation call "seen on 1.37" (the wording of apply, exec and port-forward failures) comes from k3s
 `v1.37.3+k3s1` with containerd.
@@ -122,9 +132,9 @@ attempt `n` and the test reports; GitHub keeps it 90 days. Nothing is committed 
 | **no result** | The job stopped before its tests ran: kind, the node image, the image pulls or the sample workloads. It still records a result file without tests, and the row says "stopped before the tests"; "no result file" means the job did not get that far. The job's log says which |
 
 A result file names the library commit, the kind version, the node image and the server's own `gitVersion` as
-`/version` answers it; the job fails when that minor is not the column's. A green run is "tested" for that commit
-only, and changes no cell of the matrix above by itself: a release commits the result files of its run and sets its row
-(`CONTRIBUTING.md`, "The tag").
+`/version` answers it (those of 1.0.0 name k3d and its k3s image instead, note 6); the job fails when that minor is not the
+column's. A green run is "tested" for that commit only, and changes no cell of the matrix above by itself: a
+release commits the result files of its run and sets its row (`CONTRIBUTING.md`, "The tag").
 
 **A rerun.** "Re-run failed jobs" runs the failed minors and the job "Summary" again, as attempt 2 (3, ...) of the
 same run, for the same commit. Each attempt uploads its own artifact, and the summary takes the newest attempt of
@@ -206,7 +216,7 @@ the cluster is set up, and `docs/integration/` describes them.
 ## Why the test matrix is built like this
 
 - **kind, not k3d:** kind runs the upstream API server on etcd, which is what a column "1.36" should mean; k3s is a
-  distribution with its own datastore layer. k3d is used for work by hand.
+  distribution with its own datastore layer. k3d is used for work by hand, and was for the recorded run of 1.0.0 (note 6).
 - **The tests hold on a fresh cluster and on an old one.** The paging test goes through namespaces, because kind has a single
   deployment in `kube-system`. The 410 test watches a custom resource whose definition it has just created: a cluster
   minutes old answers a watch from version 1 by replaying every object from its watch cache, not with a 410.

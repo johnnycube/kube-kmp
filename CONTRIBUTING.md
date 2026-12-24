@@ -16,7 +16,8 @@ vulnerability privately, see [SECURITY.md](SECURITY.md).
 3. Write the test first. A bug fix starts with a test that fails without it.
 4. Run `./gradlew build detektCheck`. It must pass; CI runs the same.
 5. A change of the public API comes with its dumps (`./gradlew updateKotlinAbi`). A change that a user of the library notices
-   gets a line in `docs/releases/unreleased.md`, and the README and the KDoc say the same as the code.
+   gets a line in `docs/releases/unreleased.md` (after a release the first such change makes that file again), and the README and
+   the KDoc say the same as the code.
 6. Keep commits small and coherent, with a plain message in the imperative and the reason in its body when the change does not
    show it.
 7. Open the pull request against `main` and say what you ran, and what you did not.
@@ -257,13 +258,12 @@ The rules a user can rely on are in the README, ["What 1.x will keep"](README.md
   classifies every public entry, and `ClientWritesApiTest` ties it to the dumps and writes what it expects to
   `build/public-api/`.
 - The public API is frozen for 1.x. `checkApiBaseline`, part of `check`, holds the dumps to `compatibility/api-baseline/`, the
-  dumps of each x.y.0 release, and to 1.0.0's before that release: a change that compiled code would notice fails it, even
-  after `updateKotlinAbi`. Until 1.0.0 is tagged an intended change of the API deletes `compatibility/api-baseline/1.0.0/` and
-  takes it again, `python3 compatibility/api_baseline.py take 1.0.0`; the header of that script says which change is a break
+  dumps of each x.y.0 release: a change that compiled code would notice fails it, even after `updateKotlinAbi`. No baseline is
+  written again: a break needs a new major version. The header of `compatibility/api_baseline.py` says which change is a break
   under each rule. After a release the first growth sets the next minor version in `build.gradle.kts`.
 - The files `PublicApi*.kt` of `consumer-check` use every public declaration with named arguments, and `PositionalCallsTest`
   calls by position what has neighbouring parameters of one type. Add new declarations there; `PublicApiTest` finds one that
-  either misses, leaving out what `internal.txt` and `experimental.txt` list. From 1.0 on a line of them is never changed or
+  either misses, leaving out what `internal.txt` and `experimental.txt` list. A line of them is never changed or
   removed; nothing but the review sees one that is, so look at the diff of these files in every change. The opt-in to the
   writes stands on a class or a function there, never on the file.
 - A declaration of a release never needs an opt-in it did not need then. The check reads `@KubeWriteApi` and `@InsecureTlsApi`
@@ -384,12 +384,13 @@ GitHub release, and the maintainer publishes both.
 ### The tag
 
 1. Set the version in `build.gradle.kts`, and rename `docs/releases/unreleased.md` to `docs/releases/v<version>.md`. If a
-   draft of `v<version>.md` is there already, as for 1.0.0, do not rename: take what `unreleased.md` has into the draft, as
+   draft of `v<version>.md` is there already, do not rename: take what `unreleased.md` has into the draft, as
    its comment says, and delete `unreleased.md`.
 2. Run `compatibility.yml` on the last commit that changes the library. Take the result file of each minor, `<minor>.json`, from
    the artifacts of that run and commit it unchanged as `docs/compatibility/<version>/<minor>.json`. `python3
    compatibility/results.py summary --results docs/compatibility/<version> --commit <that commit> <minor> ...` has to pass. Then the
-   row of the version in `docs/COMPATIBILITY.md` says "tested", with a note that names the commit and the run. The release
+   row of the version in `docs/COMPATIBILITY.md` says "tested", with a note that names the commit and the run. (The run of
+   1.0.0 was made by hand, on k3s, before the workflow could run in this repository: `docs/COMPATIBILITY.md`, note 6.) The release
    commit, which holds all this, changes only the version, the baseline and the documents. Finish the notes, and
    what `SECURITY.md`, the roadmap and the README say of the version: in the README that is "Status", "Getting started" and
    the coordinates a reader copies (`git grep -n 'io.github.johnnycube:kube-kmp-' README.md docs/integration`). Then

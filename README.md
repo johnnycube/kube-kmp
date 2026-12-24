@@ -26,9 +26,6 @@ dependencies {
 }
 ```
 
-1.0.0 is not released yet, so nothing serves these coordinates. Until it is, use a checkout as an included build, as below:
-of `main` for the API this page shows, or of the newest tag, `v0.5.0`, which has an older one.
-
 | Artifact | What it is for |
 | --- | --- |
 | `kube-kmp-client` | Discovery, reads, watches, the informer and logs, and what its writer does. It brings core, transport and stream |
@@ -53,9 +50,9 @@ work or not.
 includeBuild("../kube-kmp")
 ```
 
-A project needs Kotlin 2.3.0 or newer and Java 17, an Android app a `minSdk` of 30 and what "Android" below says. Every call
-is a suspend function, so the examples stand in a coroutine. Make the engines once per process and a client per cluster, and
-close both:
+With the published artifacts, a project needs Kotlin 2.3.0 or newer and Java 17, an Android app a `minSdk` of 30 and what
+"Android" below says. Every call is a suspend function, so the examples stand in a coroutine. Make the engines once per process
+and a client per cluster, and close both:
 
 ```kotlin
 val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)
@@ -96,10 +93,20 @@ Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`): comp
 
 ## Status
 
-Version 0.5.0 (tag `v0.5.0`). The notes of the releases from 0.3.0 on are in [docs/releases/](docs/releases/), with a
-migration table where a release breaks a caller. The next release is 1.0.0, the first with a promise for its API, see "What
-1.x will keep"; its notes are drafted in `docs/releases/v1.0.0.md`. Until 1.0.0 the API may change in any release, and `api/`
-in each module records it. Nothing is on Maven Central yet: use a tag as an included build, as "Getting started" shows.
+Version 1.0.0 (tag `v1.0.0`), the first with a promise for its API, see "What 1.x will keep"; `api/` in each module records it.
+The notes are in [docs/releases/v1.0.0.md](docs/releases/v1.0.0.md), with a table of what a caller of 0.5.0 changes; those of the
+releases from 0.3.0 on are beside them. Tested against Kubernetes 1.34 to 1.37, see
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): the recorded run of 1.0.0 was made by hand on a development machine, on k3s.
+
+1.0.0 goes to Maven Central from this tag, some time after it. Until it is there, use it as an included build, as "Getting
+started" shows: check out the tag next to your project,
+
+```
+git clone --branch v1.0.0 https://github.com/johnnycube/kube-kmp
+```
+
+and add the line to your `settings.gradle.kts`. Gradle then puts the checkout in the place of the artifacts, and the dependency
+lines stay the same later.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
 `KtorKubeClient` with discovery, informers, pod log streaming, a GET through the proxy of a Service, exec over WebSocket
@@ -135,9 +142,9 @@ and where to see the latest run of the test matrix, is in [docs/COMPATIBILITY.md
 
 ## What 1.x will keep
 
-The rules the API follows from 1.0.0 on. For compiled code, the ABI dumps of every x.y.0 release stay in
-`compatibility/api-baseline/`, and the build fails when today's API lacks something of them (`checkApiBaseline`); until 1.0.0 is
-tagged, the dumps are held to the baseline 1.0.0 will have. The build also fails when something of a release needs an opt-in
+The rules the API follows since 1.0.0. For compiled code, the ABI dumps of every x.y.0 release stay in
+`compatibility/api-baseline/`, and the build fails when today's API lacks something of them (`checkApiBaseline`). The build
+also fails when something of a release needs an opt-in
 (`KubeWriteApi`, `InsecureTlsApi`, `InternalKubeKmpApi`) that it did not need then, as far as a reading of the sources line
 by line finds the marks; the header of `compatibility/api_baseline.py` lists the forms it misses, and a mark in one of them is
 held by review. For source code, the files `PublicApi*.kt` of `consumer-check` use every public declaration with named
@@ -200,9 +207,9 @@ Android uses the JVM artifacts. They need API level 30 (Android 11); `checkAndro
 that level has, though not that of its dependencies. On Android the client uses the OkHttp engine of
 `KubeEngines.platformDefault()`.
 
-kube-kmp has no R8 rules of its own, and its jars carry none. An app for Android built on kube-kmp, pock8s, not public yet,
-shrinks with R8 and needs no rule for the library or its dependencies; no test in this repository builds a shrunk app. An app
-that shrinks should still try every feature it uses with the shrunk build.
+kube-kmp has no R8 rules of its own, and its jars carry none. An app for Android built on kube-kmp, pock8s, not public at the
+time of 1.0.0, shrinks with R8 and needs no rule for the library or its dependencies; no test in this repository builds a shrunk
+app. An app that shrinks should still try every feature it uses with the shrunk build.
 
 ## Contributing
 

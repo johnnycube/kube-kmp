@@ -1,7 +1,6 @@
 # Roadmap
 
-What kube-kmp 1.0 has, what may come after it, and what is left open. Nothing here has a date. 1.0.0 is not tagged yet: what
-stands between today and the tag is under "Before the tag".
+What kube-kmp 1.0 has, what may come after it, and what is left open. Nothing here has a date.
 
 ## What 1.0 has
 
@@ -13,21 +12,16 @@ stands between today and the tag is under "Before the tag".
 | Writes behind a check | `client.writer(check)` in the artifact `kube-kmp-writes`, behind the opt-in `KubeWriteApi`: create, update, the patch types, server-side apply with field managers and `force`, delete and delete collection, each with dry run; conflicts, validation errors and the server's warnings as data; the `managedFields` reader. The check is asked right before each attempt leaves. A write, an exec and a port-forward are sent once (0.5.0): never again after any answer, only an attempt whose connect failed is tried again | The Darwin engine is compiled, not run, and NSURLSession's own resending is not controlled. OkHttp's own resending, see "Open" |
 | Exec and port-forward over WebSocket | `KubeWriter.exec` with a scoped `ExecSession` (output, input and its end, resize, exit code), `v5.channel.k8s.io` with a fallback to `v4`; `KubeWriter.portForward` on `v4.channel.k8s.io`, and `forwardLocalPort`, a loopback listener on the JVM and Android; typed failures; fake processes and connections in `FakeKubeClient`. `LiveExecTest` and `LivePortForwardTest` passed by hand on k3s 1.34 to 1.37 (`docs/COMPATIBILITY.md`, note 6) | Attach. A loopback listener on iOS. Port-forward to a Service (resolving it to a pod is the caller's). SPDY, should a server stop passing `v4.channel.k8s.io` to the kubelet |
 | A GET through the proxy of a Service | `serviceProxyGet`, typed and GET only, bounded by `maxBodyBytes`, a 401 final ([decision 0007](decisions/0007-service-proxy-read.md)) | A `timeout` that Java can pass to `ServiceProxyGet.of` |
-| Sign-in and configuration | Kubeconfig parsing and mapping (client certificates, tokens, exec plugins), OIDC with PKCE, the loopback receiver and app links, refresh and revocation; safe YAML with limits | Cloud provider logins |
-| Tested against the four newest Kubernetes minors | The live suite (`LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest`, `LiveInformerTest`, `LiveServiceProxyTest`, `LiveWriteContractTest`) in CI against a kind cluster of each minor (`compatibility.yml`: weekly, on pushes to `main` that change the library, by hand), pinned by `compatibility/versions.json`; each run records its result per minor as an artifact and in its job summary. On GitHub it last passed on all four minors on 7 December 2026, for the library code of 0.1.4, in an earlier, private copy of this repository; the suite of 1.0 passed on all four by hand on k3s on 24 December 2026. No result is committed, so no cell of the matrix says "tested" | A green run on GitHub of today's suite for every minor, before the tag; results committed at a release and the matrix generated from them (`docs/COMPATIBILITY.md`, "Not built yet") |
-| Frozen API | Explicit API mode, `api/` dumps and `checkKotlinAbi`; the baseline of 1.0.0 is taken (`compatibility/api-baseline/1.0.0/`), and `checkApiBaseline` holds the dumps to it. Only kube-kmp implements `KubeClient` and its handles, so 1.x can add members ([decision 0008](decisions/0008-api-before-the-freeze.md)); no public data class ([decision 0004](decisions/0004-api-that-can-grow.md)). The rules are in the README, "What 1.x will keep" | A breaking change: it needs a new major version |
-| Maven Central | The JVM artifacts, from the tag, by `release.yml` after the maintainer's approval; the maintainer publishes in the portal ([decisions 0009](decisions/0009-maven-central-by-plugin.md) and [0010](decisions/0010-maven-central-after-the-tag-by-workflow.md)). CI rehearses the publication on every commit with a throwaway key | Nothing is uploaded yet. The iOS artifacts ([decision 0005](decisions/0005-jvm-artifacts-only.md)) |
+| Sign-in and configuration | Kubeconfig parsing and mapping (client certificates, tokens; exec plugins are reported, not run), OIDC with PKCE, the loopback receiver and app links, refresh and revocation; safe YAML with limits | Cloud provider logins |
+| Tested against the four newest Kubernetes minors | The live suite (`LiveConformanceTest`, `LiveApplyTest`, `LiveExecTest`, `LivePortForwardTest`, `LiveInformerTest`, `LiveServiceProxyTest`, `LiveWriteContractTest`) in CI against a kind cluster of each minor (`compatibility.yml`: weekly, on pushes to `main` that change the library, by hand), pinned by `compatibility/versions.json`; each run records its result per minor as an artifact and in its job summary. For 1.0.0 every test passed on every minor in a run by hand on a development machine, on k3s, with the scripts of that workflow; the results are in `docs/compatibility/1.0.0/`. `release.yml` calls the workflow on the tagged commit as its gate | Recorded results of a run on kind for 1.0.0; a matrix generated from the committed results (`docs/COMPATIBILITY.md`, "Not built yet") |
+| Frozen API | Explicit API mode, `api/` dumps and `checkKotlinAbi`; `checkApiBaseline` holds the dumps to those of 1.0.0 in `compatibility/api-baseline/`. Only kube-kmp implements `KubeClient` and its handles, so 1.x can add members ([decision 0008](decisions/0008-api-before-the-freeze.md)); no public data class ([decision 0004](decisions/0004-api-that-can-grow.md)). The rules are in the README, "What 1.x will keep" | A breaking change: it needs a new major version |
+| Maven Central | The JVM artifacts, from the tag, by `release.yml` after the maintainer's approval; the maintainer publishes in the portal ([decisions 0009](decisions/0009-maven-central-by-plugin.md) and [0010](decisions/0010-maven-central-after-the-tag-by-workflow.md)). CI rehearses the publication on every commit with a throwaway key | The iOS artifacts ([decision 0005](decisions/0005-jvm-artifacts-only.md)) |
 
-An app for Android, pock8s, not public yet, has been built on kube-kmp since the first version of the app.
+1.0.0 goes to Maven Central from its tag, some time after it
+([decision 0010](decisions/0010-maven-central-after-the-tag-by-workflow.md)). Until then consumers use a composite (included)
+build.
 
-## Before the tag
-
-- A green run of `compatibility.yml` on GitHub, on each of the four minors, for the last commit that changes the library: its
-  result files committed under `docs/compatibility/1.0.0/`, and the run recorded in `docs/COMPATIBILITY.md` and in the notes of
-  1.0.0 (`docs/releases/v1.0.0.md`, a draft). The commit that gets the tag changes only the version and the documents after it,
-  and `release.yml` runs the suite on that one too, before the upload.
-- The settings on GitHub that `release.yml` needs: the ruleset for tags `v*`, the environment `release` and its secrets
-  (`CONTRIBUTING.md`, "The upload to Maven Central").
+An app for Android, pock8s, not public at the time of 1.0.0, has been built on kube-kmp since the first version of the app.
 
 ## After 1.0
 
@@ -72,7 +66,7 @@ before the freeze are decided in records of their own ([0004](decisions/0004-api
     The same follow-up logic sends a request again after a 421 on a coalesced HTTP/2 connection. No follow-up is sent
     for a request whose body is one-shot. A follow-up runs below the application interceptors. A WebSocket call has no
     network interceptors, and its event listener is `EventListener.NONE`.
-  - What 0.5.0 does. Every request body is one-shot (`SentOnce`), so a write gets the answer. An upgrade has no
+  - What kube-kmp does (since 0.5.0). Every request body is one-shot (`SentOnce`), so a write gets the answer. An upgrade has no
     body: each write and each upgrade gets a cookie jar of its own (`SendsOnce`), which fails a second asking before
     a byte of it is written. An event listener is not possible, because none runs for a WebSocket call.
   - What the guard rests on. `BridgeInterceptor` asks the call's cookie jar once for each request, follow-ups

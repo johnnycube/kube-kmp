@@ -1,0 +1,385 @@
+{
+  "minor": "1.36",
+  "attempt": 1,
+  "commit": "03be92dc2c04582a048eac3be3e8b7647a263faa",
+  "run": "by hand on a development machine, with the scripts of compatibility.yml",
+  "k3d": "v5.9.0",
+  "nodeImage": "rancher/k3s:v1.36.7-k3s1@sha256:554a006738a9a290295ac4bcd3c14ec850e75da3bec7b112da4131d5f9ab202f",
+  "server": "v1.36.7+k3s1",
+  "verdict": "tested",
+  "missingClasses": [],
+  "tests": [
+    {
+      "class": "LiveApplyTest",
+      "name": "theStandardActionsMapOntoTheVerbs",
+      "result": "passed",
+      "seconds": 1.842
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "applyCreatesThenUpdatesAndRemovesItsOwnFields",
+      "result": "passed",
+      "seconds": 0.135
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "unknownFieldsAreRefusedWithStrictAndWarnedAboutWithWarn",
+      "result": "passed",
+      "seconds": 0.138
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "aJobDeletedWithoutAPolicyLeavesItsPodsBehind",
+      "result": "passed",
+      "seconds": 1.195
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "anEditSavedWithUpdateHonoursItsPreconditions",
+      "result": "passed",
+      "seconds": 0.122
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "aValidatingAdmissionPolicyWarnsOnDryRunsAndApplies",
+      "result": "passed",
+      "seconds": 1.138
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "theManagedFieldsReaderNamesTheOwnersTheServerWrote",
+      "result": "passed",
+      "seconds": 0.097
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "objectsMadeWithKubectlReadAsTheServerWroteThem",
+      "result": "passed",
+      "seconds": 0.243
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "twoFieldManagersConflictAndForceTakesOwnership",
+      "result": "passed",
+      "seconds": 0.109
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "aDryRunOfAnInvalidObjectNamesItsFieldsAndCreatesNothing",
+      "result": "passed",
+      "seconds": 0.104
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "scaleAndStatusGoThroughTheirSubresources",
+      "result": "passed",
+      "seconds": 0.122
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "deleteOptionsAreHonoured",
+      "result": "passed",
+      "seconds": 1.223
+    },
+    {
+      "class": "LiveApplyTest",
+      "name": "dryRunOnEveryVerbReturnsTheResultAndChangesNothing",
+      "result": "passed",
+      "seconds": 0.111
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "thePreviousLogOfACrashLoopingContainerIsTheWholeLogOrNotRetrievable",
+      "result": "passed",
+      "seconds": 12.682
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "podLogsWithTailTimestampsSinceLimitAndAFollowThatIsCancelled",
+      "result": "passed",
+      "seconds": 3.757
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "theClusterCaCanBePinned",
+      "result": "passed",
+      "seconds": 0.133
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "clientCertificateAuthDiscoveryAndVersion",
+      "result": "passed",
+      "seconds": 0.079
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "anInformerSeesAChangeWithinASecond",
+      "result": "passed",
+      "seconds": 1.641
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "serviceAccountTokensAuthenticateAndRbacApplies",
+      "result": "passed",
+      "seconds": 0.658
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "customResourcesAreDiscoveredAndPaged",
+      "result": "passed",
+      "seconds": 2.108
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "logErrorsAreTypedAndAnUnscheduledPodHasAnEmptyLog",
+      "result": "passed",
+      "seconds": 1.605
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "aWatchFromAnAncientVersionIsGone",
+      "result": "passed",
+      "seconds": 1.125
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "previousLogsOfARestartedContainer",
+      "result": "passed",
+      "seconds": 5.226
+    },
+    {
+      "class": "LiveConformanceTest",
+      "name": "listsPageAndTablesRender",
+      "result": "passed",
+      "seconds": 0.095
+    },
+    {
+      "class": "LiveExecTest",
+      "name": "failuresAreTyped",
+      "result": "passed",
+      "seconds": 3.129
+    },
+    {
+      "class": "LiveExecTest",
+      "name": "inputIsEchoedAndItsEndReachesTheCommandUnderV5",
+      "result": "passed",
+      "seconds": 2.758
+    },
+    {
+      "class": "LiveExecTest",
+      "name": "bearerTokensAndRbac",
+      "result": "passed",
+      "seconds": 5.099
+    },
+    {
+      "class": "LiveExecTest",
+      "name": "leavingTheBlockEndsTheSession",
+      "result": "passed",
+      "seconds": 3.956
+    },
+    {
+      "class": "LiveExecTest",
+      "name": "aTerminalFollowsItsSize",
+      "result": "passed",
+      "seconds": 3.013
+    },
+    {
+      "class": "LiveExecTest",
+      "name": "theExitCodeAndTheOutputOfACommand",
+      "result": "passed",
+      "seconds": 2.896
+    },
+    {
+      "class": "LiveInformerTest",
+      "name": "aResourceThatCanOnlyBeListedIsPolledUntilTheClientIsClosed",
+      "result": "passed",
+      "seconds": 2.403
+    },
+    {
+      "class": "LiveInformerTest",
+      "name": "theStoreEqualsAFreshListAfterWritesWhileConnectionsAreKilled",
+      "result": "passed",
+      "seconds": 30.429
+    },
+    {
+      "class": "LiveInformerTest",
+      "name": "aWatchListInformerStaysConsistentToo",
+      "result": "passed",
+      "seconds": 30.327
+    },
+    {
+      "class": "LivePortForwardTest",
+      "name": "anHttpGetThroughALocalPort",
+      "result": "passed",
+      "seconds": 2.659
+    },
+    {
+      "class": "LivePortForwardTest",
+      "name": "podsThatAreMissingOrDoNotRun",
+      "result": "passed",
+      "seconds": 3.226
+    },
+    {
+      "class": "LivePortForwardTest",
+      "name": "oneConnectionWithoutAListener",
+      "result": "passed",
+      "seconds": 4.165
+    },
+    {
+      "class": "LivePortForwardTest",
+      "name": "bearerTokensAndRbac",
+      "result": "passed",
+      "seconds": 6.052
+    },
+    {
+      "class": "LivePortForwardTest",
+      "name": "aPortNobodyListensOn",
+      "result": "passed",
+      "seconds": 2.692
+    },
+    {
+      "class": "LivePortForwardTest",
+      "name": "severalConnectionsAtOnceAndALargeAnswer",
+      "result": "passed",
+      "seconds": 5.206
+    },
+    {
+      "class": "LiveServiceProxyTest",
+      "name": "theWorkloadsOwnAnswersAndTheApiServersFailures",
+      "result": "passed",
+      "seconds": 1.629
+    },
+    {
+      "class": "LiveServiceProxyTest",
+      "name": "theWorkloadAnswersThroughTheProxy",
+      "result": "passed",
+      "seconds": 1.167
+    },
+    {
+      "class": "LiveServiceProxyTest",
+      "name": "itNeedsGetOnServicesProxy",
+      "result": "passed",
+      "seconds": 2.171
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "aDeleteCollectionDeletesEveryMatchWhateverThePageSize",
+      "result": "passed",
+      "seconds": 1.381
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "aMalformedApplyConfigurationIsABadRequest",
+      "result": "passed",
+      "seconds": 0.154
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "applyCreatesTheObjectAndOwnsItsFields",
+      "result": "passed",
+      "seconds": 0.106
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "theMainResourceNeitherWritesNorOwnsStatus",
+      "result": "passed",
+      "seconds": 0.124
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "aDryRunReturnsTheResultAndChangesNothing",
+      "result": "passed",
+      "seconds": 0.23
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "anotherManagersFieldIsAConflictWithFieldAndOwner",
+      "result": "passed",
+      "seconds": 0.111
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "theGenerationCountsChangesOfTheSpecAndAWriteThatChangesNothingIsNone",
+      "result": "passed",
+      "seconds": 0.188
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "applyUpdatesAndRemovesTheFieldsOfItsOwnManager",
+      "result": "passed",
+      "seconds": 0.292
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "jsonPatchesAndStrategicMergePatchesChangeTheObject",
+      "result": "passed",
+      "seconds": 0.101
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "anEditOfSomeoneElsesObjectConflictsKeepsWhatItDroppedAndSharesWhatItSent",
+      "result": "passed",
+      "seconds": 0.1
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "deletePreconditionsAndOptionsReachTheServer",
+      "result": "passed",
+      "seconds": 0.1
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "aStaleResourceVersionIsAConflictWithoutFieldManagers",
+      "result": "passed",
+      "seconds": 0.102
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "forceTakesTheFieldsFromTheirOwners",
+      "result": "passed",
+      "seconds": 0.285
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "aDeleteAnswersWithAStatusOrWithTheObject",
+      "result": "passed",
+      "seconds": 0.599
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "aDeletedNamespaceStaysUntilItsContentsAreGone",
+      "result": "passed",
+      "seconds": 13.957
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "aSharedFieldSurvivesItsFirstOwnerLettingGo",
+      "result": "passed",
+      "seconds": 0.081
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "anInvalidObjectFailsWithItsFieldsAlsoOnADryRun",
+      "result": "passed",
+      "seconds": 0.102
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "anObjectWithFinalizersStaysUntilTheyAreRemoved",
+      "result": "passed",
+      "seconds": 0.1
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "theSameValueIsSharedAndNeverAConflict",
+      "result": "passed",
+      "seconds": 0.078
+    },
+    {
+      "class": "LiveWriteContractTest",
+      "name": "scaleIsReadAndWrittenThroughItsSubresource",
+      "result": "passed",
+      "seconds": 0.402
+    }
+  ]
+}
