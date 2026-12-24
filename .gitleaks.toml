@@ -7,14 +7,6 @@
 useDefault = true
 
 [[allowlists]]
-# By its first characters and its length, so that the key itself is not here. Nothing but base64 fits between, so no other key does.
-description = "A key that old commits have: made for this test, never used for anything else. The test now makes its key"
-targetRules = ["private-key"]
-condition = "AND"
-paths = ['''^kube-kmp-client/src/jvmTest/kotlin/io/github/johnnycube/kubekmp/client/PemIdentityTest\.kt$''']
-regexes = ['''^-----BEGIN EC PRIVATE KE[Y]-----\nMHcCAQEEIMVDGdmO[A-Za-z0-9+/=\n]{151}-----END EC PRIVATE KE[Y]-----$''']
-
-[[allowlists]]
 description = "A token made up for a test: {\"sub\":\"secret\"}, signed with the text \"signature\""
 targetRules = ["jwt", "generic-api-key"]
 condition = "AND"
