@@ -28,7 +28,7 @@ class OutgoingWriteQueryTest {
 
     @Test
     fun aCheckCannotChangeTheQueryItIsGiven() {
-        // Review probe 4: a check that rewrites the command of the instance it is given. Kotlin refuses the cast to a
+        // A check that rewrites the command of the instance it is given. Kotlin refuses the cast to a
         // mutable list of a read-only Kotlin list, and the java.util.List methods, which Java code or reflection
         // reach, throw.
         assertFailsWith<ClassCastException> {

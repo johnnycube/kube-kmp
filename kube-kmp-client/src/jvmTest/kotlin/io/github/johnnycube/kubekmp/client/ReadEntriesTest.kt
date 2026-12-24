@@ -266,7 +266,7 @@ class ReadEntriesTest {
 
     @Test
     fun theRulesSeeAWrite() = runBlocking<Unit> {
-        // The review's C3 shape, a read-looking extension that writes: whatever its name, the request gives it away.
+        // An extension that looks like a read and writes: whatever its name, the request gives it away.
         val tidyUp = reads { it.writer().delete(web) }
         assertEquals(listOf("DELETE /api/v1/namespaces/shop/configmaps/web"), offending(record(tidyUp)))
         // Its blocking variant, and one in a Flow.
@@ -280,7 +280,7 @@ class ReadEntriesTest {
         val forward = reads { it.writer().portForward(pods.obj("web", "shop"), PortForwardOptions(8080)) { } }
         assertEquals(listOf("GET /api/v1/namespaces/shop/pods/web/portforward?ports=8080"), offending(record(forward)))
 
-        // The review's overload of a read, `get(ref, fresh: Boolean)`: an entry of its own, so it needs a call here.
+        // An overload of a read, `get(ref, fresh: Boolean)`: an entry of its own, so it needs a call here.
         val overload = "READ   KubeClient.get (${CORE}ObjectRef;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;"
         val withOverload = readKeys(publicApi() + overload)
         assertEquals(setOf("KubeClient.get (${CORE}ObjectRef;Z$CONT)"), withOverload - calls.keys)

@@ -818,7 +818,7 @@ class LiveApplyTest {
     )
 
     /**
-     * The managedFields reader against objects kubectl made, in the shapes the review found: `kubectl create` records
+     * The managedFields reader against objects kubectl made, in the shapes seen on k3s v1.37.3: `kubectl create` records
      * `resources: {}` and `selector: {}`, `kubectl set resources` then owns `resources.limits.cpu`.
      */
     @Test

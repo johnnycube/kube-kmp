@@ -5,7 +5,7 @@ name: Compatibility
 # result. Each minor uploads its result file and test reports as the artifact compatibility-<minor>-attempt-<n>, n the
 # run attempt; the job "Summary" prints one row per minor from its newest attempt. Nothing is committed.
 #
-# Not on pull requests: a run takes about 10 minutes per minor on four runners (an estimate until the first run).
+# Not on pull requests: a run takes four runners at once (about 5 minutes on 7 December 2026, with fewer tests than now).
 # ci.yml runs the build on every pull request; this workflow runs weekly, on pushes to main that change the library,
 # and by hand.
 #
@@ -137,7 +137,7 @@ jobs:
           cache-provider: basic
           cache-read-only: true
 
-      # A standard runner of a private repository has 2 cores, about 7 GB of memory and a small disk. Here the kind
+      # Made for the smallest standard runner, with 2 cores, about 7 GB of memory and a small disk. Here the kind
       # node (API server, etcd, kubelet, the sample pods: about 1 GB) runs beside the Gradle daemon and the test JVM, so
       # the daemon gets 3 GB. Kotlin compiles inside the Gradle daemon (no separate
       # Kotlin daemon sits idle with its own heap), a JVM that runs out of memory exits instead of thrashing, and the

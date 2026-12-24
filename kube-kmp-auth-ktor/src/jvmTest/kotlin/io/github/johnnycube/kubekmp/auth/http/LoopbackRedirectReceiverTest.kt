@@ -178,7 +178,7 @@ class LoopbackRedirectReceiverTest {
 
     /**
      * A malformed query, or one that names the right state twice, does not prove the state and must not end the login:
-     * any program on the device can send it to the port (security review of the OIDC login, finding 1).
+     * any program on the device can send it to the port.
      */
     @Test
     fun aMalformedCallbackWithoutTheOneRightStateDoesNotEndTheLogin(): Unit = runBlocking {

@@ -102,7 +102,7 @@ public enum class ChannelProtocol(
         /**
          * The protocol the server selected, from its `Sec-WebSocket-Protocol` answer. Throws
          * [KubeException.Transport] with [TransportFailure.Protocol] when the server selected none or one that
-         * was not offered: the session must then be aborted, never guessed (transport requirement 18).
+         * was not offered: the session must then be aborted, never guessed.
          */
         public fun negotiated(selected: String?): ChannelProtocol {
             val value = selected?.trim()

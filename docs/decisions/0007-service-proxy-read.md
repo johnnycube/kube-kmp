@@ -1,7 +1,7 @@
 # 0007: A typed GET through the Service proxy, and no proxy in RawGet
 
-Date: 22 December 2026 (before 1.0). Status: accepted. pock8s reads Prometheus through the API server, and the client refused
-every `proxy` segment.
+Date: 22 December 2026 (before 1.0). Status: accepted. An app wants to read a cluster's Prometheus through the API server,
+and the client refused every `proxy` segment.
 
 ## The need
 

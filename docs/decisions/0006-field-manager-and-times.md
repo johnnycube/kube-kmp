@@ -1,6 +1,6 @@
 # 0006: The field manager, the apply options and times as text
 
-Date: 21 December 2026 (after 0.5.0). Status: accepted. The open API questions of the review of server-side apply.
+Date: 21 December 2026 (after 0.5.0). Status: accepted. Answers the API questions that server-side apply left open.
 
 ## The field manager in four places
 

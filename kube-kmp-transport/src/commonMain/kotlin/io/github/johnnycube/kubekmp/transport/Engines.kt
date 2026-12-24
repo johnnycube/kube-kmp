@@ -32,8 +32,7 @@ public class ClusterConnection(
 
 /**
  * What an engine is configured with. Engines are shared by all clusters with equal [key]s, and never across
- * different keys, so a client certificate or a custom CA can never be used for another cluster
- * (transport requirements 2, 7 and 8).
+ * different keys, so a client certificate or a custom CA can never be used for another cluster.
  */
 public class EngineSpec(
     /** TLS settings. */
@@ -99,7 +98,7 @@ public class EngineKey(
  * (OkHttp on JVM and Android, Darwin on iOS). This module stays free of Ktor so its contracts are usable and
  * testable without an HTTP stack.
  *
- * An engine created here must meet the transport requirements of the security review:
+ * An engine created here must:
  * 1. Verify certificates always, unless the trust is [TlsTrust.InsecureAcknowledged].
  * 2. [TlsTrust.CustomCa] replaces the system roots for this engine only; never touch global trust.
  * 3. With [TlsTrust.SystemRoots], trust what the platform trusts by default and add nothing to it. A CA the user installed

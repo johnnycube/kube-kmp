@@ -22,9 +22,8 @@ so that the library can follow?
 ## What follows
 
 - Callers lose `copy`. They call the constructor with the properties they keep, by name; inside the library, a class whose
-  copy is needed has a function for it (`ListOptions.nextPage`; `ListOptions.withoutPaging` and `KubeStatus.withCode` as plumbing,
-  `@InternalKubeKmpApi`).
-  `docs/releases/unreleased.md` lists the change.
+  copy is needed has a function for it (`ListOptions.nextPage`; `ListOptions.withoutPaging` and `KubeStatus.withCode` as
+  plumbing, `@InternalKubeKmpApi`). The notes of 1.0.0 (`docs/releases/v1.0.0.md`) list the change.
 - `equals`, `hashCode` and `toString` are written by hand, and a property can be forgotten in one of them.
   `PublicModelsTest` (in `kube-kmp-core/src/modelTestSupport`, added to the JVM tests of every module by the root build) finds
   every class of the module's JVM dump that has an `equals`. One with a public constructor is built from sample values and

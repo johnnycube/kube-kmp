@@ -35,7 +35,8 @@ public interface ServerAllowListStore {
  * only to [server] while the identity's [ServerAllowList] allows it.
  *
  * Exists so that every consumer maps the session results onto the transport contract the same way, and so that
- * no token leaves without the per-server binding check (security review finding 2). The mapping:
+ * no token leaves without the per-server binding check: an imported kubeconfig that names a known identity must not get
+ * that identity's session for a server of its own. The mapping:
  *
  * | Result | Credentials |
  * | --- | --- |

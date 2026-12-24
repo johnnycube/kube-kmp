@@ -96,7 +96,7 @@ class AppLinkRedirectsTest {
 
     /**
      * Anyone can send the link with any query. Without the login's one `state` it must neither end the login nor count
-     * as taken, however malformed (security review of the OIDC login, findings 1 and 2).
+     * as taken, however malformed: anyone could otherwise stop a login.
      */
     @Test
     fun aMalformedForgedCallbackDoesNotEndTheLoginAndIsNotTaken() = runTest {

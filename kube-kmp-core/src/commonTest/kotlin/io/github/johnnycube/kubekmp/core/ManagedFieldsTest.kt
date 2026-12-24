@@ -20,8 +20,7 @@ import kotlin.test.assertTrue
 /**
  * A Deployment in the shape a Kubernetes 1.3x server writes after `kubectl create deployment`, `kubectl scale` (through
  * the `scale` subresource), `kubectl edit` of the image and the args, and the deployment controller's status. Written
- * after the shapes the server's source and the live tests show; the live run of the reader against objects kubectl made
- * is a live test.
+ * after the shapes the server's source and the live tests show; `LiveApplyTest` runs the reader against objects kubectl made.
  */
 private val DEPLOYMENT = """
 {"apiVersion":"apps/v1","kind":"Deployment",
@@ -76,7 +75,7 @@ private val CONFIG_MAP = """
 """
 
 /**
- * The shapes the review found on k3s v1.37.3: `kubectl create deployment` records `resources`, `securityContext` and
+ * The shapes seen on k3s v1.37.3: `kubectl create deployment` records `resources`, `securityContext` and
  * `selector` as members with nothing below them (`{}`), and `kubectl set resources --limits=cpu=500m` then owns
  * `resources.limits.cpu`. `resources` is a granular struct and the selector atomic, written the same way.
  */

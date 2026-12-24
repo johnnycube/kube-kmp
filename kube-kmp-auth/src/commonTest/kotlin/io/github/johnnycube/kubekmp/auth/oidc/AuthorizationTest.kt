@@ -200,8 +200,7 @@ class PendingAuthorizationTest {
 
     /**
      * Anyone who can reach the redirect (any app, on Android) can send a callback. Only one that proves the state may
-     * end the request, so a malformed or repeated query without it looks exactly like a wrong state (security review of
-     * the OIDC login, finding 1).
+     * end the request, so a malformed or repeated query without it looks exactly like a wrong state.
      */
     @Test
     fun aMalformedCallbackWithoutTheOneRightStateDoesNotUseUpTheRequest() {

@@ -2,8 +2,8 @@
 
 kube-kmp is a pure Kotlin Multiplatform client for Kubernetes: dynamic first, discovery driven, built on Ktor, under the Apache
 License 2.0. This file says how to build and test it, how to send a change, and which rules the code follows. The
-[README](README.md) says what the library does, [docs/ROADMAP.md](docs/ROADMAP.md) what is planned and what is not. The pock8s
-app is its first consumer, not its owner: nothing in this repository may depend on the app.
+[README](README.md) says what the library does, [docs/ROADMAP.md](docs/ROADMAP.md) what is planned and what is not. Nothing in this
+repository may depend on an app that uses the library.
 
 Never put a kubeconfig, a token, a key or a log with your own addresses into an issue, a pull request or a test. Report a
 vulnerability privately, see [SECURITY.md](SECURITY.md).
@@ -26,10 +26,10 @@ What you send is under the Apache License 2.0 like the rest, as section 5 of the
 
 ## Building and testing
 
-You need Linux on x86-64 and JDK 27, and Java 17 for the rehearsal of the publication. `mise.toml` names both and the tools CI
-uses: with [mise](https://mise.jdx.dev), `mise trust && mise install` gets them, and `mise exec -- prek install` lets the
-checks of `.pre-commit-config.yaml` (whitespace, secrets, ktlint, the workflows, fleetlint) run on each commit, in a few
-seconds. The Gradle wrapper fetches the rest, the Kotlin/Native compiler for the iOS targets included.
+You need Linux on x86-64, JDK 27 and `python3`, and Java 17 for the rehearsal of the publication. `mise.toml` names both JDKs
+and the tools CI uses: with [mise](https://mise.jdx.dev), `mise trust && mise install` gets them, and
+`mise exec -- prek install` lets the checks of `.pre-commit-config.yaml` (whitespace, secrets, ktlint, the workflows, fleetlint) run on each
+commit, in a few seconds. The Gradle wrapper fetches the rest, the Kotlin/Native compiler for the iOS targets included.
 
 ```
 ./gradlew build                      # JVM tests, iOS klib compilation, checkKotlinAbi, ktlintCheck and the checks below
@@ -45,7 +45,7 @@ seconds. The Gradle wrapper fetches the rest, the Kotlin/Native compiler for the
 ```
 
 No test of `build` needs the internet, a cluster or a key of yours. No kubeconfig, token or key of a real cluster is ever
-committed, not even one for a test.
+committed, not even one for a test. A test that needs a key makes one when it runs.
 
 Addresses in tests and examples come from the documentation ranges (`192.0.2.0/24`, `example.org`), never from a real network.
 
@@ -85,7 +85,7 @@ it starts from (`github.sha`): to test a branch or a tag, start it there.
   node before the tests, and refuses one that is not pinned by digest.
 - Each run records one result file per minor as an artifact and in its job summary (`compatibility/results.py`); nothing is
   committed by the workflow. The matrix in `docs/COMPATIBILITY.md` changes only by hand, with the run that supports it, until
-  it is generated from committed results ("Plan", part 2, there).
+  it is generated from committed results ("Not built yet", there).
 
 ### Dependencies
 
@@ -157,8 +157,8 @@ level 30 (`gummy-bears-api-30`), and does not look into dependencies. A call tha
 
 ### The publication
 
-Nothing is published yet: kube-kmp goes to Maven Central with 1.0 (`docs/ROADMAP.md`), from the release workflow, see
-"Releasing". What it will upload can be made and checked today. The Gradle plugin `com.vanniktech.maven.publish` makes
+kube-kmp goes to Maven Central from 1.0.0 on, from the release workflow, see "Releasing". What it uploads can be made and
+checked on any commit, without an upload. The Gradle plugin `com.vanniktech.maven.publish` makes
 the publications ([decision 0009](docs/decisions/0009-maven-central-by-plugin.md)). Its setup is in `build.gradle.kts` and
 `publication/publication.gradle.kts`, and only a build with `-Pkubekmp.publication` has it; an ordinary build has no task
 that publishes and does not even resolve the plugin, so an app that includes kube-kmp needs no sums for it. The property, and
@@ -386,14 +386,19 @@ GitHub release, and the maintainer publishes both.
 1. Set the version in `build.gradle.kts`, and rename `docs/releases/unreleased.md` to `docs/releases/v<version>.md`. If a
    draft of `v<version>.md` is there already, as for 1.0.0, do not rename: take what `unreleased.md` has into the draft, as
    its comment says, and delete `unreleased.md`.
-2. Run `compatibility.yml` on the commit, and record the run in `docs/COMPATIBILITY.md`. Finish the notes, and what
-   `SECURITY.md`, the roadmap and the README say of the version: in the README that is "Status" and the coordinates a reader
-   copies (`grep -n 'io.github.johnnycube:kube-kmp-' README.md`). Then `python3 compatibility/release_docs.py` has to pass.
-   It refuses notes that are missing or still say "before the tag", "to be filled in" or DRAFT, a leftover `unreleased.md`,
-   a "Status" without the version, a matrix in `docs/COMPATIBILITY.md` without a row for it, and from 1.0.0 on other
-   coordinates, a README that names another signing key than `SECURITY.md`, and the phrases that are true only before the
-   release, such as "Nothing is on Maven Central yet"; its header lists them. It reads phrases: read the files once more
-   yourself. CI runs it on every commit that prepares a release, and `release.yml` on the tag.
+2. Run `compatibility.yml` on the last commit that changes the library. Take the result file of each minor, `<minor>.json`, from
+   the artifacts of that run and commit it unchanged as `docs/compatibility/<version>/<minor>.json`. `python3
+   compatibility/results.py summary --results docs/compatibility/<version> --commit <that commit> <minor> ...` has to pass. Then the
+   row of the version in `docs/COMPATIBILITY.md` says "tested", with a note that names the commit and the run. The release
+   commit, which holds all this, changes only the version, the baseline and the documents. Finish the notes, and
+   what `SECURITY.md`, the roadmap and the README say of the version: in the README that is "Status", "Getting started" and
+   the coordinates a reader copies (`git grep -n 'io.github.johnnycube:kube-kmp-' README.md docs/integration`). Then
+   `python3 compatibility/release_docs.py` has to pass. It refuses notes that are missing or still say "before the tag", "to be filled
+   in" or DRAFT, a leftover `unreleased.md`, a "Status" without the version, a matrix in `docs/COMPATIBILITY.md` without a row
+   for it, and from 1.0.0 on other coordinates, a README that names another signing key than `SECURITY.md`, and the phrases
+   that are true only before the release, such as one that nothing is on Maven Central; `stale` in the script lists them. It
+   reads phrases: read the files once more yourself. CI runs it on every commit that prepares a release, and `release.yml` on
+   the tag.
 3. Run `LiveDexLoginTest` by hand on the commit, see "Live tests": no workflow runs it.
 4. For an x.y.0 after 1.0.0 take the baseline, as the last change: `python3 compatibility/api_baseline.py take 1.1.0`.
    1.0.0's is taken already, see "The public API". Run `./gradlew build detektCheck` and commit. Push, and wait until CI and the
@@ -421,7 +426,7 @@ has something new for 1.1, a 1.0.1 does not come from its tip:
    reachable from `main`.
 3. Start CI and "Compatibility" by hand on the branch, and tag its tip, not the merge commit.
 
-Not done yet: 1.0.0 comes first.
+No release was made this way so far.
 
 What the tag says of Maven Central must be true before the upload and after it, as the upload changes nothing in the tag.
 
@@ -442,7 +447,7 @@ waits until the maintainer approves it. Then it
 3. rehearses the publication, as "The publication" shows, with a key made for the run;
 4. compares the fingerprint of the release key with the one in `SECURITY.md`, and stops when it is another key;
 5. uploads the publication with `./gradlew -Pkubekmp.publication publishToMavenCentral`. This step and the one before it are
-   the only ones that see the release key, and only this one sees the token. Nothing is published yet: the deployment waits,
+   the only ones that see the release key, and only this one sees the token. Nothing is public at that point: the deployment waits,
    validated, in the portal.
 
 A last job, after the upload has passed, drafts the GitHub release of the tag with its notes. It writes releases and sees

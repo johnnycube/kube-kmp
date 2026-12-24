@@ -207,7 +207,7 @@ class SendGatesTest {
 
     @Test
     fun anUnmarkedRequestIsRefusedWhateverItIs() {
-        // The review's P1: a DELETE through another HttpClient on the client's engine had no mark and left.
+        // Such as a DELETE through another HttpClient on the client's engine: it has no mark and must not leave.
         for (method in listOf("GET", "POST", "DELETE")) {
             assertFailsWith<SendFenceException>(method) { marked(method, "/api/v1/namespaces/shop/configmaps/web", mark = null) }
         }
@@ -239,7 +239,7 @@ class SendGatesTest {
         assertEquals(4, server.requestCount)
     }
 
-    /** The confirmation pass's R1: the decoded segments hid an encoded slash, an encoded letter and empty segments. */
+    /** Judged by the path as sent: decoded segments would hide an encoded slash, an encoded letter and empty segments. */
     @Test
     fun aReviewPostMustBeExactlyTheReviewPathAsSent() {
         for ((path, base) in listOf(
@@ -256,7 +256,7 @@ class SendGatesTest {
         assertEquals(0, server.requestCount)
     }
 
-    /** R2 and R3: every Authorization value counts, an OIDC POST is a form, and no cookie or method override. */
+    /** Every Authorization value counts, an OIDC POST is a form, and no cookie or method override. */
     @Test
     fun theOidcMarkChecksEveryAuthorizationValueAndOnlyLetsFormsPost() {
         val oidc = SendGates.oidcMark()

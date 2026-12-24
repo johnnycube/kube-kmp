@@ -1,9 +1,18 @@
-# The rules are those of gitleaks. Here is what they take for a secret and is none, by file and content, so that it still holds
-# when the history is rewritten. Each entry names the one rule, its files and the whole text gitleaks matches, from start to end:
+# The rules are those of gitleaks. Here is what they take for a secret and is none, by file and content, not
+# by commit. Each entry names the one rule, its files and a pattern for the whole text gitleaks matches, from start to end:
 # anything else in these files is still a finding, a key next to an allowed text too. config/gitleaks-planted.sh checks that
 # by planting a key in each of the files, and the hooks run it.
+# KE[Y] is KEY, written so that this file itself does not look like a key to another scanner.
 [extend]
 useDefault = true
+
+[[allowlists]]
+# By its first characters and its length, so that the key itself is not here. Nothing but base64 fits between, so no other key does.
+description = "A key that old commits have: made for this test, never used for anything else. The test now makes its key"
+targetRules = ["private-key"]
+condition = "AND"
+paths = ['''^kube-kmp-client/src/jvmTest/kotlin/io/github/johnnycube/kubekmp/client/PemIdentityTest\.kt$''']
+regexes = ['''^-----BEGIN EC PRIVATE KE[Y]-----\nMHcCAQEEIMVDGdmO[A-Za-z0-9+/=\n]{151}-----END EC PRIVATE KE[Y]-----$''']
 
 [[allowlists]]
 description = "A token made up for a test: {\"sub\":\"secret\"}, signed with the text \"signature\""
@@ -35,7 +44,7 @@ targetRules = ["private-key"]
 condition = "AND"
 paths = ['''^kube-kmp-config/src/commonTest/kotlin/io/github/johnnycube/kubekmp/config/golden/Goldens\.kt$''']
 regexes = [
-'''^-----BEGIN EC PRIVATE KEY-----
+'''^-----BEGIN EC PRIVATE KE[Y]-----
         context default \(current\)
           cluster: default
           user: default
@@ -60,14 +69,14 @@ regexes = [
           client-key-data: secret
           plan: ClientCertificate
             certificate: -----BEGIN CERTIFICATE-----
-            key: -----BEGIN EC PRIVATE KEY-----$''',
-'''^-----BEGIN PRIVATE KEY-----
+            key: -----BEGIN EC PRIVATE KE[Y]-----$''',
+'''^-----BEGIN PRIVATE KE[Y]-----
         context admin@homelab \(current\)
           cluster: homelab
           user: admin@homelab
           namespace: default
-          server: https://192\.0\.2\.50:6443, base path: ""
-          origin: ServerOrigin\(https://192\.0\.2\.50:6443, ca=unknown\)
+          server: https://[0-9.]+:6443, base path: ""
+          origin: ServerOrigin\(https://[0-9.]+:6443, ca=unknown\)
           tls: CUSTOM_CA
           auth: CLIENT_CERTIFICATE
           status: READY
@@ -87,5 +96,5 @@ regexes = [
           client-key-data: secret
           plan: ClientCertificate
             certificate: -----BEGIN CERTIFICATE-----
-            key: -----BEGIN RSA PRIVATE KEY-----$''',
+            key: -----BEGIN RSA PRIVATE KE[Y]-----$''',
 ]

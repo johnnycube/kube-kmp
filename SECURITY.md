@@ -30,17 +30,17 @@ minor. There are no long-term support branches.
 
 Every release is made by hand: a git tag signed with the maintainer's SSH key, and its notes. There are no binaries on
 GitHub. From 1.0.0 on the JVM artifacts go to Maven Central: the workflow `release.yml` builds them from the tag and uploads
-them, and the maintainer publishes the upload in the Central Portal. No version is there yet. GitHub shows whether a tag's
+them, and the maintainer publishes the upload in the Central Portal, some time after the tag. GitHub shows whether a tag's
 signature is valid.
 
-What lets a tag reach Maven Central are two settings of the repository on GitHub: a ruleset lets nobody but the maintainer
-create, move or delete a tag `v*`, and the job of `release.yml` that uploads runs in the environment `release`, which takes
-only tags `v*` and waits for the maintainer's approval. The job also checks the tag's SSH signature against
-`.github/allowed_signers`, but that file comes from the tag itself: the check finds a tag that is not what a release has to
-be, it is no gate of its own. Before the upload the job
-compares the fingerprint of the key it signs with to the one below.
+A tag reaches Maven Central only past two settings of the repository on GitHub, which have to be there before the
+first upload: a ruleset lets nobody but the maintainer create, move or delete a tag `v*`, and the job of
+`release.yml` that uploads runs in the environment `release`, which takes only tags `v*` and waits for the
+maintainer's approval. The job also checks the tag's SSH signature against `.github/allowed_signers`, but that
+file comes from the tag itself: the check finds a tag that is not what a release has to be, it is no gate of its
+own. Before the upload the job compares the fingerprint of the key it signs with to the one below.
 
-Every file on Maven Central will be signed with the GnuPG key `86E2D3362C4E133B43CD617B22F84D113BE538BB`, a key for
+Every file of kube-kmp on Maven Central is signed with the GnuPG key `86E2D3362C4E133B43CD617B22F84D113BE538BB`, a key for
 kube-kmp alone. To check a file with its `.asc` beside it:
 
 ```

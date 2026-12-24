@@ -143,7 +143,7 @@ The public classes are no data classes any more, so that 1.x can add properties 
 | A `serverName` with a dot at the end | Refused when it is set: no TLS server name may end in one, and each handshake failed |
 | OkHttp and Ktor's OkHttp engine on the compile class path of a user | At run time only; an app that uses them itself names them |
 | `CredentialExecutor`, `AttemptOutcome`, `RetryDecision` and `RetryPolicy.decide`, `TableWatchDecoder`, `WatchFrame`, `WatchEvents` | `@InternalKubeKmpApi`: plumbing without a promise |
-| Code compiled against 0.5.0 that calls the `ListOptions` constructor or `RawGet.of` | Compile again: both have a new last parameter, `maxBodyBytes`; the source stays as it is |
+| Code compiled against 0.5.0 | Compile it again, also where the source stays as it is: signatures changed in many places. Examples are `ListOptions` and `RawGet.of` (a new last parameter, `maxBodyBytes`), the constructors of `KubeException.Unauthenticated`, `KubeException.Decode`, `Credentials.LoginRequired`, `Credentials.Unavailable` and `FakeKubeClient`, and `KubeWriter.deleteCollection`. The old call fails with `NoSuchMethodError` |
 
 ## Build
 
@@ -168,10 +168,10 @@ The public classes are no data classes any more, so that 1.x can add properties 
   made for the run, and uploads nothing. An ordinary build is unchanged; the iOS targets are now added by the root build.
   `-Pkubekmp.publication` and `-Pkubekmp.next` take no value or `true`; `=false` leaves them out, and any other value fails.
 - `NOTICE` names the repository, and in the jars the tag of the version.
-- `.gitleaks.toml` replaces `.gitleaksignore`: what gitleaks finds in the history and is no secret is now allowed by file
-  and content, not by commit, so it holds when the history is rewritten. Each entry is the whole text that gitleaks matches,
-  so a key next to it is still found; `config/gitleaks-planted.sh` plants one in each of these files to check that. The
-  goldens of the kubeconfig import show the label of a PEM block, such as `PEM EC PRIVATE KEY`, and no longer its first line.
+- `.gitleaks.toml` replaces `.gitleaksignore`: what gitleaks finds in the history and is no secret is now allowed by file and
+  content, not by commit. Each entry fits the whole text that gitleaks matches, so a key next to it is still found;
+  `config/gitleaks-planted.sh` plants one in each of these files to check that. The goldens of the kubeconfig import show the
+  label of a PEM block, such as `PEM EC PRIVATE KEY`, and no longer its first line.
 - A hook checks that each section of `CONTRIBUTING.md` that a file names is there.
 - `.github/allowed_signers` names the key that signs the release tags, which `release.yml` checks.
 - `checkApiBaseline`, part of `check`, holds the ABI dumps to `compatibility/api-baseline/`: the baseline of 1.0.0 is taken,
@@ -182,8 +182,8 @@ The public classes are no data classes any more, so that 1.x can add properties 
   the tag, its version, its notes and the baselines, and drafts the GitHub release with the notes. The deployment waits in the
   Central Portal until the maintainer presses Publish. `CONTRIBUTING.md`, "Releasing", says how.
 - `compatibility/release_docs.py` checks, ahead of the tag, that the notes of a release are no draft and that the README,
-  `SECURITY.md` and the roadmap say nothing that is true only before it, such as "Nothing is on Maven Central yet". CI runs
-  it on a commit that prepares a release, and `release.yml` on the tag.
+  `SECURITY.md`, `CONTRIBUTING.md`, the roadmap and `docs/COMPATIBILITY.md` say nothing that is true only before it, such as
+  "Nothing is on Maven Central yet". CI runs it on a commit that prepares a release, and `release.yml` on the tag.
 - `release.yml` runs the live suite of `compatibility.yml` on the tagged commit before the upload, and compares the fingerprint
   of the release key with `SECURITY.md`. `release_docs.py` also wants a row for the release in the matrix of
   `docs/COMPATIBILITY.md`.
@@ -200,4 +200,4 @@ The public classes are no data classes any more, so that 1.x can add properties 
 - The README says what the writes do, who is responsible for them, that the library is provided as is, without guarantees, and
   that it is unofficial. `SECURITY.md` says the part about the guarantees too.
 - The README shows how to use the library; `docs/ARCHITECTURE.md` shows on one page how it is put together, and
-  `CONTRIBUTING.md`, formerly the repository guide, how to build it and send a change.
+  `CONTRIBUTING.md` how to build it and send a change.

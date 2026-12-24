@@ -247,7 +247,7 @@ class RequestsTest {
             assertFailsWith<IllegalArgumentException> { RawGet.of(listOf("api", "v1", "namespaces", "shop", "pods", "a", segment)) }
             assertFailsWith<IllegalArgumentException> { RawGet.of(listOf("api", "v1", "nodes", "n1", segment, "metrics")) }
             assertFailsWith<IllegalArgumentException> { RawGet.of(pods.obj("a", "shop").subresource(segment)) }
-            // get of such a subresource is refused too (the review's P2: GET .../services/web/proxy/shutdown).
+            // get of such a subresource is refused too: GET .../services/web/proxy/shutdown would reach the workload.
             assertFailsWith<IllegalArgumentException> { KubeRequests.get(pods.obj("a", "shop").subresource(segment), GetOptions()) }
         }
         // An object of such a name is still read.

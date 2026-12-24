@@ -63,7 +63,7 @@ private const val INTERNAL_ERROR = 2
  * `Retry-After: 0`, which OkHttp follows whatever `retryOnConnectionFailure` says, unless the body is one-shot): OkHttp's
  * `retryOnConnectionFailure`, which Ktor's OkHttp engine turns on by default, re-sent a POST, PUT, PATCH or DELETE on
  * a new connection when the first one broke after the server had read it, so an applied create came back as 409 and
- * an applied delete as 404 (pock8s write-safety review). Each write case reads the write whole on the server, then
+ * an applied delete as 404. Each write case reads the write whole on the server, then
  * breaks the connection before answering; a resend would get the answer queued after it. Reads still survive a
  * pooled connection that the server closed, now through `RetryPolicy`, which retries GET only.
  *

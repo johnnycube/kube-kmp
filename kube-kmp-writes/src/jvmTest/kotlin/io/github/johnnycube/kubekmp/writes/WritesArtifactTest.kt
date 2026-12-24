@@ -69,7 +69,7 @@ class WritesArtifactTest {
         fun findings(jvmLines: List<String> = jvm, klibLines: List<String> = klib) =
             Rules.all(jvmLines, klibLines, pinned).joinToString("\n")
 
-        // A second login, as plumbing: a writer from a server and a credential (review probe 1).
+        // A second login, as plumbing: a writer from a server and a credential.
         val writerFor = "final fun io.github.johnnycube.kubekmp.writes/writerFor(io.github.johnnycube.kubekmp.transport/ServerEndpoint, " +
             "io.github.johnnycube.kubekmp.transport/CredentialSource, io.github.johnnycube.kubekmp.writes/SendCheck): " +
             "io.github.johnnycube.kubekmp.writes/KubeWriter"
@@ -85,7 +85,7 @@ class WritesArtifactTest {
         val plantedJvm = findings(jvmLines = jvm + jvmWriterFor)
         assertTrue("PlantedKt" in plantedJvm && "transport/CredentialSource" in plantedJvm && "names KubeWriter" in plantedJvm, plantedJvm)
 
-        // Wrapped writers: a list, a nullable return, a generic bound, a lambda (probe 1's OutgoingWrite.writers()).
+        // Wrapped writers: a list, a nullable return, a generic bound, a lambda (OutgoingWrite.writers()).
         for (member in listOf(
             "    final fun writers(): kotlin.collections/List<io.github.johnnycube.kubekmp.writes/KubeWriter>",
             "    final fun writerOrNull(): io.github.johnnycube.kubekmp.writes/KubeWriter?",
@@ -97,26 +97,29 @@ class WritesArtifactTest {
         val nullable = "\tpublic final fun writerOrNull ()Lio/github/johnnycube/kubekmp/writes/KubeWriter;"
         assertTrue("names KubeWriter" in findings(jvmLines = insertInto(jvm, JVM_OUTGOING, nullable)))
 
-        // A writer with a login (review probe 2), and one that is closeable.
+        // A writer with a login, and one that is closeable.
         val login = "\tpublic abstract fun login (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;"
         assertTrue("members of jvm $JVM_WRITER" in findings(jvmLines = insertInto(jvm, JVM_WRITER, login)))
         val klibLogin = "    abstract suspend fun login(kotlin/String, kotlin/String)"
         assertTrue("members of klib $KLIB_WRITER" in findings(klibLines = insertInto(klib, KLIB_WRITER, klibLogin)))
 
-        // Overloads of a write under its own name (re-review probes 5 and 6): a create that logs in and hands out a
+        // Overloads of a write under its own name: a create that logs in and hands out a
         // writer, a delete that takes a token. The JVM dump erases the first one's return type; the pinned members
         // see both, and the klib dump names the writer inside the writer.
-        val p5 = "\tpublic abstract fun create (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;"
-        assertTrue("members of jvm $JVM_WRITER" in findings(jvmLines = insertInto(jvm, JVM_WRITER, p5)))
-        val klibP5 = "    abstract suspend fun create(kotlin/String, kotlin/String): io.github.johnnycube.kubekmp.writes/KubeWriter"
-        val plantedP5 = findings(klibLines = insertInto(klib, KLIB_WRITER, klibP5))
-        assertTrue("members of klib $KLIB_WRITER" in plantedP5 && "names KubeWriter: abstract suspend fun create" in plantedP5, plantedP5)
-        val p6 = "\tpublic abstract fun delete (L$KUBEKMP/core/ObjectRef;Ljava/lang/String;Lkotlin/coroutines/Continuation;)" +
+        val create = "\tpublic abstract fun create (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;"
+        assertTrue("members of jvm $JVM_WRITER" in findings(jvmLines = insertInto(jvm, JVM_WRITER, create)))
+        val klibCreate = "    abstract suspend fun create(kotlin/String, kotlin/String): io.github.johnnycube.kubekmp.writes/KubeWriter"
+        val plantedCreate = findings(klibLines = insertInto(klib, KLIB_WRITER, klibCreate))
+        assertTrue(
+            "members of klib $KLIB_WRITER" in plantedCreate && "names KubeWriter: abstract suspend fun create" in plantedCreate,
+            plantedCreate,
+        )
+        val delete = "\tpublic abstract fun delete (L$KUBEKMP/core/ObjectRef;Ljava/lang/String;Lkotlin/coroutines/Continuation;)" +
             "Ljava/lang/Object;"
-        assertTrue("members of jvm $JVM_WRITER" in findings(jvmLines = insertInto(jvm, JVM_WRITER, p6)))
-        val klibP6 = "    abstract suspend fun delete(io.github.johnnycube.kubekmp.core/ObjectRef, kotlin/String): " +
+        assertTrue("members of jvm $JVM_WRITER" in findings(jvmLines = insertInto(jvm, JVM_WRITER, delete)))
+        val klibDelete = "    abstract suspend fun delete(io.github.johnnycube.kubekmp.core/ObjectRef, kotlin/String): " +
             "io.github.johnnycube.kubekmp.client/DeleteResult"
-        assertTrue("members of klib $KLIB_WRITER" in findings(klibLines = insertInto(klib, KLIB_WRITER, klibP6)))
+        assertTrue("members of klib $KLIB_WRITER" in findings(klibLines = insertInto(klib, KLIB_WRITER, klibDelete)))
         val defaultImpl = "\tpublic static fun login (L$KUBEKMP/writes/KubeWriter;Ljava/lang/String;)L$KUBEKMP/writes/KubeWriter;"
         val plantedDefault = findings(jvmLines = insertInto(jvm, JVM_DEFAULT_IMPLS, defaultImpl))
         assertTrue(

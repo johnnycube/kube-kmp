@@ -15,6 +15,7 @@ READY = {
         "## Status\n\nVersion 1.0.0 (tag `v1.0.0`). The notes of every release are in docs/releases/.\n"
     ),
     "SECURITY.md": "Every file on Maven Central is signed with the GnuPG key.\n",
+    "CONTRIBUTING.md": "# Contributing\n\nThe notes may not say \"before the tag\".\n",
     "docs/ROADMAP.md": "# Roadmap\n\nWhat kube-kmp 1.0 has.\n",
     "docs/COMPATIBILITY.md": "| kube-kmp | older | 1.36 | 1.37 |\n| --- | --- | --- | --- |\n| 1.0.0 | best effort | tested | tested |\n",
     "docs/releases/v1.0.0.md": "<!-- The notes of 1.0.0. -->\n\n# kube-kmp 1.0.0\n\nTested against 1.34 to 1.37.\n",
@@ -84,19 +85,28 @@ class ReleaseDocsTest(unittest.TestCase):
         self.version("1.0.1")
         self.edit("README.md", "1.0.0 (tag `v1.0.0`)", "1.0.1 (tag `v1.0.1`)")
         self.write("docs/releases/v1.0.1.md", "# kube-kmp 1.0.1\n")
-        self.fails("the coordinate io.github.johnnycube:kube-kmp-client:1.0.0, not of 1.0.1")
+        self.fails("README.md has the coordinate io.github.johnnycube:kube-kmp-client:1.0.0, not of 1.0.1")
+        guide = "docs/integration/transport-and-client.md"
+        self.write(guide, "`io.github.johnnycube:kube-kmp-testing:1.0.0`\n")
+        self.fails(f"{guide} has the coordinate io.github.johnnycube:kube-kmp-testing:1.0.0, not of 1.0.1")
 
     def test_what_is_true_only_before_the_release(self):
         for path, text in (
             ("README.md", "Nothing is on Maven\nCentral yet: use a tag."),
             ("README.md", "The next release is 1.0.0, the first."),
             ("README.md", "its notes are drafted in docs/releases/v1.0.0.md."),
+            ("README.md", "1.0.0 is not released\nyet: until it is, take a tag."),
             ("SECURITY.md", "No version is there yet."),
+            ("CONTRIBUTING.md", "Nothing is published yet."),
             ("SECURITY.md", "Every file on Maven Central will be signed."),
             ("docs/ROADMAP.md", "1.0.0 is not tagged yet."),
             ("docs/ROADMAP.md", "Nothing is uploaded yet."),
             ("docs/ROADMAP.md", "The three reviews themselves have not been\nmade yet."),
             ("docs/ROADMAP.md", "## Before the tag\n\n- A green run."),
+            ("docs/ROADMAP.md", "A green run for every minor, before\nthe tag; the matrix generated."),
+            ("docs/ROADMAP.md", "No result is committed, so no cell says tested."),
+            ("docs/COMPATIBILITY.md", "No version is recorded as tested\nyet: none are."),
+            ("docs/COMPATIBILITY.md", "6. `main`, the code that becomes 1.0.0: no run on kind yet."),
             ("docs/ROADMAP.md", "the notes of 1.0.0 (`docs/releases/v1.0.0.md`, a draft)."),
         ):
             with self.subTest(text=text):

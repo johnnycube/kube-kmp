@@ -123,7 +123,7 @@ class ClientWritesApiTest {
             " // $CLIENT_DOTS/forceDelete|forceDelete@io.github.johnnycube.kubekmp.writes.KubeWriter?(){}[0]"
         assertEquals(1, violations(jvm, klib + nullable).size)
 
-        // The review's C3 shape, a write that looks like a read: `suspend fun KubeClient.tidyUp(ref) = writer().delete(ref)`.
+        // A write that looks like a read: `suspend fun KubeClient.tidyUp(ref) = writer().delete(ref)`.
         // It is READ, so it must be listed as one, and ReadEntriesTest must call it.
         val facade = "public final class $CLIENT/TidyKt {"
         val tidyUp = "\tpublic static final fun tidyUp " +
@@ -171,7 +171,7 @@ class ClientWritesApiTest {
     fun theSourceRulesSeeWhatTheyGuardAgainst() {
         // A file that writes and opts in by itself.
         assertNotEquals(OPT_INS, optIns(mainLines + "Tidy.kt: @OptIn(KubeWriteApi::class)"))
-        // Suppressed opt-in errors, in every spelling the review tried: directly, through a constant, a split string,
+        // Suppressed opt-in errors, in several spellings: directly, through a constant, a split string,
         // an import alias and a type alias of Suppress, and for the whole file.
         for (planted in listOf(
             listOf("Tidy.kt: @Suppress(\"OPT_IN_USAGE_ERROR\")"),
@@ -184,7 +184,7 @@ class ClientWritesApiTest {
         )) {
             assertTrue(suppressions(mainLines + planted).isNotEmpty(), "$planted")
         }
-        // The review's runBlocking writer: `@Suppress("OPT_IN_USAGE_ERROR") fun tidyUp(client, ref) = runBlocking { ... }`,
+        // A writer in a runBlocking: `@Suppress("OPT_IN_USAGE_ERROR") fun tidyUp(client, ref) = runBlocking { ... }`,
         // INERT by its signature. The suppression, the runBlocking and the writer() each fail a rule.
         val tidyUp = listOf(
             "Tidy.kt: @Suppress(\"OPT_IN_USAGE_ERROR\")",
@@ -193,7 +193,7 @@ class ClientWritesApiTest {
         assertTrue(suppressions(mainLines + tidyUp).isNotEmpty())
         assertEquals(listOf(tidyUp[1]), blocking(mainLines + tidyUp))
         assertNotEquals(SENDS, sends(mainLines + tidyUp))
-        // The review's overload of a read that deletes through the client's own path: a second line identical to the
+        // An overload of a read that deletes through the client's own path: a second line identical to the
         // writer's is still a change, because the list counts lines.
         val overload = "KtorKubeClient.kt: val spec = KubeRequests.delete(target, options)"
         assertTrue(overload in SENDS)
@@ -215,7 +215,7 @@ class ClientWritesApiTest {
             "Tidy.kt: val path = ref.subresource(\"attach\")",
             "Tidy.kt: val path = ref.subresource(EXEC)",
             "Tidy.kt: import io.github.johnnycube.kubekmp.client.KubeRequests as R",
-            // The review's P1, line by line: a second HttpClient through a function reference on the client's engine,
+            // A way around the writer, line by line: a second HttpClient through a function reference on the client's engine,
             // the request builder of a write reached through with(), and the request sent with prepareRequest { }.
             "KtorKubeClient.kt: private val make: (HttpClientEngine, HttpClientConfig<*>.() -> Unit) -> HttpClient = ::HttpClient",
             "KtorKubeClient.kt: val plain = make(http.engine) { expectSuccess = false }",
@@ -228,7 +228,7 @@ class ClientWritesApiTest {
             "KtorKubeClient.kt: http.requestPipeline.intercept(HttpRequestPipeline.Before) { }",
             "KtorKubeClient.kt: okhttp3.OkHttpClient().newCall(okhttp3.Request.Builder().url(url).build())",
             "KtorKubeClient.kt: builder.method(verb, body)",
-            // The review's WV: a writer built inside a read. It also needs an opt-in, which only newWriter has.
+            // A writer built inside a read. It also needs an opt-in, which only newWriter has.
             "KtorKubeClient.kt: with(Writer(SendCheck.Always)) { delete(target) }",
         )) {
             assertNotEquals(SENDS, sends(mainLines + "$line"), line)

@@ -11,7 +11,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * for everything it does not recognise itself.
  *
  * The result never carries the engine exception as cause: engine messages can contain URLs and, for some
- * engines, parts of a response (security review, requirement 17).
+ * engines, parts of a response, and what leaves the library must hold no body, header or token.
  */
 @InternalKubeKmpApi
 public object EngineErrors {

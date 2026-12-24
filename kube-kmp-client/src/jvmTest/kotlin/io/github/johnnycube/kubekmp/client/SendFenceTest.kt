@@ -106,7 +106,7 @@ class SendFenceTest {
     }
 
     /**
-     * The review's P1: a second HttpClient on the client's own engine (`::HttpClient` called through a value), with
+     * A second HttpClient on the client's own engine (`::HttpClient` called through a value), with
      * the bearer token, has no mark; the fence refuses it, as it refuses a request whose mark a pipeline step removes,
      * and OkHttp called directly with the engine's client.
      */
@@ -176,7 +176,7 @@ class SendFenceTest {
     fun aGetIntoAPodOrNodeIsRefusedByTheClientAndByTheFence() = fenced {
         val client = client()
         val service = ResourceRef(GroupVersionResource("", "v1", "services"), namespaced = true).obj("web", "shop")
-        // The review's P2: GET .../services/web/proxy/shutdown went out.
+        // GET .../services/web/proxy/shutdown is a GET, but may change what runs behind the Service.
         assertFailsWith<IllegalArgumentException> { client.get(service.subresource("proxy")) }
         val viaHttp =
             runCatching { client.http().request("https://localhost:${server.port}/api/v1/namespaces/shop/services/web/proxy/shutdown") }

@@ -11,7 +11,8 @@ Status:
 - `KubeClient` reads only. The writes, exec and port-forward included, are on the client's writer, `writer(check)`,
   see "The writer and its send check" below.
 - Exec runs over WebSocket (`KubeWriter.exec`, see "Exec" below), and so does port-forward (`KubeWriter.portForward`
-  and the local listener `forwardLocalPort`, see "Port-forward" below). Attach belongs to a later phase.
+  and the local listener `forwardLocalPort`, see "Port-forward" below). Attach is not there yet, see the
+  [roadmap](../ROADMAP.md).
 
 ## Module layout
 
@@ -27,10 +28,9 @@ Status:
 Plumbing marked `@InternalKubeKmpApi` includes the JSON helpers, `KubeRequests` / `KubeResponses`,
 `WatchLineFramer`, `KubeJson` and `KubeMediaTypes`.
 - The root build opts core, transport, client, stream and testing into it.
-- `kube-kmp-config` has its own private JSON helpers now and is no longer in that set.
 - Consumers outside this build must opt in explicitly.
 
-## Resulting public API (signatures)
+## The public API (signatures)
 
 ### Client
 
@@ -525,8 +525,8 @@ tested against a scripted socket.
 
 The protocol. `KubeRequests.portForward` is `GET /api/v1/namespaces/{ns}/pods/{name}/portforward?ports={port}`,
 upgraded to a WebSocket that offers `v4.channel.k8s.io` alone. The API server passes it to the kubelet, which speaks
-the port-forward variant of that channel protocol (measured on k3s 1.37.3; 1.34 to 1.36 are not measured (?), the
-live test is meant to run there through `compatibility.yml`):
+the port-forward variant of that channel protocol (the frames as seen by hand on k3s 1.37.3; `LivePortForwardTest` passed on
+k3s 1.34 to 1.37):
 
 - The `i`-th port of the request has the data channel `2i` and the error channel `2i + 1`. Every frame starts with
   its channel byte, as for exec.
@@ -565,7 +565,7 @@ Typed failures (`portForwardFailureReason`), seen on k3s 1.37:
 
 | Reason | Server answer | Where it arrives |
 | --- | --- | --- |
-| `FORBIDDEN` | 403: no `get` on `pods/portforward` (`cannot get resource "pods/portforward"`), or from 1.35 no `create` (`pods "p" is forbidden: ` without more; measured on 1.37, `get` alone before 1.35 is expected, not measured (?)) | `portForward` throws |
+| `FORBIDDEN` | 403: no `get` on `pods/portforward` (`cannot get resource "pods/portforward"`), or from 1.35 no `create` (`pods "p" is forbidden: ` without more; measured on k3s 1.37; before 1.35 `get` alone is enough, measured on k3s 1.34) | `portForward` throws |
 | `POD_NOT_FOUND` | 404 | `portForward` throws |
 | `POD_NOT_RUNNING` | 400 `pod p does not have a host assigned`; the kubelet's 500 `pod not found ("p_ns")` in plain text for a pod that ended | `portForward` throws |
 | `PORT_NOT_LISTENING` | `error forwarding port 81 to pod ...: connect: connection refused` on the error channel | `read` throws, at once |
@@ -934,7 +934,7 @@ decide on `problem`. An app that needs more, for example to tell `REFRESH_REJECT
 nothing of. Everything that changes the cluster or runs code in it is on the client's writer:
 
 ```kotlin
-// build.gradle.kts of the module that writes: implementation("…:kube-kmp-writes"), and
+// build.gradle.kts of the module that writes: implementation("io.github.johnnycube:kube-kmp-writes:1.0.0"), and
 // languageSettings.optIn("io.github.johnnycube.kubekmp.writes.KubeWriteApi")
 val writer = client.writer(check)                       // the same client: one session, no second login
 writer.patch(target, Patch.Merge(body))                 // asks check right before each attempt
@@ -962,25 +962,25 @@ writer.patch(target, Patch.Merge(body))                 // asks check right befo
   type and the body's bytes, which are the bytes sent, the attempt, the failures of the attempts before
   (`earlierFailures`, each a failed connect: the only reason a write is tried again), and the TLS trust (`trust`, a
   `ConnectionTrust`, below).
-- `OutgoingWrite.trust` describes the TLS trust the attempt goes out with, from the TLS setup the client's engine was
-  built with, never from the caller: each engine factory of kube-kmp records what its engine verifies, and the client
-  reads it from the engine, not from the `connection` it was given with it, so a `KtorKubeClient(connection, engine)`
-  whose engine was built for other TLS settings reports the engine's (`tlsServerName` too). `TrustKind.SYSTEM_ROOTS`,
-  `CUSTOM_CA` with `caCertificatesSha256`, `INSECURE_SKIP_VERIFY` or `PLAIN_HTTP` (an `http` endpoint), and
-  `pinnedCaSpkiSha256` with the CA pins of a pinned trust (the kind is then the pin's base). `UNKNOWN` (from 0.3.1) when
-  kube-kmp does not know: an engine none of its factories built (a consumer's own, a `MockEngine` in a test, or one
-  a consumer's `EngineFactory` wraps or decorates instead of returning the factory's engine itself), or an `https`
-  server through the plain http engine, which accepts no certificate. A check that binds writes to a
-  confirmed trust must treat `UNKNOWN` as matching nothing; comparing the whole value, as below, does. A `when` over
-  `TrustKind` without `else` needs a branch for it. `caCertificatesSha256` is the SHA-256 of the DER of each
-  certificate the engine took as an anchor from the CA bundle (on the JVM as the JDK reads the bundle, on iOS each
-  `CERTIFICATE` block), in the bundle's order. The JDK also takes blocks that `Spki.certificatesFromPem` skips
-  (`X509 CERTIFICATE` or `TRUSTED CERTIFICATE` labels, a `PKCS7` block): their certificates are anchors of the JVM
-  engine and are listed, so an app that hashes the confirmed PEM with `Spki` gets a shorter list and refuses, as it
-  must. Each digest is lowercase hex without colons: per certificate what
-  `openssl x509 -noout -fingerprint -sha256` prints, and what poctos stores for a Talos
-  CA. The PEM text is not hashed, so comments and line breaks do not change it. Every certificate of a bundle is a
-  trust anchor, so a check that binds a write to the CA the user confirmed compares the whole list:
+- `OutgoingWrite.trust` describes the TLS trust the attempt goes out with, from the TLS setup the client's engine
+  was built with, never from the caller: each engine factory of kube-kmp records what its engine verifies, and the
+  client reads it from the engine, not from the `connection` it was given with it, so a
+  `KtorKubeClient(connection, engine)` whose engine was built for other TLS settings reports the engine's
+  (`tlsServerName` too). `TrustKind.SYSTEM_ROOTS`, `CUSTOM_CA` with `caCertificatesSha256`, `INSECURE_SKIP_VERIFY`
+  or `PLAIN_HTTP` (an `http` endpoint), and `pinnedCaSpkiSha256` with the CA pins of a pinned trust (the kind is
+  then the pin's base). `UNKNOWN` (from 0.3.1) when kube-kmp does not know: an engine none of its factories built
+  (a consumer's own, a `MockEngine` in a test, or one a consumer's `EngineFactory` wraps or decorates instead of
+  returning the factory's engine itself), or an `https` server through the plain http engine, which accepts no
+  certificate. A check that binds writes to a confirmed trust must treat `UNKNOWN` as matching nothing; comparing
+  the whole value, as below, does. A `when` over `TrustKind` without `else` needs a branch for it.
+  `caCertificatesSha256` is the SHA-256 of the DER of each certificate the engine took as an anchor from the CA
+  bundle (on the JVM as the JDK reads the bundle, on iOS each `CERTIFICATE` block), in the bundle's order. The JDK
+  also takes blocks that `Spki.certificatesFromPem` skips (`X509 CERTIFICATE` or `TRUSTED CERTIFICATE` labels, a
+  `PKCS7` block): their certificates are anchors of the JVM engine and are listed, so an app that hashes the
+  confirmed PEM with `Spki` gets a shorter list and refuses, as it must. Each digest is lowercase hex without
+  colons: per certificate what `openssl x509 -noout -fingerprint -sha256` prints. The PEM text is not hashed, so
+  comments and line breaks do not change it. Every certificate of a bundle is a trust anchor, so a check that
+  binds a write to the CA the user confirmed compares the whole list:
 
   ```kotlin
   val check = SendCheck { write ->
@@ -1416,8 +1416,8 @@ val answer = client.serviceProxyGet(
 
 ## Using FakeKubeClient in consumer tests
 
-Add `testImplementation(project(":kube-kmp-testing"))`, or the published artifact. `FakeKubeClient` implements
-`KubeClient`, so code under test takes a `KubeClient` and never knows the difference.
+Add `testImplementation("io.github.johnnycube:kube-kmp-testing:1.0.0")`. `FakeKubeClient` implements `KubeClient`,
+so code under test takes a `KubeClient` and never knows the difference.
 
 ```kotlin
 private val pods = ResourceRef(GroupVersionResource("", "v1", "pods"), namespaced = true)

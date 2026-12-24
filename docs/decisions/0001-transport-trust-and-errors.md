@@ -1,8 +1,13 @@
-# 0001: Decisions after the architecture and security reviews
+# 0001: Transport, trust and errors of the first version
 
-Date: 5 December 2026. Status: accepted.
-Inputs: `docs/reviews/2026-12-05-*.md`. The decisions that concern the app that first used the library are not
-recorded here.
+Date: 5 December 2026. Status: accepted. Later records changed parts of it, such as the API that can grow
+([0004](0004-api-that-can-grow.md)), and 0.3.0 added a fifth kind of `KubeException`, `NotSent`.
+
+## Question
+
+The first version had the pure parts: the object model, the watch parser, the kubeconfig, the OIDC session. Before a client could
+send anything, it had to be settled where the connection and its credentials live, what an imported kubeconfig may decide,
+what a hostile server can do to an app, and how a failure is told.
 
 ## Modules
 

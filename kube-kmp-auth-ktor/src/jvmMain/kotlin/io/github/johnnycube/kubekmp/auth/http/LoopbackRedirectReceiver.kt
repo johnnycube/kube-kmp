@@ -80,7 +80,7 @@ public sealed interface LoopbackPort {
  *   on the same port: a port that another program holds on one of them counts as taken, or that program could get the
  *   code. Where Java cannot bind `::1` (no IPv6, or `java.net.preferIPv4Stack`), it is `127.0.0.1` alone.
  * - It binds before the browser opens and fails closed with [RedirectPortUnavailableException] when no port
- *   is free (security review, requirement 23).
+ *   is free: a login whose redirect another program may get does not start.
  * - It accepts exactly one `GET /` whose `Host` header names a loopback host and this port (a DNS rebinding page
  *   cannot pass), hands it to the validator (`PendingAuthorization.validateCallback`, which checks the state
  *   before the code is used), answers with a static page that reflects nothing of the request, and closes.
@@ -92,7 +92,7 @@ public sealed interface LoopbackPort {
  *   failure goes to the caller of [awaitCallback] only, never to a thread's uncaught handler.
  * - Request heads are limited to [MAX_HEAD_BYTES] and must arrive within [READ_TIMEOUT] in total; the whole wait ends
  *   after the receiver's timeout (5 minutes by default) with [RedirectTimeoutException]. Cancellation and the timeout
- *   close the listener and its connections at once, also while the caller's dispatcher is busy (requirement 24).
+ *   close the listener and its connections at once, also while the caller's dispatcher is busy.
  *
  * Construct it with [bind] or through [factory].
  */

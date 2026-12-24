@@ -20,8 +20,9 @@ What it checks, on the text with its line breaks and runs of blanks made one bla
   - the README's "Status" names the version and its tag;
   - docs/COMPATIBILITY.md has a row of the version in its matrix;
   - the README names no other signing key than SECURITY.md;
-  - from 1.0.0 on, every coordinate io.github.johnnycube:kube-kmp-...:<version> in the README has the version, and the
-    README, SECURITY.md and docs/ROADMAP.md no longer say what is true only before the release (STALE).
+  - from 1.0.0 on, every coordinate io.github.johnnycube:kube-kmp-...:<version> in the README and in docs/integration/ has
+    the version, and the README, SECURITY.md, CONTRIBUTING.md, docs/ROADMAP.md and docs/COMPATIBILITY.md no longer say what
+    is true only before the release (stale); in docs/ROADMAP.md that is also "before the tag", anywhere.
 
 It reads phrases, not meaning: a sentence of the same sense in other words is left to the review of the release commit.
 """
@@ -35,25 +36,33 @@ from pathlib import Path
 VERSION = re.compile(r'^    version = "(.*)"$', re.M)
 NOTES_DRAFT = (re.compile(r"before the tag", re.I), re.compile(r"to be filled in", re.I), re.compile(r"\bDRAFT\b"))
 COORDINATE = re.compile(r"io\.github\.johnnycube:kube-kmp-[\w-]+:([\w.+-]+)")
-STATUS_FILES = ("README.md", "SECURITY.md", "docs/ROADMAP.md")
+STATUS_FILES = ("README.md", "SECURITY.md", "CONTRIBUTING.md", "docs/ROADMAP.md", "docs/COMPATIBILITY.md")
+# Where a reader copies a coordinate from.
+COORDINATE_FILES = ("README.md", "docs/integration/transport-and-client.md", "docs/integration/auth-and-config.md")
 FINGERPRINT = re.compile(r"\b[0-9A-F]{40}\b")
 
 
-def stale(version: str) -> list:
-    """What the docs say only while [version] is not released, as patterns over the flattened text."""
+def stale(version: str, name: str) -> list:
+    """What the file [name] says only while [version] is not released, as patterns over the flattened text."""
     escaped = re.escape(version)
     return [
         re.compile(pattern, re.I) for pattern in (
             r"Nothing is on Maven Central yet",
             r"No version is there yet",
             r"Nothing is uploaded yet",
+            r"Nothing is published yet",
+            r"not released yet",
             r"will be signed",
             r"not tagged yet",
             rf"The next release is {escaped}\b",
             r"notes are drafted",
             r"have not been made yet",
-            r"## Before the tag",
             rf"v{escaped}\.md`?\)?,? a draft",
+            r"No version is recorded as tested yet",
+            r"No result is committed",
+            rf"becomes {escaped}\b",
+            # CONTRIBUTING.md says it of every release.
+            *([r"before the tag"] if name == "docs/ROADMAP.md" else []),
         )
     ]
 
@@ -112,15 +121,16 @@ def problems(root: Path, version: str) -> list:
     ]
     if int(version.split(".")[0]) >= 1:
         found += [
-            f"README.md has the coordinate {match[0]}, not of {version}"
-            for match in COORDINATE.finditer(readme) if match[1] != version
+            f"{name} has the coordinate {match[0]}, not of {version}"
+            for name in COORDINATE_FILES if (root / name).is_file()
+            for match in COORDINATE.finditer((root / name).read_text()) if match[1] != version
         ]
         for name in STATUS_FILES:
             file = root / name
             text = flat(file.read_text()) if file.is_file() else ""
             found += [
                 f"{name} still says \"{match[0]}\", which is true only before {version} is released"
-                for match in (pattern.search(text) for pattern in stale(version)) if match
+                for match in (pattern.search(text) for pattern in stale(version, name)) if match
             ]
     return found
 

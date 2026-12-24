@@ -9,7 +9,7 @@ Decisions older than the records, such as the writes in an artifact of their own
 
 | | Decision | Since |
 | --- | --- | --- |
-| [0001](0001-review-decisions.md) | Decisions after the first architecture and security reviews | 0.1.0 |
+| [0001](0001-transport-trust-and-errors.md) | Transport, trust and errors of the first version | 0.1.0 |
 | [0002](0002-yaml-and-crypto.md) | snakeyaml-engine-kmp for YAML, the platform for crypto | 0.1.0 |
 | [0003](0003-tools-without-plugins.md) | Checks run from pinned artifacts, not from Gradle plugins | after 0.5.0 |
 | [0004](0004-api-that-can-grow.md) | An API that can grow: no public data classes | after 0.5.0 |

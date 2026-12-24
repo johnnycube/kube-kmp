@@ -178,8 +178,7 @@ Rules:
    - `Unavailable(cause)`: transient; show offline or retry later. Callers within 10 s share the failure.
 4. Logout and removal of an identity's last cluster: `logout()`. On `REVOCATION_FAILED` tell the user the provider
    may keep the session until the refresh token expires.
-5. Persist the new `TokenSet` fields. The identity key format changed to `oidc1:…`; tokens stored under older keys
-   are orphaned (acceptable before the first release).
+5. Persist every property of `TokenSet`, under the identity's `key` (`oidc1:…`).
 
 ## OIDC over HTTP (kube-kmp-auth-ktor)
 
@@ -351,7 +350,8 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
 
 3. Identity from a kubeconfig `Oidc(issuerUrl, clientId, clientSecret, extraScopes)` plan:
    `OidcIdentity(issuerUrl, clientId, extraScopes + "offline_access")` (drop `offline_access` if the provider or
-   the app decides against offline sessions; finding 19). Spell the issuer exactly as the provider does.
+   the app decides against offline sessions: a refresh token for offline access stays valid until it is revoked).
+   Spell the issuer exactly as the provider does.
 
 4. Login, from a scope that survives configuration changes (a ViewModel), because the app goes to the background
    while Custom Tabs is open. The loopback redirect:
@@ -479,7 +479,7 @@ minutes (`RedirectTimeoutException`) or on cancellation, and the login's receive
 | `PLAINTEXT_HTTP` | NEEDS_OPT_IN | `cluster.server` | Opt-in "Connect without encryption". Badge permanently. Credentials are never sent (see next row) |
 | `INSECURE_SKIP_TLS_VERIFY` | NEEDS_OPT_IN | `cluster.insecure-skip-tls-verify` | Opt-in "Connect without verifying the certificate". Badge permanently. Never on production. Without opt-in, offer to import with verification on |
 | `FILE_NOT_READ` | NEEDS_INPUT | `cluster.certificate-authority`, `user.client-certificate`, `user.client-key`, `user.tokenFile` | "The file refers to a file on another computer." Offer a file picker for that field; show the sanitized path from the plan's `FileReference` as a hint. Never resolve the path |
-| `CLOUD_LOGIN_REQUIRED` | NEEDS_INPUT | `user` | "Cloud login for EKS, GKE and AKS comes later." Import without credentials or offer a replacement credential |
+| `CLOUD_LOGIN_REQUIRED` | NEEDS_INPUT | `user` | "This app cannot log in to EKS, GKE or AKS." Import without credentials or offer a replacement credential |
 | `EXEC_PLUGIN_UNSUPPORTED` | NEEDS_INPUT | `user.exec` | Show `command`, `args`, `envNames` from the plan (already redacted and sanitized) and ask for a replacement credential |
 | `AUTH_PROVIDER_UNSUPPORTED` | NEEDS_INPUT | `user.auth-provider` | Show the provider name and ask for a replacement credential |
 | `BASIC_AUTH_UNSUPPORTED` | NEEDS_INPUT | `user.username` | "Kubernetes no longer supports user name and password." Ask for a replacement credential |

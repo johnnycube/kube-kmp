@@ -28,7 +28,7 @@ public class InvalidServerUrlException(
  * The canonical form is `WebUrl`'s: lowercase scheme and host, IPv6 addresses in brackets, the effective port;
  * [origin] gives the matching `ServerOrigin` for allow-list checks.
  *
- * Rules (security review, findings 15 and transport requirements 10, 11 and 13), on top of `WebUrl`'s syntax:
+ * Rules, on top of `WebUrl`'s syntax:
  * - `https` only. `http` needs `allowInsecureHttp = true`, an explicit consumer opt-in per cluster, and such
  *   an endpoint never receives credentials.
  * - No userinfo, no query, no fragment. Host names are ASCII DNS names (IDN must be punycode, no `_`,

@@ -28,8 +28,8 @@ defaults:
 # compatibility.yml runs the cluster tests against one kind cluster per supported Kubernetes minor; the Dex test needs
 # a Dex container on a developer machine.
 #
-# Linux only for now: the project focuses on Android. Linux compiles the iOS klibs; running them on a macOS runner
-# comes back with the iOS app.
+# Linux only: what is published is for the JVM and Android. Linux compiles the iOS klibs too; running the common tests for iOS
+# needs a macOS runner.
 
 jobs:
   checks:

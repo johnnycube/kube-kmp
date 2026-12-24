@@ -5,10 +5,11 @@ workflow open.
 
 ## Question
 
-kube-kmp goes to Maven Central with 1.0, not earlier: decided on 7 December 2026, because a version there can never be changed,
-and the API still could. The publication can be made and checked today ([0009](0009-maven-central-by-plugin.md)), but the upload
-needs an account, a signing key, a backup of it and settings on GitHub, and what is published can never be taken back. Does the
-release of 1.0.0 wait for all of that, and who uploads: the maintainer by hand, or a workflow?
+kube-kmp goes to Maven Central with 1.0, not earlier: decided on 7 December 2026, because a version there can never be
+changed, and the API still could. The publication can be made and checked on any commit
+([0009](0009-maven-central-by-plugin.md)), but the upload needs an account, a signing key, a backup of it and settings on
+GitHub, and what is published can never be taken back. Does the release of 1.0.0 wait for all of that, and who uploads: the
+maintainer by hand, or a workflow?
 
 ## Decision
 
@@ -39,5 +40,5 @@ machine. `.github/workflows/release.yml` runs on a signed release tag:
   app keeps its dependency line when the artifacts are there.
 - The signing key is in a GitHub secret as well as in its backup. A lost key is replaced by a new one, with a note in
   `SECURITY.md`; one that somebody else has is revoked.
-- Nothing has been uploaded yet. The repository settings the workflow needs (the ruleset, the environment and its four secrets)
-  are made by the maintainer, as "The upload to Maven Central" in `CONTRIBUTING.md` lists them.
+- The repository settings the workflow needs (the ruleset, the environment and its four secrets)
+  are made by the maintainer before the first upload, as "The upload to Maven Central" in `CONTRIBUTING.md` lists them.

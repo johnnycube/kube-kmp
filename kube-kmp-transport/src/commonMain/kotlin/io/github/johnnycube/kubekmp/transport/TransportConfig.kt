@@ -355,7 +355,7 @@ public class TransportConfig(
 }
 
 /**
- * Header redaction for logs (transport requirements 16 and 20). Engines pass every logged header through
+ * Header redaction for logs. Engines pass every logged header through
  * [redact]; bodies are never logged.
  *
  * The rule goes by the name of a header alone. It cannot know a secret that a server sends under a name of its own.

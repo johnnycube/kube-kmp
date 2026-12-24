@@ -26,6 +26,9 @@ dependencies {
 }
 ```
 
+1.0.0 is not released yet, so nothing serves these coordinates. Until it is, use a checkout as an included build, as below:
+of `main` for the API this page shows, or of the newest tag, `v0.5.0`, which has an older one.
+
 | Artifact | What it is for |
 | --- | --- |
 | `kube-kmp-client` | Discovery, reads, watches, the informer and logs, and what its writer does. It brings core, transport and stream |
@@ -93,11 +96,10 @@ Targets: JVM (also used by Android), iOS (`iosArm64`, `iosSimulatorArm64`): comp
 
 ## Status
 
-Version 0.5.0 (tag `v0.5.0`). The notes of every release are in [docs/releases/](docs/releases/), with a migration table where
-a release breaks a caller; what comes next is in `docs/releases/unreleased.md`. The next release is 1.0.0, the first with a
-promise for its API, see "What 1.x will keep"; its notes are drafted in `docs/releases/v1.0.0.md`. Until 1.0.0 the API may
-change in any release, and `api/` in each module records it. Nothing is on Maven Central yet: use a tag as an included build,
-as "Getting started" shows.
+Version 0.5.0 (tag `v0.5.0`). The notes of the releases from 0.3.0 on are in [docs/releases/](docs/releases/), with a
+migration table where a release breaks a caller. The next release is 1.0.0, the first with a promise for its API, see "What
+1.x will keep"; its notes are drafted in `docs/releases/v1.0.0.md`. Until 1.0.0 the API may change in any release, and `api/`
+in each module records it. Nothing is on Maven Central yet: use a tag as an included build, as "Getting started" shows.
 
 What exists: the core object model and validated paths, the transport and its credential and TLS contracts,
 `KtorKubeClient` with discovery, informers, pod log streaming, a GET through the proxy of a Service, exec over WebSocket
@@ -165,12 +167,12 @@ where that test checks the values; for a few calls it only compiles them.
    never becomes either.
 7. The promise covers the JVM artifacts, which Android uses. The iOS targets are compiled in the build and are not
    published in 1.0 ([decision 0005](docs/decisions/0005-jvm-artifacts-only.md)).
-8. The JVM artifacts need Java 17 and, on Android, API level 30 (Android 11), which `checkAndroidApi` holds them to. The
-   build compiles against the class library of Java 17. Either level rises only in a minor release, with a note, never in a
-   patch. The Kubernetes versions are the four newest minors, by the
-   [support policy](docs/COMPATIBILITY.md#3-support-policy): a Kubernetes version is dropped only in a minor release too.
-   The JARs belong on the class path. They are no JPMS modules: the package `io.github.johnnycube.kubekmp.client` is in two
-   of them, `kube-kmp-core` and `kube-kmp-client`, which a module path refuses.
+8. The JVM artifacts need Java 17 and, on Android, API level 30 (Android 11), which `checkAndroidApi` holds them to. The build
+   compiles against the class library of Java 17. Either level rises only in a minor release, with a note, never in a patch.
+   The Kubernetes versions are the four newest minors, by the [support policy](docs/COMPATIBILITY.md#support-policy): a
+   Kubernetes version is dropped only in a minor release too. The JARs belong on the class path. They are no JPMS modules: the
+   package `io.github.johnnycube.kubekmp.client` is in two of them, `kube-kmp-core` and `kube-kmp-client`, which a module path
+   refuses.
 9. Use all kube-kmp artifacts at one version. An interface in one of them is implemented in another, so a mix may lack a
    method that a caller compiled against. Gradle sees to it: each artifact has constraints on the others, so the highest
    version asked for is the version of all. The constraints are on the names without `-jvm`, so a Gradle build names the
@@ -198,9 +200,9 @@ Android uses the JVM artifacts. They need API level 30 (Android 11); `checkAndro
 that level has, though not that of its dependencies. On Android the client uses the OkHttp engine of
 `KubeEngines.platformDefault()`.
 
-kube-kmp has no R8 rules of its own, and its jars carry none. The pock8s app, built on kube-kmp, shrinks with R8 and needs no
-rule for the library or its dependencies; no test in this repository builds a shrunk app. An app that shrinks should still try
-every feature it uses with the shrunk build.
+kube-kmp has no R8 rules of its own, and its jars carry none. An app for Android built on kube-kmp, pock8s, not public yet,
+shrinks with R8 and needs no rule for the library or its dependencies; no test in this repository builds a shrunk app. An app
+that shrinks should still try every feature it uses with the shrunk build.
 
 ## Contributing
 

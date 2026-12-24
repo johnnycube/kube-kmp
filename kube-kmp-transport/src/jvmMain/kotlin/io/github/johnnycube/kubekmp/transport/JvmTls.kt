@@ -29,7 +29,7 @@ import javax.security.auth.x500.X500Principal
 /**
  * The JSSE objects of one engine: everything that decides which servers are accepted and which client
  * certificate is presented. Built from a [TlsConfig] alone, never from global state, so a custom CA or a
- * client certificate can never leak into another engine (transport requirements 2, 7 and 8).
+ * client certificate can never leak into another engine.
  */
 internal class JvmTlsSetup private constructor(
     val socketFactory: SSLSocketFactory,
@@ -43,7 +43,7 @@ internal class JvmTlsSetup private constructor(
         /**
          * Builds the setup for [tls]. [defaultVerifier] is the engine's own hostname verifier; with a
          * [TlsConfig.serverName] it is asked about that name instead of the URL host, so verification is moved,
-         * never switched off (requirement 4).
+         * never switched off.
          */
         fun of(tls: TlsConfig, defaultVerifier: HostnameVerifier): JvmTlsSetup {
             val caCertificates = customCa(tls.trust)?.let { JvmCertificates.parsePem(it.pemBundle) }.orEmpty()
@@ -84,7 +84,7 @@ internal class JvmTlsSetup private constructor(
 
         /**
          * The platform trust manager over [keyStore], or over the system roots when null. On Android the system
-         * variant honours the app's network security config, which decides about CAs the user installed (requirement 3).
+         * variant honours the app's network security config, which decides about CAs the user installed.
          */
         private fun platformTrustManager(keyStore: KeyStore?): X509TrustManager {
             val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
@@ -131,7 +131,7 @@ internal object JvmCertificates {
 internal class CaPinMismatchException(val failure: KubeException.Transport) : CertificateException("CA pin mismatch", failure)
 
 /**
- * Normal verification by [delegate], then the CA pin (requirement 6). It runs inside every handshake of the
+ * Normal verification by [delegate], then the CA pin. It runs inside every handshake of the
  * engine, so REST calls, WebSocket upgrades and reconnects are all covered, and a token is never written to a
  * connection whose CA does not match.
  *
@@ -232,7 +232,7 @@ internal object CaChain {
 
 /**
  * Accepts every server certificate. Reachable only through [TlsTrust.InsecureAcknowledged], whose constructor
- * needs the `InsecureTlsApi` opt-in (requirement 1).
+ * needs the `InsecureTlsApi` opt-in.
  */
 internal object TrustAllTrustManager : X509TrustManager {
     override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String): Unit =
